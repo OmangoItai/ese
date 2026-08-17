@@ -26,7 +26,7 @@ uv run python examples/town.py
 
 ESE 按照轮次（tick）执行，没有规定天数。你可以认为一轮为一天，也可以认为一轮为一年——取决于你的实验设计。
 
-ESE 有三类主体，你需要编写三种主体在每轮经济循环中的 strategy（策略）与 behavior（行动）。
+ESE 有三类主体，你需要编写三种主体在每轮经济循环中的宏函数（strategy）与行为函数（behavior）。
 
 | 主体 | 大致行为 |
 | --- | --- |
@@ -38,9 +38,9 @@ ESE 要求你理解三个概念：
 
 | 概念 | 代码 | 职责 |
 |------|--------|------|
-| **strategy** | `@ese.firm` / `@ese.household` / `@ese.government` 装饰的函数 | 每轮只调一次，决定不同类主体的执行策略 |
-| **apply** | `ese.firm.apply(label, leaf_fn)` | 把标签匹配到的实体分发给行为函数 |
-| **behavior** | `(entity, orders, mi, market, **params)` | 一个实体每轮具体做什么 |
+| **宏函数** | `@ese.firm` / `@ese.household` / `@ese.government` 装饰的函数 | 每轮只调一次，决定不同类主体的执行策略 |
+| **apply** | `ese.firm.apply(label, behavior_fn)` | 把标签匹配到的实体分发给行为函数 |
+| **行为函数** | `(entity, orders, mi, market, **params)` | 一个实体每轮具体做什么 |
 
 一个典型的 ESE 程序编写范式如下：
 ```python
@@ -70,12 +70,12 @@ def 分配策略的价格策略
 以下是最简单的企业写法，每类企业按照机械行为进行生产与交易
 ```python
 # 假设商品编号 1 为食物，2 为工具
-@ese.firm                                           # strategy：firm，每类企业（部门）按照其 behavior 执行
+@ese.firm                                           # 宏函数：firm，每类企业（部门）按照其行为函数执行
 def firm_strategy(mi, goods, market):
     ese.firm.apply("farm", farm_behavior)           # apply
     ese.firm.apply("workshop", work_behavior)
 
-def farm_behavior(firm, orders, mi, market):        # behavior
+def farm_behavior(firm, orders, mi, market):        # 行为函数
     # -1 工具 +5 食物，模拟生产行为
     firm.inventory[2] -= 1.0                        # 读/写实体状态
     firm.inventory[1] += 5.0
@@ -84,9 +84,9 @@ def farm_behavior(firm, orders, mi, market):        # behavior
 ...
 ```
 
-## behavior：每个主体（企业/家庭/政府）能知道什么？
+## 行为函数：每个主体（企业/家庭/政府）能知道什么？
 
-每个 behavior 函数可用 4 个对象：
+每个行为函数可用 4 个对象：
 
 - **`entity（firm、hh、gov）`** — 实体实例
   - 可读写 `cash`、`inventory`、`capacity`、`employees`、`is_active`、`tax_rate` 等字段
@@ -113,9 +113,9 @@ def steel_firm(firm, orders, mi, market):
     market.history.get_avg_price_by_good(1, n=10)  # 近期成交均价
 ```
 
-## strategy：每类主体的宏观策略（`@ese.firm` `@ese.househould` `@ese.government`）能知道什么？
+## 宏函数：每类主体的宏观策略（`@ese.firm` `@ese.househould` `@ese.government`）能知道什么？
 
-strategy 的第一个参数 `mi` 是 **MarketIntelligence** — 你可以理解为统计局的宏观数据，不含任何企业个体数据，且经噪声处理：
+宏函数的第一个参数 `mi` 是 **MarketIntelligence** — 你可以理解为统计局的宏观数据，不含任何企业个体数据，且经噪声处理：
 
 | 字段 | 说明 |
 |------|------|
@@ -166,7 +166,7 @@ def my_price(supply_order, demand_order, config, market):
 
 # 五、三种制度
 
-内核（结算器、破产规则、订单生命周期）对三种制度完全一样。区别只在 strategy 怎么写。
+内核（结算器、破产规则、订单生命周期）对三种制度完全一样。区别只在宏函数怎么写。
 
 ## 无政府自由主义市场
 

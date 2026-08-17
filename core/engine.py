@@ -23,7 +23,7 @@ class _Slot:
         self._reg.set_primary(self._name, func)
         return func
 
-    def apply(self, label: str, leaf_fn, **params):
+    def apply(self, label: str, behavior_fn, **params):
         state = self._sim.state
         results = []
         for entity in self._get_entities():
@@ -35,7 +35,7 @@ class _Slot:
             orders = AgentOrders(
                 my_orders, self._sim.order_factory, entity_id=entity.id
             )
-            result = leaf_fn(entity, orders, self._sim.mi, state.market, **params)
+            result = behavior_fn(entity, orders, self._sim.mi, state.market, **params)
             results.append(result)
             self._sim._dispatch_agent_result(state, orders._consume())
         return results

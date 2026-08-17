@@ -7,7 +7,7 @@ sys.path.insert(
 
 from ese import WorldBuilder
 
-DB_PATH = "examples/twon/town_world.db"
+DB_PATH = "examples/town/town_world.db"
 
 if os.path.exists(DB_PATH):
     os.remove(DB_PATH)

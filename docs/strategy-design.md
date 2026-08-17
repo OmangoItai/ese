@@ -23,11 +23,11 @@
 > - A 矩阵拟合从 `market.history` 做部门间流量聚合。
 >
 > **`apply()` 核心语义**：
-> - `ese.firm.apply(label, leaf_fn, **params)` — 找出所有 `label in labels` 的 Firm，为每个构造 `AgentOrders`，调用 `leaf_fn`，汇总返回值后返回一个 list。
-> - `ese.household.apply(label, leaf_fn, **params)` — 同上。
-> - 叶子函数直接接收**实体实例本身**（Firm 或 Household 对象）作为上下文，可读取真实属性（capacity、inventory 等），自行决定上报多少、下单多少。
-> - 叶子函数是普通 Python 函数，无需装饰器，由 `apply()` 直接传入实例。
-> - 叶子函数可以调用 `orders.new()` 创建新订单、`return` 数据给宏函数，**两者不互斥**（可以一边报产能一边下单）。
+> - `ese.firm.apply(label, behavior_fn, **params)` — 找出所有 `label in labels` 的 Firm，为每个构造 `AgentOrders`，调用 `behavior_fn`，汇总返回值后返回一个 list。
+> - `ese.household.apply(label, behavior_fn, **params)` — 同上。
+> - 行为函数直接接收**实体实例本身**（Firm 或 Household 对象）作为上下文，可读取真实属性（capacity、inventory 等），自行决定上报多少、下单多少。
+> - 行为函数是普通 Python 函数，无需装饰器，由 `apply()` 直接传入实例。
+> - 行为函数可以调用 `orders.new()` 创建新订单、`return` 数据给宏函数，**两者不互斥**（可以一边报产能一边下单）。
 > - `apply()` **不消费 orders**。所有 AgentOrders 被注册到引擎的内部队列，宏函数返回后由引擎统一处理。
 >
 > **三种经济制度的核心区别**：引擎不变、结算器不变、破产规则不变。区别仅在于宏函数怎么用 `apply()` ——市场只分发不下沉返回值，计划有多轮往返（摸底→修订→执行），混合是基线市场加条件触发计划式干预。
@@ -40,11 +40,11 @@
 
 ### market — 市场数据统一入口
 
-- `market.supply`：当前挂存的卖单。叶子函数和 AllocationPolicy 可读，用于报价决策和配对。
+- `market.supply`：当前挂存的卖单。行为函数和 AllocationPolicy 可读，用于报价决策和配对。
 - `market.demand`：当前挂存的买单。同上。
 - `market.history`：历史成交记录，引擎自动维护，无需主体上报。每笔成交记录（谁卖谁、商品、数量、价格、Tick）。
 - 消费者：计划局的 A 矩阵拟合（部门间流量聚合）、MI 的宏观指标计算。
-- 叶子函数和宏函数均可查询，但叶子通常不直接使用 `market.history`（宏函数处理全局分析）。
+- 行为函数和宏函数均可查询，但行为函数通常不直接使用 `market.history`（宏函数处理全局分析）。
 
 ### MarketIntelligence (MI) — 宏观反馈
 
@@ -56,8 +56,8 @@
 ### 实体实例 — 产能/库存的 ground truth
 
 - Firm、Household、Government 均持有 `labels: List[str]` 字段（默认 `["default"]`），用于 `apply()` 选中。
-- `apply()` 将真实的 Firm / Household 实例传入叶子函数，不经 MI 中转。
-- 叶子直接读取 `entity.capacity`、`entity.inventory`、`entity.cash`，自行决定产出决策和上报数据。
+- `apply()` 将真实的 Firm / Household 实例传入行为函数，不经 MI 中转。
+- 行为函数直接读取 `entity.capacity`、`entity.inventory`、`entity.cash`，自行决定产出决策和上报数据。
 - 企业注水或瞒报是策略行为，不是噪声模块的责任。
 
 ### 关键规则
@@ -72,9 +72,9 @@
 
 `apply()` 是调度中枢。参数透传 + 返回值设计，让计划和市场的差异完全落在 `apply()` 的使用方式上：
 
-- **叶子函数不限制行为组合**：可以同时 `orders.new()` 下单和 `return` 数据。某些制度用法上会区分"摸底为主"或"执行为主"，但这是用户的策略选择，不是 API 约束。
-- **市场**：`apply()` 只管分发，叶子自己读 MI、自己下单。不关心返回值。
-- **计划**：`apply()` 跑多轮。第一轮叶子 `return` 产能/库存上报，宏函数在中间做全局修订，最后一轮叶子才下单。
+- **行为函数不限制行为组合**：可以同时 `orders.new()` 下单和 `return` 数据。某些制度用法上会区分"摸底为主"或"执行为主"，但这是用户的策略选择，不是 API 约束。
+- **市场**：`apply()` 只管分发，行为函数自己读 MI、自己下单。不关心返回值。
+- **计划**：`apply()` 跑多轮。第一轮行为函数 `return` 产能/库存上报，宏函数在中间做全局修订，最后一轮行为函数才下单。
 - **混合**：基线是市场，MI 指标触发后临时切到计划式用法。
 
 ---
@@ -98,8 +98,8 @@ def minimal_gov(mi, goods):
     gov.tax_rate = 0.05
 ```
 
-- `apply()` 按行业/群体分发。叶子函数自己读 MI（均价、恩格尔等）、自己下单。
-- 宏函数不关心叶子返回值。
+- `apply()` 按行业/群体分发。行为函数自己读 MI（均价、恩格尔等）、自己下单。
+- 宏函数不关心行为函数返回值。
 - MI 指标触发后可以追加干预（混合制的萌芽）。
 
 ---
@@ -118,12 +118,12 @@ def planning_bureau(mi, goods):
     sector_targets = derive_sector_allocation(gross_targets, A)
 
     # ——— 阶段 2：摸底 ———
-    # 叶子函数接收实体实例，读取真实产能/库存，自行决定上报多少
+    # 行为函数接收实体实例，读取真实产能/库存，自行决定上报多少
     feedback = {}
     for sector in ["steel", "machine", "food"]:
         feedback[sector] = ese.firm.apply(sector, survey,
                                           targets=sector_targets[sector])
-        # survey 叶子 return {capacity: 上报产能, inventory: 上报库存}
+        # survey 行为函数 return {capacity: 上报产能, inventory: 上报库存}
         # 不包含交易数据（国家自己从 market.history 查）
 
     # ——— 阶段 3：迭代修订 ———
@@ -144,7 +144,7 @@ def planning_bureau(mi, goods):
     # ——— 阶段 5：执行 ———
     for sector in sectors:
         ese.firm.apply(sector, execute, quota=firm_quotas[sector])
-        # execute 叶子接收配额，调用 orders.new() 下单
+        # execute 行为函数接收配额，调用 orders.new() 下单
 
 @ese.household
 def planned_distribution(mi, goods):
@@ -158,8 +158,8 @@ def planning_state(mi, goods):
 
 - `apply()` 跑多轮：先 survey（return 数据），修订迭代收敛后，再 execute（下单）。
 - A 矩阵拟合数据源是 `market.history`，不是 MI。
-- 叶子调查只返回 {capacity, inventory}，交易数据国家自己从 `market.history` 查。
-- 叶子函数接收实体实例，产能/库存是企业视角的真实值，上报多少由企业策略决定（可注水）。
+- 行为函数调查只返回 {capacity, inventory}，交易数据国家自己从 `market.history` 查。
+- 行为函数接收实体实例，产能/库存是企业视角的真实值，上报多少由企业策略决定（可注水）。
 
 ---
 
@@ -198,12 +198,12 @@ def interventionist_gov(mi, goods):
 
 ---
 
-## 叶子函数签名
+## 行为函数签名
 
-### Firm 叶子
+### Firm 行为
 
 ```python
-# 叶子函数是普通 Python 函数，无装饰器，由 apply() 直接传入实例
+# 行为函数是普通 Python 函数，无装饰器，由 apply() 直接传入实例
 def steel_survey(firm, orders, targets):
     return {
         "capacity": firm.capacity,     # 或 firm.capacity * 1.2（注水）
@@ -216,11 +216,11 @@ def steel_execute(firm, orders, quota):
     orders.new(good_id=STEEL_ID, quantity=quota["output"], price=..., side=SUPPLY)
 ```
 
-- 叶子函数可直接访问 Firm 实例的真实属性。
-- survey 和 execute 是用户命名的两个叶子函数，不是 API 模式。他们在行为上没有限制，可以同时 return 数据和 `orders.new()`。计划流程中习惯让 survey 侧重 return、execute 侧重下单，但这只是使用惯例。
+- 行为函数可直接访问 Firm 实例的真实属性。
+- survey 和 execute 是用户命名的两个行为函数，不是 API 模式。他们在行为上没有限制，可以同时 return 数据和 `orders.new()`。计划流程中习惯让 survey 侧重 return、execute 侧重下单，但这只是使用惯例。
 - 交易数据（历史成交量、均价等）由宏函数从 `market.history` 直接查询，不出现在 survey 的 return 中。
 
-### Household 叶子
+### Household 行为
 
 ```python
 def worker_spend(hh, orders):

@@ -82,10 +82,10 @@ class TestSlotApply:
 
         called = []
 
-        def leaf_fn(entity, orders, mi, market):
+        def behavior_fn(entity, orders, mi, market):
             called.append(entity.id)
 
-        results = slot.apply("farm", leaf_fn)
+        results = slot.apply("farm", behavior_fn)
 
         assert len(called) == 1
         assert called[0] == 1
@@ -102,10 +102,10 @@ class TestSlotApply:
 
         called = []
 
-        def leaf_fn(entity, orders, mi, market):
+        def behavior_fn(entity, orders, mi, market):
             called.append(entity.id)
 
-        slot.apply("nonexistent", leaf_fn)
+        slot.apply("nonexistent", behavior_fn)
 
         assert len(called) == 0
 
@@ -120,10 +120,10 @@ class TestSlotApply:
 
         called = []
 
-        def leaf_fn(entity, orders, mi, market):
+        def behavior_fn(entity, orders, mi, market):
             called.append(entity.id)
 
-        results = slot.apply("farm", leaf_fn)
+        results = slot.apply("farm", behavior_fn)
 
         assert len(called) == 1
         assert called[0] == 2
@@ -141,15 +141,15 @@ class TestSlotApply:
 
         called = []
 
-        def leaf_fn(entity, orders, mi, market):
+        def behavior_fn(entity, orders, mi, market):
             called.append(entity.id)
 
-        results = slot.apply("farm", leaf_fn)
+        results = slot.apply("farm", behavior_fn)
 
         assert sorted(called) == [1, 3]
         assert len(results) == 2
 
-    def test_apply_returns_leaf_fn_results(self):
+    def test_apply_returns_behavior_fn_results(self):
         reg = _StrategyRegistry()
         firms = {
             1: Firm(id=1, cash=100.0, labels=["farm"]),
@@ -157,15 +157,15 @@ class TestSlotApply:
         sim = _make_mock_sim(firms=firms)
         slot = _Slot(reg, "firm", lambda: list(sim.state.firms.values()), sim)
 
-        def leaf_fn(entity, orders, mi, market):
+        def behavior_fn(entity, orders, mi, market):
             return {"capacity": entity.cash}
 
-        results = slot.apply("farm", leaf_fn)
+        results = slot.apply("farm", behavior_fn)
 
         assert len(results) == 1
         assert results[0] == {"capacity": 100.0}
 
-    def test_apply_passes_extra_params_to_leaf(self):
+    def test_apply_passes_extra_params_to_behavior_fn(self):
         reg = _StrategyRegistry()
         firms = {
             1: Firm(id=1, cash=100.0, labels=["farm"]),
@@ -175,10 +175,10 @@ class TestSlotApply:
 
         received_params = {}
 
-        def leaf_fn(entity, orders, mi, market, **kwargs):
+        def behavior_fn(entity, orders, mi, market, **kwargs):
             received_params.update(kwargs)
 
-        slot.apply("farm", leaf_fn, target=500.0, quota={"output": 10})
+        slot.apply("farm", behavior_fn, target=500.0, quota={"output": 10})
 
         assert received_params == {"target": 500.0, "quota": {"output": 10}}
 
@@ -193,10 +193,10 @@ class TestSlotApply:
 
         called = []
 
-        def leaf_fn(entity, orders, mi, market):
+        def behavior_fn(entity, orders, mi, market):
             called.append(entity.id)
 
-        results = slot.apply("worker", leaf_fn)
+        results = slot.apply("worker", behavior_fn)
 
         assert called == [101]
         assert len(results) == 1
@@ -213,10 +213,10 @@ class TestSlotApply:
 
         called = []
 
-        def leaf_fn(entity, orders, mi, market):
+        def behavior_fn(entity, orders, mi, market):
             called.append(entity.id)
 
-        results = slot.apply("default", leaf_fn)
+        results = slot.apply("default", behavior_fn)
 
         assert called == [1]
         assert len(results) == 1

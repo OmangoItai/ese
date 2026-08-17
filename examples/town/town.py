@@ -21,12 +21,12 @@ from ese import (
 
 ese = Engine(
     "config/default.yaml",
-    "examples/twon/town_world.db",
-    output_dir="./examples/twon/results",
+    "examples/town/town_world.db",
+    output_dir="./examples/town/results",
 )
 
 # ============================================================
-# 叶子函数：无装饰器的普通 Python 函数，由 apply() 直接传入实体实例
+# 行为函数：无装饰器的普通 Python 函数，由 apply() 直接传入实体实例
 # ============================================================
 
 
@@ -124,7 +124,7 @@ def household_spend(hh, orders, mi, market):
 
 @ese.firm
 def firm_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
-    """企业宏函数：按 labels 分发到叶子函数"""
+    """企业宏函数：按 labels 分发到行为函数"""
     ese.firm.apply("farm", farm_decide)
     ese.firm.apply("workshop", workshop_decide)
 

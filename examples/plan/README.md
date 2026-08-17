@@ -47,10 +47,10 @@ $$v = (I - A^T)^{-1} \ell$$
 | `generate_planned_world.py` | 用 WorldBuilder 生成 `planned_world.db` |
 | `planned_economy.py` | 入口：创建 Engine、注册四个策略槽、运行 |
 | `leontief.py` | 技术矩阵 A、劳动含量价 v、`compute_targets`（纯计算） |
-| `strategies.py` | 叶子函数：survey / execute / household_consume / adjust_tax |
+| `strategies.py` | 行为函数：survey / execute / household_consume / adjust_tax |
 | `allocation.py` | 计划调配 `planned_allocation` + 定价 `labor_value_pricing` |
 
-拆分原则：入口只保留「四个策略槽的接线」，叶子函数、分配、定价、数学各自独立成纯函数模块，可按需修改。
+拆分原则：入口只保留「四个策略槽的接线」，行为函数、分配、定价、数学各自独立成纯函数模块，可按需修改。
 
 ## 4. 代码骨架：计划如何映射到 ESE
 

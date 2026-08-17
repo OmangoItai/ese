@@ -1,4 +1,4 @@
-"""计划经济示例：叶子函数（每个主体的行为，纯函数）。"""
+"""计划经济示例：行为函数（每个主体的行为，纯函数）。"""
 
 from ese import OrderSide
 from leontief import V

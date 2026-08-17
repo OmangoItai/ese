@@ -267,8 +267,8 @@ class ClearingHouse:
         雇佣生命周期（跨 Tick）：
           - 工资发放：每 Tick 步骤 2，Simulator._pay_wages() 自动按 reservation_wage
             从 Firm→Household 划拨。Firm 余额不足 → record_settlement(False) 欠薪
-          - 解雇：叶子函数从 firm.employees 移除，household.is_employed=False
-          - 辞职：叶子函数设置 is_employed=False, employer_firm_id=None
+          - 解雇：行为函数从 firm.employees 移除，household.is_employed=False
+          - 辞职：行为函数设置 is_employed=False, employer_firm_id=None
           - 破产：liquidate_firm() 自动解雇所有员工
         """
 
@@ -547,8 +547,8 @@ ESE 的策略架构只有三个层次：
 | 概念 | 在哪写 | 管什么 |
 |------|--------|--------|
 | **宏函数** | `@ese.firm` / `@ese.household` / `@ese.government` 装饰的函数 | 每 slot 每 Tick 调一次。接收 `(mi, goods)`。内部通过 `apply()` 分发到实体。 |
-| **apply()** | 宏函数内部调用 `ese.firm.apply(label, leaf_fn, **params)` | 筛选 `label in entity.labels` 的实体 → 构造 AgentOrders → 调用叶子函数 |
-| **叶子函数** | 普通 Python 函数 `(entity, orders, **params)` | 每个实体每轮具体做什么。无需装饰器。 |
+| **apply()** | 宏函数内部调用 `ese.firm.apply(label, behavior_fn, **params)` | 筛选 `label in entity.labels` 的实体 → 构造 AgentOrders → 调用行为函数 |
+| **行为函数** | 普通 Python 函数 `(entity, orders, **params)` | 每个实体每轮具体做什么。无需装饰器。 |
 
 ### 宏函数签名
 
@@ -572,7 +572,7 @@ def gov_macro(mi: MarketIntelligence, goods: Dict[int, Good], market: MarketData
 ### apply() 工作机制
 
 ```py
-def apply(self, label: str, leaf_fn, **params):
+def apply(self, label: str, behavior_fn, **params):
     state = self._sim.state
     results = []
     for entity in self._get_entities():
@@ -584,21 +584,21 @@ def apply(self, label: str, leaf_fn, **params):
         orders = AgentOrders(
             my_orders, self._sim.order_factory, entity_id=entity.id
         )
-        result = leaf_fn(entity, orders, self._sim.mi, state.market, **params)
+        result = behavior_fn(entity, orders, self._sim.mi, state.market, **params)
         results.append(result)
         self._sim._dispatch_agent_result(state, orders._consume())
     return results
 ```
 
 - `label in entity.labels` 匹配（一个实体可以有多个标签，如 `["steel", "tech"]`）
-- 叶子函数是普通 Python 函数，不注册、不装饰器，`apply()` 直接传入实体实例
-- 叶子函数可以同时 `orders.new()` 下单和 `return` 数据给宏函数
-- `self._sim.mi` 和 `state.market` 作为固定第三、第四位置参数注入叶子函数，`**params` 链式透传
+- 行为函数是普通 Python 函数，不注册、不装饰器，`apply()` 直接传入实体实例
+- 行为函数可以同时 `orders.new()` 下单和 `return` 数据给宏函数
+- `self._sim.mi` 和 `state.market` 作为固定第三、第四位置参数注入行为函数，`**params` 链式透传
 
-### 叶子函数签名
+### 行为函数签名
 
 ```py
-# Firm 叶子
+# Firm 行为
 def farm_behavior(firm: Firm, orders: AgentOrders, mi: MarketIntelligence, market: MarketData):
     if firm.inventory[2] >= 1.0:               # defaultdict(float) 自动返回 0.0
         firm.inventory[2] -= 1.0
@@ -608,7 +608,7 @@ def farm_behavior(firm: Firm, orders: AgentOrders, mi: MarketIntelligence, marke
                    quantity=min(firm.inventory[1] - 2, 10), price=2.0,
                    side=OrderSide.SUPPLY)
 
-# Household 叶子
+# Household 行为
 def household_spend(hh: Household, orders: AgentOrders, mi: MarketIntelligence, market: MarketData):
     budget = hh.cash * 0.2
     if budget < 0.5:
@@ -637,9 +637,9 @@ def mid_price(supply_order, demand_order, config, market):
 
 引擎不变、结算器不变、破产规则不变。区别仅在于宏函数怎么用 `apply()`：
 
-**市场**：`apply()` 只管分发，叶子自己读 MI、自己下单。不关心返回值。
+**市场**：`apply()` 只管分发，行为函数自己读 MI、自己下单。不关心返回值。
 
-**计划**：`apply()` 跑多轮。第一轮叶子 `return` 产能/库存上报，宏函数在中间做全局修订，最后一轮叶子才下单。
+**计划**：`apply()` 跑多轮。第一轮行为函数 `return` 产能/库存上报，宏函数在中间做全局修订，最后一轮行为函数才下单。
 
 **混合**：基线是市场。MI 指标触发后临时改为计划式写法（同一 Tick 内 `apply()` 在"不返回值"和"返回值"之间无缝切换）。
 
@@ -745,8 +745,8 @@ class _Slot:
     def __call__(self, func):
         """装饰器：self._reg.set_primary(self._name, func) → return func。"""
 
-    def apply(self, label: str, leaf_fn, **params):
-        """筛选 label in entity.labels 的实体 → AgentOrders → leaf_fn(entity, orders, mi, market) → _consume。"""
+    def apply(self, label: str, behavior_fn, **params):
+        """筛选 label in entity.labels 的实体 → AgentOrders → behavior_fn(entity, orders, mi, market) → _consume。"""
 ```
 
 ```py
