@@ -5,7 +5,8 @@ from typing import Dict, List
 from ese.core.entities import Order, WorldState
 from ese.core.ledger import TradeHistory
 from ese.core.noise import InformationFriction
-from ese.core.reporter import Reporter
+
+from .reporter import Reporter
 
 
 @dataclass

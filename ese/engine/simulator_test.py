@@ -5,7 +5,6 @@ import tempfile
 import pytest
 import yaml
 
-from ese.core.data_layer import WorldLoader
 from ese.core.entities import (
     AgentOrders,
     Order,
@@ -13,7 +12,9 @@ from ese.core.entities import (
 )
 from ese.core.ledger import TradeHistory
 from ese.core.noise import InformationFriction
-from ese.core.simulator import Simulator
+from ese.data.data_layer import WorldLoader
+
+from .simulator import Simulator
 
 
 def _make_temp_db(rows_dict: dict) -> str:
@@ -753,7 +754,7 @@ class TestTickAndRun:
 
 class TestMarketIntelligence:
     def test_mi_structure_without_strategies(self):
-        from ese.core.market_intelligence import MarketIntelligence
+        from ese.analysis.market_intelligence import MarketIntelligence
 
         db_path = _make_mini_world_db()
         config_path = _make_temp_config({"noise_type": "none"})
@@ -978,7 +979,7 @@ def _government_strategy_for_test(mi, gov, goods, orders):
 
 class TestStrategyRegistry:
     def test_register_and_get(self):
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         r = _StrategyRegistry()
 
@@ -990,14 +991,14 @@ class TestStrategyRegistry:
         assert r.get("household") is None
 
     def test_register_invalid_slot_raises(self):
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         r = _StrategyRegistry()
         with pytest.raises(KeyError):
             r.set_primary("invalid", lambda x: x)
 
     def test_get_invalid_slot_raises(self):
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         r = _StrategyRegistry()
         with pytest.raises(KeyError):
@@ -1007,7 +1008,7 @@ class TestStrategyRegistry:
 class TestFirmDemoStrategy:
     def test_firm_demo_grows_supply_pool(self):
         firm_strategy = _firm_strategy_for_test
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         db_path = _make_one_firm_one_hh_db()
         config_path = _make_temp_config({"noise_type": "none"})
@@ -1035,7 +1036,7 @@ class TestFirmDemoStrategy:
 
     def test_firm_demo_buy_raw_material_grows_demand_pool(self):
         firm_strategy = _firm_strategy_for_test
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         db_path = _make_one_firm_one_hh_db()
         config_path = _make_temp_config({"noise_type": "none"})
@@ -1063,7 +1064,7 @@ class TestFirmDemoStrategy:
 
 class TestHouseholdDemoStrategy:
     def test_household_demo_grows_demand_pool(self):
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         db_path = _make_one_firm_one_hh_db()
         config_path = _make_temp_config({"noise_type": "none"})
@@ -1096,7 +1097,7 @@ class TestHouseholdDemoStrategy:
 class TestAllocationPolicy:
     def test_allocation_creates_matched_orders(self):
         firm_strategy = _firm_strategy_for_test
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         db_path = _make_one_firm_one_hh_db()
         config_path = _make_temp_config({"noise_type": "none"})
@@ -1199,7 +1200,7 @@ class TestAllocationPolicy:
 class TestFullTickPipeline:
     def test_full_tick_inventory_transfer(self):
         firm_strategy = _firm_strategy_for_test
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         db_path = _make_one_firm_one_hh_db()
         config_path = _make_temp_config({"noise_type": "none"})
@@ -1249,7 +1250,7 @@ class TestFullTickPipeline:
             os.unlink(config_path)
 
     def test_government_strategy_does_nothing(self):
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         db_path = _make_one_firm_one_hh_db()
         config_path = _make_temp_config({"noise_type": "none"})
@@ -1279,7 +1280,7 @@ class TestFullTickPipeline:
 class TestMiNoise:
     def test_mi_noise_applied_with_gaussian(self):
         firm_strategy = _firm_strategy_for_test
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         db_path = _make_one_firm_one_hh_db()
         config_path = _make_temp_config(
@@ -1307,7 +1308,7 @@ class TestMiNoise:
 
     def test_mi_none_noise_no_side_effects(self):
         firm_strategy = _firm_strategy_for_test
-        from ese.core._registry import _StrategyRegistry
+        from ese.engine._registry import _StrategyRegistry
 
         db_path = _make_one_firm_one_hh_db()
         config_path = _make_temp_config({"noise_type": "none"})

@@ -1,5 +1,5 @@
 from collections import defaultdict, deque
-from ese.core.entities import (
+from .entities import (
     AgentOrders,
     Good,
     Order,
@@ -66,7 +66,7 @@ class TestOrder:
             assert o.status == s
 
     def test_order_side_enum(self):
-        from ese.core.entities import OrderSide
+        from .entities import OrderSide
 
         for side in (OrderSide.SUPPLY, OrderSide.DEMAND):
             o = Order(
@@ -305,7 +305,7 @@ class TestAgentOrders:
         assert len(orders._cancel) == 0
 
     def test_consume_with_factory_creates_orders(self):
-        from ese.core.data_layer import OrderFactory, Sequence
+        from ese.engine.order_factory import OrderFactory, Sequence
 
         seq = Sequence()
         factory = OrderFactory(seq)

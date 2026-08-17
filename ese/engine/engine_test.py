@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from ese.core._registry import (
+from ._registry import (
     DEFAULT_REGISTRY,
     _StrategyRegistry,
     reset_default_registry,
@@ -13,8 +13,8 @@ from ese.core.entities import (
     Household,
     WorldState,
 )
-from ese.core.data_layer import OrderFactory, Sequence
-from ese.core.engine import (
+from .order_factory import OrderFactory, Sequence
+from .engine import (
     Engine,
     _AllocationSlot,
     _Slot,
@@ -23,7 +23,7 @@ from ese.core.engine import (
     _firm,
     reset_default_engine,
 )
-from ese.core.simulator_test import _make_one_firm_one_hh_db, _make_temp_config
+from .simulator_test import _make_one_firm_one_hh_db, _make_temp_config
 
 
 class _MockSimulator:

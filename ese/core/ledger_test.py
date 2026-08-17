@@ -1,5 +1,5 @@
-from ese.core.ledger import TradeHistory, TradeRecord
-from ese.core.entities import Order
+from .ledger import TradeHistory, TradeRecord
+from .entities import Order
 
 
 class TestTradeRecord:

@@ -1,4 +1,4 @@
-from ese.core.engine import Engine, _allocation, _firm, _government, _household
+from ese.engine.engine import Engine, _allocation, _firm, _government, _household
 from ese.core.entities import (
     Firm,
     Good,
@@ -9,8 +9,8 @@ from ese.core.entities import (
     OrderSide,
     WorldState,
 )
-from ese.core.market_intelligence import MarketIntelligence
-from ese.core.data_layer import WorldBuilder
+from ese.analysis.market_intelligence import MarketIntelligence
+from ese.data.data_layer import WorldBuilder
 
 firm = _firm
 household = _household

@@ -1,8 +1,8 @@
 from collections import defaultdict, deque
 import pytest
-from ese.core.clearing_house import ClearingHouse
-from ese.core.entities import Firm, Household, Government, Good, Order, WorldState
-from ese.core.ledger import TradeHistory
+from .clearing_house import ClearingHouse
+from .entities import Firm, Household, Government, Good, Order, WorldState
+from .ledger import TradeHistory
 
 
 def _make_firm(id_: int, cash: float, **kwargs) -> Firm:

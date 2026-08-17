@@ -2,13 +2,18 @@ from typing import Dict, List
 
 import yaml
 
+from ese.analysis.market_intelligence import (
+    MarketIntelligence,
+    MarketIntelligenceBuilder,
+)
+from ese.analysis.reporter import Reporter
 from ese.core.clearing_house import ClearingHouse
-from ese.core.data_layer import OrderFactory, Sequence, WorldLoader
 from ese.core.entities import Order, OrderSide, WorldState
 from ese.core.ledger import TradeHistory
-from ese.core.market_intelligence import MarketIntelligence, MarketIntelligenceBuilder
 from ese.core.noise import InformationFriction
-from ese.core.reporter import Reporter
+from ese.data.data_layer import WorldLoader
+
+from .order_factory import OrderFactory, Sequence
 
 
 class Simulator:

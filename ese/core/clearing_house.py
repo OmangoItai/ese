@@ -1,8 +1,8 @@
 from collections import deque
 from typing import Dict, List, Tuple, Union
 
-from ese.core.entities import Firm, Household, Government, Order, WorldState
-from ese.core.ledger import TradeHistory
+from .entities import Firm, Household, Government, Order, WorldState
+from .ledger import TradeHistory
 
 
 class ClearingHouse:

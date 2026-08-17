@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Dict, List
 
 if TYPE_CHECKING:
-    from ese.core.entities import Order
+    from .entities import Order
 
 
 @dataclass

@@ -1,9 +1,10 @@
 import os
 from typing import Callable, Dict, List, Optional
 
-from ese.core._registry import DEFAULT_REGISTRY, _StrategyRegistry
 from ese.core.entities import AgentOrders
-from ese.core.simulator import Simulator
+
+from ._registry import DEFAULT_REGISTRY, _StrategyRegistry
+from .simulator import Simulator
 
 
 class _Slot:

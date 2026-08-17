@@ -1,4 +1,4 @@
-from ese.core.noise import InformationFriction
+from .noise import InformationFriction
 
 
 class TestInformationFriction:
