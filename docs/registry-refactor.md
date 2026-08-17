@@ -73,8 +73,8 @@ def mid_pricing(supply, demand, config, market):
 # town.py —— 入口只剩装配 + 运行
 from ese import Engine
 
-import strategies  # noqa: F401 —— import 即注册
-import allocation  # noqa: F401
+import strategies  # import 即注册
+import allocation
 
 engine = Engine(
     "config/default.yaml",
@@ -457,8 +457,8 @@ sys.path.insert(
 
 from ese import Engine
 
-import strategies  # noqa: F401 —— import 即注册
-import allocation  # noqa: F401
+import strategies  # import 即注册
+import allocation
 
 engine = Engine(
     "config/default.yaml",

@@ -10,6 +10,7 @@ from ese.core.entities import (
     WorldState,
 )
 from ese.data.data_layer import WorldBuilder
+from ese.data.plot import plot
 from ese.engine.engine import Engine, _allocation, _firm, _government, _household
 
 firm = _firm
@@ -33,4 +34,5 @@ __all__ = [
     "firm",
     "government",
     "household",
+    "plot",
 ]

@@ -11,7 +11,6 @@ dependencies = [
     "numpy",
     "pandas",
     "pyyaml",
-    "matplotlib",
 ]
 
 [dependency-groups]
