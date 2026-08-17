@@ -1,3 +1,5 @@
+> 最近更新：2026-08-18
+
 ESE (Economic Simulation Engine)
 
 # 1. 设计约束
@@ -14,8 +16,7 @@ ESE (Economic Simulation Engine)
 ese/
 ├── requirements.txt          # numpy, pandas, pyyaml, matplotlib
 ├── config/
-│   ├── default.yaml          # 运行参数：seed, base_collateral_ratio, noise_type, noise_params, order_expire_ticks, fulfillment_window_ticks, n_ticks
-│   └── seed_world.db
+│   └── default.yaml          # 运行参数：seed, base_collateral_ratio, noise_type, noise_params, order_expire_ticks, fulfillment_window_ticks, n_ticks
 ├── core/                     # 不可变内核
 │   ├── entities.py           # Good, OrderSide, Order, Firm, Household, Government, AgentOrders, WorldState, MarketData
 │   ├── clearing_house.py     # 结算器
@@ -28,8 +29,16 @@ ese/
 │   ├── market_intelligence.py# MarketIntelligence + Builder
 │   └── data_layer.py         # WorldLoader, WorldBuilder, Sequence, OrderFactory
 ├── examples/
-│   ├── generate_town.py      # WorldBuilder 生成 world 数据库
-│   └── town.py
+│   ├── town/                 # 市场制示例
+│   │   ├── generate_town.py  # WorldBuilder 生成 town_world.db
+│   │   └── town.py           # 50 轮市场制运行 + 结果输出
+│   └── plan/                 # 计划经济示例（Leontief 投入产出）
+│       ├── generate_planned_world.py  # WorldBuilder 生成 planned_world.db
+│       ├── planned_economy.py         # 入口：注册四个策略槽 + 运行
+│       ├── leontief.py                # 技术矩阵 A、劳动含量价 v（纯计算）
+│       ├── strategies.py              # 行为函数 survey/execute/consume/adjust_tax
+│       └── allocation.py              # 计划调配 + 劳动含量价定价
+└── docs/                     # 文档：design.md(架构)、plan.md(待办)、description.md(定位)
 ```
 
 # 3. 核心模块
@@ -48,7 +57,7 @@ ese/
 
 - **Order** — 交易订单。状态机：OPEN→ALLOCATED→FULFILLED/DEFAULTED/CANCELLED/EXPIRED。`side: OrderSide`（SUPPLY/DEMAND）决定入哪侧池。
 
-- **Firm / Household / Government** — 经济主体。seed_world.db 定义初始值。均持有 `labels: List[str]` 用于 `apply()` 标签分发。cash / inventory / is_active 仅内核可改。
+- **Firm / Household / Government** — 经济主体。初始值由各示例用 `WorldBuilder` 生成的世界 db 定义（如 `examples/town/town_world.db`）。均持有 `labels: List[str]` 用于 `apply()` 标签分发。cash / inventory / is_active 仅内核可改。
 
 - **Good** — 商品定义（实验人员配置）。公开知识，策略直接查，不加噪。good_type 决定结算行为，delivery_lag 决定交割延迟。
 
@@ -452,8 +461,8 @@ def _disburse_unemployment(self, state):
        余额不足按比例递减。"""
 
 def _execute_strategy(self, mi, state):
-    """按 F→H→G 顺序调用注册的宏函数 fn(mi, goods)。
-       宏函数内部通过 _Slot.apply() 分发到实体、构建 AgentOrders、调用 _dispatch_agent_result。"""
+    """按 F→H→G 顺序调用注册的宏函数 fn(mi, goods, market)。
+        宏函数内部通过 _Slot.apply() 分发到实体、构建 AgentOrders、调用 _dispatch_agent_result。"""
 
 def _dispatch_agent_result(self, state, result: Dict):
     """处理 {new, cancel, update} 三字段。
@@ -480,7 +489,7 @@ def _end_tick_for_all(self, state):
 ### 关键设计决策
 
 - **state 必须在 clearing 之前创建**：`WorldLoader.load(db_path)` 必须先于 `ClearingHouse(ledger=state.market.history)` 执行。
-- **宏函数调度**：_execute_strategy 不遍历实体。每个 slot 只调用一次注册的宏函数 `fn(mi, goods)`。迭代权交给用户，在宏函数内部通过 `apply()` 分发。
+- **宏函数调度**：_execute_strategy 不遍历实体。每个 slot 只调用一次注册的宏函数 `fn(mi, goods, market)`。迭代权交给用户，在宏函数内部通过 `apply()` 分发。
 - **AgentOrders + OrderFactory**：用户通过 `orders.new()` 记录意图参数（无 order_id），策略执行后 `_consume()` 调用 `OrderFactory.from_params()` 自动注入 thread-safe 的唯一 sequence ID。
 - **订单流向**：_add_new_order 时 `creation_tick` 在引擎侧注入（`order.creation_tick = state.tick`），不受策略控制。
 
@@ -546,7 +555,7 @@ ESE 的策略架构只有三个层次：
 
 | 概念 | 在哪写 | 管什么 |
 |------|--------|--------|
-| **宏函数** | `@ese.firm` / `@ese.household` / `@ese.government` 装饰的函数 | 每 slot 每 Tick 调一次。接收 `(mi, goods)`。内部通过 `apply()` 分发到实体。 |
+| **宏函数** | `@ese.firm` / `@ese.household` / `@ese.government` 装饰的函数 | 每 slot 每 Tick 调一次。接收 `(mi, goods, market)`。内部通过 `apply()` 分发到实体。 |
 | **apply()** | 宏函数内部调用 `ese.firm.apply(label, behavior_fn, **params)` | 筛选 `label in entity.labels` 的实体 → 构造 AgentOrders → 调用行为函数 |
 | **行为函数** | 普通 Python 函数 `(entity, orders, **params)` | 每个实体每轮具体做什么。无需装饰器。 |
 
