@@ -1,7 +1,9 @@
 import sys
 import os
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
 
 from typing import Dict, Tuple, List
 
@@ -18,7 +20,9 @@ from ese import (
 # ============================================================
 
 ese = Engine(
-    "config/default.yaml", "examples/town_world.db", output_dir="./examples/results"
+    "config/default.yaml",
+    "examples/twon/town_world.db",
+    output_dir="./examples/twon/results",
 )
 
 # ============================================================

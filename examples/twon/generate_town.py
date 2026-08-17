@@ -1,11 +1,13 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
 
 from ese import WorldBuilder
 
-DB_PATH = "examples/town_world.db"
+DB_PATH = "examples/twon/town_world.db"
 
 if os.path.exists(DB_PATH):
     os.remove(DB_PATH)
