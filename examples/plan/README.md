@@ -64,7 +64,7 @@ $$v = (I - A^T)^{-1} \ell$$
 
 ### 4.1 三阶段计划
 
-核心是 `planned_economy.py` 里 `@ese.firm` 的三阶段：
+核心是 `strategies.py` 里 `@ese.firm` 的三阶段：
 
 ```
 Phase 1 摸底    apply(sector, survey)            → 收集产能
@@ -100,8 +100,8 @@ Phase 3 摊派    apply(sector, execute, target, inputs=A[:,j])
 
 | 假设 | 当前取值 | 可替换为 |
 |------|---------|---------|
-| 规划者掌握技术矩阵 A | `planned_economy.py` 的 `plan_macro` 直接使用 `leontief.A` | 用 `market.history` 的 FULFILLED 记录统计各企业「买入/卖出」比，构建 Â 替代 `A` |
-| 需求来源 | `planned_economy.py` 中 `d[2] = POPULATION * PER_CAPITA`（人均定额 × 人口，常量在 `leontief.py`） | 统计 `market.history` 中商品3 的近期成交数量，作为 d̂ 的最终品分量 |
+| 规划者掌握技术矩阵 A | `strategies.py` 的 `plan_macro` 直接使用 `leontief.A` | 用 `market.history` 的 FULFILLED 记录统计各企业「买入/卖出」比，构建 Â 替代 `A` |
+| 需求来源 | `strategies.py` 中 `d[2] = POPULATION * PER_CAPITA`（人均定额 × 人口，常量在 `leontief.py`） | 统计 `market.history` 中商品3 的近期成交数量，作为 d̂ 的最终品分量 |
 | 定价 | `allocation.py` 的 `labor_value_pricing` 返回 `V` | 返回固定管理价格；或 `market.history` 的近期成交均价 |
 | 分配优先级 | `allocation.py` 的 `planned_allocation` 中 `GOOD_IDS` 的顺序 | 调整 `GOOD_IDS` 的遍历顺序（如关键部门提前） |
 | 政府行为 | `strategies.py` 的 `adjust_tax` 按失业率调税率 | 在 `adjust_tax` 中实现任意基于 `mi` 的规则 |
@@ -119,9 +119,9 @@ uv run python examples/plan/planned_economy.py
 
 每个扩展都对应到具体的函数位置：
 
-1. **从 ledger 估计 A**：在 `planned_economy.py` 的 `plan_macro` Phase 2 前，用 `market.history` 的 FULFILLED 记录统计各企业「买入/卖出」比，构建 Â 替代 `leontief.A`。
-2. **需求用成交观测**：把 `planned_economy.py` 中 `d[2] = POPULATION * PER_CAPITA` 换成对 `market.history` 的统计。
-3. **加信息摩擦**：在 `plan_macro` 中给 d̂ 乘噪声（如 `np.exp(N(0, σ))`），模拟观测误差。
+1. **从 ledger 估计 A**：在 `strategies.py` 的 `plan_macro` Phase 2 前，用 `market.history` 的 FULFILLED 记录统计各企业「买入/卖出」比，构建 Â 替代 `leontief.A`。
+2. **需求用成交观测**：把 `strategies.py` 中 `d[2] = POPULATION * PER_CAPITA` 换成对 `market.history` 的统计。
+3. **加信息摩擦**：在 `strategies.py` 的 `plan_macro` 中给 d̂ 乘噪声（如 `np.exp(N(0, σ))`），模拟观测误差。
 4. **换分配优先级**：改 `allocation.py` 里 `planned_allocation` 的 `GOOD_IDS` 顺序。
 5. **对比市场制**：用同一 `planned_world.db`，换用 `examples/town/allocation.py` 的价格出清 allocation + `examples/town/strategies.py` 的利润驱动 firm 策略。
 

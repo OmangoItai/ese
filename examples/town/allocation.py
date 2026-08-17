@@ -1,10 +1,12 @@
 """小镇经济示例：价格出清（allocation）与定价（pricing），纯函数。"""
 
+import ese
 from typing import Dict, List, Tuple
 
 from ese import Good, MarketIntelligence, Order
 
 
+@ese.allocation
 def town_allocation(
     mi: MarketIntelligence,
     supply: List[Order],
@@ -65,6 +67,7 @@ def town_allocation(
     return matched, remaining_supply, remaining_demand
 
 
+@ese.allocation.pricing
 def mid_pricing(supply: Order, demand: Order, config: dict, market) -> float:
     """取买卖双方报价的中间价"""
     return (supply.price + demand.price) / 2.0

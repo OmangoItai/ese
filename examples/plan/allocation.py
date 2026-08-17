@@ -1,11 +1,13 @@
 """计划经济示例：计划调配（allocation）与定价（pricing），纯函数。"""
 
+import ese
 from typing import Dict, List, Tuple
 
 from ese import Good, MarketIntelligence, Order
 from leontief import GOOD_IDS, V
 
 
+@ese.allocation
 def planned_allocation(
     mi: MarketIntelligence,
     supply: List[Order],
@@ -69,6 +71,7 @@ def planned_allocation(
     return matched, remaining_supply, remaining_demand
 
 
+@ese.allocation.pricing
 def labor_value_pricing(supply: Order, demand: Order, config: dict, market) -> float:
     """(设计选择) 以劳动含量价成交；可替换为行政定价、影子价格、供需中间价等。"""
     return V[supply.good_id - 1]

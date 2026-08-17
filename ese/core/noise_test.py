@@ -1,5 +1,4 @@
-import math
-from core.noise import InformationFriction
+from ese.core.noise import InformationFriction
 
 
 class TestInformationFriction:

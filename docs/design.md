@@ -573,16 +573,18 @@ def hh_macro(mi: MarketIntelligence, goods: Dict[int, Good], market: MarketData)
 
 @ese.government
 def gov_macro(mi: MarketIntelligence, goods: Dict[int, Good], market: MarketData):
-    gov = list(ese._simulator.state.governments.values())[0]
-    if mi.unemployment_rate > 0.3:
-        gov.unemployment_benefit *= 1.5
+    def stabilize(gov, orders, mi, market):
+        if mi.unemployment_rate > 0.3:
+            gov.unemployment_benefit *= 1.5
+    ese.government.apply("default", stabilize)
 ```
 
 ### apply() 工作机制
 
 ```py
 def apply(self, label: str, behavior_fn, **params):
-    state = self._sim.state
+    sim = self._get_simulator()
+    state = sim.state
     results = []
     for entity in self._get_entities():
         if hasattr(entity, "is_active") and not entity.is_active:
@@ -591,18 +593,18 @@ def apply(self, label: str, behavior_fn, **params):
             continue
         my_orders = entity.outstanding_orders(state.all_orders)
         orders = AgentOrders(
-            my_orders, self._sim.order_factory, entity_id=entity.id
+            my_orders, sim.order_factory, entity_id=entity.id
         )
-        result = behavior_fn(entity, orders, self._sim.mi, state.market, **params)
+        result = behavior_fn(entity, orders, sim.mi, state.market, **params)
         results.append(result)
-        self._sim._dispatch_agent_result(state, orders._consume())
+        sim._dispatch_agent_result(state, orders._consume())
     return results
 ```
 
 - `label in entity.labels` 匹配（一个实体可以有多个标签，如 `["steel", "tech"]`）
 - 行为函数是普通 Python 函数，不注册、不装饰器，`apply()` 直接传入实体实例
 - 行为函数可以同时 `orders.new()` 下单和 `return` 数据给宏函数
-- `self._sim.mi` 和 `state.market` 作为固定第三、第四位置参数注入行为函数，`**params` 链式透传
+- `sim.mi` 和 `state.market` 作为固定第三、第四位置参数注入行为函数，`**params` 链式透传
 
 ### 行为函数签名
 
@@ -722,45 +724,61 @@ ClearingHouse 内部保留变量名 `self.ledger`（实际类型为 TradeHistory
 
 # 5. 用户入口 Engine (core/engine.py)
 
-Engine 是用户面向的唯一入口类，封装 Simulator + _StrategyRegistry，提供装饰器风格的策略注册和 run/save 方法。
+Engine 是用户面向的唯一入口类，退化为「绑定配置 + 跑 + 存」的执行器：不再持有任何策略槽、不新建注册表。进程内共享单一注册表 `DEFAULT_REGISTRY` 与一个默认引擎指针 `_DEFAULT_ENGINE`，策略注册全部走模块级装饰器（见 §6）。
 
 ```py
 class Engine:
     def __init__(self, config_path: str, world_db_path: str, output_dir: str = "./output"):
-        self._registry = _StrategyRegistry()
-        self._simulator = Simulator(config_path, world_db_path, self._registry)
-
-        self.firm = _Slot(self._registry, "firm",
-            get_entities_fn=lambda: list(self._simulator.state.firms.values()),
-            simulator=self._simulator)
-        self.household = _Slot(...)   # 同理
-        self.government = _Slot(...)  # 同理
-        self.allocation = _AllocationSlot(self._registry,
-            get_entities_fn=lambda: None, simulator=self._simulator)
+        self._simulator = Simulator(config_path, world_db_path, DEFAULT_REGISTRY)
+        self.output_dir = output_dir
+        global _DEFAULT_ENGINE
+        _DEFAULT_ENGINE = self
 
     def run(self, n_ticks: int) -> List[Dict]:
         """委托 self._simulator.run(n_ticks)。"""
 
     def save(self, snapshots: List[Dict], prefix: str = "ese") -> str:
         """将 snapshot 列表导出为 CSV 和 PNG 图表（gini, unemployment, engel, active_firms 四图）。"""
+
+
+_DEFAULT_ENGINE: Optional[Engine] = None
+
+def _default_engine() -> Engine:
+    if _DEFAULT_ENGINE is None:
+        raise RuntimeError("未创建 Engine，请先实例化 Engine 后再运行")
+    return _DEFAULT_ENGINE
+
+def reset_default_engine() -> None:
+    """仅测试用：把 _DEFAULT_ENGINE 置回 None（与 reset_default_registry() 配套）。"""
 ```
 
-# 6. _Slot 与 apply()
+# 6. 模块级槽与 apply()
+
+四个模块级槽在 `core/engine.py` 模块尾部定义，import 时创建、绑定进程级 `DEFAULT_REGISTRY` 对象。simulator 不再直接传入，改为延迟到 `apply()` 调用时经 `_default_engine()` 解析（模块级槽在 import 时 Engine 尚不存在）：
 
 ```py
 class _Slot:
-    def __init__(self, registry, slot_name, get_entities_fn, simulator): ...
+    def __init__(self, registry, slot_name, get_entities_fn, get_simulator): ...
 
     def __call__(self, func):
         """装饰器：self._reg.set_primary(self._name, func) → return func。"""
 
     def apply(self, label: str, behavior_fn, **params):
+        sim = self._get_simulator()   # 运行时才解析
         """筛选 label in entity.labels 的实体 → AgentOrders → behavior_fn(entity, orders, mi, market) → _consume。"""
+
+_firm = _Slot(DEFAULT_REGISTRY, "firm",
+    get_entities_fn=lambda: list(_default_engine()._simulator.state.firms.values()),
+    get_simulator=lambda: _default_engine()._simulator)
+_household = _Slot(DEFAULT_REGISTRY, "household", ...)   # households
+_government = _Slot(DEFAULT_REGISTRY, "government", ...) # governments
+_allocation = _AllocationSlot(DEFAULT_REGISTRY,
+    get_entities_fn=lambda: None, get_simulator=lambda: _default_engine()._simulator)
 ```
 
 ```py
 class _AllocationSlot(_Slot):
-    """继承 _Slot，新增 .pricing property 装饰器用于注册定价函数。"""
+    """继承 _Slot（第 4 参同样是 get_simulator 透传），新增 .pricing property 装饰器用于注册定价函数。"""
 
     @property
     def pricing(self):
@@ -785,6 +803,12 @@ class _StrategyRegistry:
     def set_pricing(self, func): ...
     def get(self, slot): ...
     def get_pricing(self): ...
+
+DEFAULT_REGISTRY = _StrategyRegistry()   # 进程级单例：Engine 与模块级槽共享
+
+def reset_default_registry() -> None:
+    """仅测试用：在同一个 DEFAULT_REGISTRY 对象上原地重建 _slots/_pricing。
+    禁止重绑全局名，否则模块级槽仍指向旧注册表，注册会静默丢失。"""
 ```
 
 # 8. 性能与规模估算

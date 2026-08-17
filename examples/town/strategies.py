@@ -1,6 +1,9 @@
 """小镇经济示例：行为函数（每个主体的行为，纯函数）。"""
 
-from ese import OrderSide
+import ese
+from typing import Dict
+
+from ese import Good, MarketIntelligence, OrderSide
 
 # ============================================================
 # 商品 id 与基准价
@@ -92,3 +95,37 @@ def household_behavior(hh, orders, mi, market):
                 side=OrderSide.DEMAND,
                 description="家庭买工具",
             )
+
+
+# ============================================================
+# 宏函数：企业
+# ============================================================
+
+
+@ese.firm
+def firm_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
+    """企业宏函数：按 labels 分发到行为函数"""
+    ese.firm.apply("farm", farm_behavior)
+    ese.firm.apply("workshop", workshop_behavior)
+
+
+# ============================================================
+# 宏函数：家庭
+# ============================================================
+
+
+@ese.household
+def hh_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
+    """家庭宏函数：所有家庭走同一个消费逻辑"""
+    ese.household.apply("default", household_behavior)
+
+
+# ============================================================
+# 宏函数：政府
+# ============================================================
+
+
+@ese.government
+def gov_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
+    """政府宏函数：税率和失业金在种子数据库中已设定，这里不做额外操作"""
+    pass

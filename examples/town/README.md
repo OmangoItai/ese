@@ -80,7 +80,7 @@ uv run python examples/town/town.py
 每个扩展都对应到具体的函数位置：
 
 1. **换报价策略**：把 `strategies.py` 中硬编码的 `FOOD_PRICE`/`TOOL_PRICE` 换成 `mi.sector_avg_price[gid]`，让企业按市价报价。
-2. **加第三个部门**：在 `generate_town.py` 加一家企业，在 `town.py` 的 `firm_macro` 加一行 `ese.firm.apply(...)`，并在 `strategies.py` 加对应行为函数。
+2. **加第三个部门**：在 `generate_town.py` 加一家企业，在 `strategies.py` 的 `firm_macro` 加一行 `ese.firm.apply(...)`，并在 `strategies.py` 加对应行为函数。
 3. **换分配规则**：改 `allocation.py` 里 `town_allocation` 的排序键（如 FIFO、按比例），观察宏观指标变化。
 4. **换定价**：改 `allocation.py` 的 `mid_pricing` 为固定价或单边价。
 5. **对比计划制**：用 `examples/plan/` 的 `planned_world.db` 换用本示例的价格出清 allocation + 利润驱动 firm 策略；或反之，用本示例的世界跑 `examples/plan/` 的计划摊派。

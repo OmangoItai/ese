@@ -1,6 +1,10 @@
-from dataclasses import dataclass, field
-from typing import Dict, List
-from core.entities import Order
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Dict, List
+
+if TYPE_CHECKING:
+    from ese.core.entities import Order
 
 
 @dataclass

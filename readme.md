@@ -16,8 +16,8 @@ ESE 是一个类似回合制，按轮次执行的经济沙盒。你定义初始�
 
 ```bash
 uv sync
-uv run python examples/generate_town.py
-uv run python examples/town.py
+uv run python examples/town/generate_town.py
+uv run python examples/town/town.py
 ```
 
 ---
@@ -203,7 +203,7 @@ def plan(mi, goods, market):
     cap = {s: max(r["capacity"] for r in reports.get(s, [{}])) for s in reports}
 
     # 3. (I−A) 迭代求解 → 各商品生产计划
-    targets = solve_io(A, cap, population=len(ese._simulator.state.households))
+    targets = solve_io(A, cap, population=10)  # 家庭数：从世界 DB 加载（公开实体访问入口见 docs/plan.md I6）
 
     # 4. 摊派 — 各企业按指标下单
     for sector in reports:
@@ -252,4 +252,4 @@ def mixed(mi, goods, market):
 # 七、深入阅读
 
 - `docs/design.md` — 完整架构设计、API 签名、数据模型
-- `examples/town.py` — 完整可运行的市场制示例（50 轮，含 CSV + 图表输出）
+- `examples/town/town.py` — 完整可运行的市场制示例（50 轮，含 CSV + 图表输出）

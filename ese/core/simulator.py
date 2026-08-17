@@ -2,12 +2,13 @@ from typing import Dict, List
 
 import yaml
 
-from core.clearing_house import ClearingHouse
-from core.data_layer import OrderFactory, Sequence, WorldLoader
-from core.entities import Order, OrderSide, WorldState
-from core.market_intelligence import MarketIntelligence, MarketIntelligenceBuilder
-from core.noise import InformationFriction
-from core.reporter import Reporter
+from ese.core.clearing_house import ClearingHouse
+from ese.core.data_layer import OrderFactory, Sequence, WorldLoader
+from ese.core.entities import Order, OrderSide, WorldState
+from ese.core.ledger import TradeHistory
+from ese.core.market_intelligence import MarketIntelligence, MarketIntelligenceBuilder
+from ese.core.noise import InformationFriction
+from ese.core.reporter import Reporter
 
 
 class Simulator:
@@ -18,6 +19,8 @@ class Simulator:
         self._id_seq = Sequence()
         self.order_factory = OrderFactory(self._id_seq)
         self.state = WorldLoader.load(world_db_path)
+        if self.state.market.history is None:
+            self.state.market.history = TradeHistory()
         self.clearing = ClearingHouse(
             ledger=self.state.market.history,
             base_collateral_ratio=self.config.get("base_collateral_ratio", 0.1),

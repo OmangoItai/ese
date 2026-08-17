@@ -1,5 +1,5 @@
 from typing import Dict
-from core.entities import Household, Good, WorldState
+from ese.core.entities import Household, Good, WorldState
 
 
 class Reporter:

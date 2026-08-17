@@ -1,9 +1,9 @@
 import os
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional
 
-from core._registry import _StrategyRegistry
-from core.entities import AgentOrders
-from core.simulator import Simulator
+from ese.core._registry import DEFAULT_REGISTRY, _StrategyRegistry
+from ese.core.entities import AgentOrders
+from ese.core.simulator import Simulator
 
 
 class _Slot:
@@ -12,19 +12,20 @@ class _Slot:
         registry: _StrategyRegistry,
         slot_name: str,
         get_entities_fn: Callable,
-        simulator: Simulator,
+        get_simulator: Callable,
     ):
         self._reg = registry
         self._name = slot_name
         self._get_entities = get_entities_fn
-        self._sim = simulator
+        self._get_simulator = get_simulator
 
     def __call__(self, func):
         self._reg.set_primary(self._name, func)
         return func
 
     def apply(self, label: str, behavior_fn, **params):
-        state = self._sim.state
+        sim = self._get_simulator()
+        state = sim.state
         results = []
         for entity in self._get_entities():
             if hasattr(entity, "is_active") and not entity.is_active:
@@ -33,11 +34,11 @@ class _Slot:
                 continue
             my_orders = entity.outstanding_orders(state.all_orders)
             orders = AgentOrders(
-                my_orders, self._sim.order_factory, entity_id=entity.id
+                my_orders, sim.order_factory, entity_id=entity.id
             )
-            result = behavior_fn(entity, orders, self._sim.mi, state.market, **params)
+            result = behavior_fn(entity, orders, sim.mi, state.market, **params)
             results.append(result)
-            self._sim._dispatch_agent_result(state, orders._consume())
+            sim._dispatch_agent_result(state, orders._consume())
         return results
 
 
@@ -46,9 +47,9 @@ class _AllocationSlot(_Slot):
         self,
         registry: _StrategyRegistry,
         get_entities_fn: Callable,
-        simulator: Simulator,
+        get_simulator: Callable,
     ):
-        super().__init__(registry, "allocation", get_entities_fn, simulator)
+        super().__init__(registry, "allocation", get_entities_fn, get_simulator)
 
     @property
     def pricing(self):
@@ -63,33 +64,10 @@ class Engine:
     def __init__(
         self, config_path: str, world_db_path: str, output_dir: str = "./output"
     ):
-        self._registry = _StrategyRegistry()
-        self._simulator = Simulator(config_path, world_db_path, self._registry)
+        self._simulator = Simulator(config_path, world_db_path, DEFAULT_REGISTRY)
         self.output_dir = output_dir
-
-        self.firm = _Slot(
-            self._registry,
-            "firm",
-            get_entities_fn=lambda: list(self._simulator.state.firms.values()),
-            simulator=self._simulator,
-        )
-        self.household = _Slot(
-            self._registry,
-            "household",
-            get_entities_fn=lambda: list(self._simulator.state.households.values()),
-            simulator=self._simulator,
-        )
-        self.government = _Slot(
-            self._registry,
-            "government",
-            get_entities_fn=lambda: list(self._simulator.state.governments.values()),
-            simulator=self._simulator,
-        )
-        self.allocation = _AllocationSlot(
-            self._registry,
-            get_entities_fn=lambda: None,
-            simulator=self._simulator,
-        )
+        global _DEFAULT_ENGINE
+        _DEFAULT_ENGINE = self
 
     def run(self, n_ticks: int) -> List[Dict]:
         return self._simulator.run(n_ticks)
@@ -140,3 +118,46 @@ class Engine:
 
         print(f"Saved {csv_path}" + (f" and {png_path}" if visible else ""))
         return self.output_dir
+
+
+_DEFAULT_ENGINE: Optional[Engine] = None
+
+
+def _default_engine() -> Engine:
+    if _DEFAULT_ENGINE is None:
+        raise RuntimeError("未创建 Engine，请先实例化 Engine 后再运行")
+    return _DEFAULT_ENGINE
+
+
+def reset_default_engine() -> None:
+    global _DEFAULT_ENGINE
+    _DEFAULT_ENGINE = None
+
+
+_firm = _Slot(
+    DEFAULT_REGISTRY,
+    "firm",
+    get_entities_fn=lambda: list(_default_engine()._simulator.state.firms.values()),
+    get_simulator=lambda: _default_engine()._simulator,
+)
+_household = _Slot(
+    DEFAULT_REGISTRY,
+    "household",
+    get_entities_fn=lambda: list(
+        _default_engine()._simulator.state.households.values()
+    ),
+    get_simulator=lambda: _default_engine()._simulator,
+)
+_government = _Slot(
+    DEFAULT_REGISTRY,
+    "government",
+    get_entities_fn=lambda: list(
+        _default_engine()._simulator.state.governments.values()
+    ),
+    get_simulator=lambda: _default_engine()._simulator,
+)
+_allocation = _AllocationSlot(
+    DEFAULT_REGISTRY,
+    get_entities_fn=lambda: None,
+    get_simulator=lambda: _default_engine()._simulator,
+)

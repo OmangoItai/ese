@@ -1,10 +1,9 @@
 import os
 import tempfile
 
-import pytest
 
-from core.data_layer import OrderFactory, Sequence, WorldBuilder, WorldLoader
-from core.entities import Order, OrderSide
+from ese.core.data_layer import OrderFactory, Sequence, WorldBuilder, WorldLoader
+from ese.core.entities import Order, OrderSide
 
 
 class TestSequence:

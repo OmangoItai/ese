@@ -223,14 +223,8 @@ class WorldState:
             self.market = MarketData()
 
 
-def _get_trade_history():
-    from core.ledger import TradeHistory
-
-    return TradeHistory()
-
-
 @dataclass
 class MarketData:
     supply: List[Order] = field(default_factory=list)
     demand: List[Order] = field(default_factory=list)
-    history: "TradeHistory" = field(default_factory=_get_trade_history)
+    history: Optional["TradeHistory"] = None  # 由组装点（data_layer / simulator）注入

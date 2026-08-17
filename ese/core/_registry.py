@@ -34,3 +34,16 @@ class _StrategyRegistry:
 
     def get_pricing(self) -> Optional[Callable]:
         return self._pricing
+
+
+DEFAULT_REGISTRY = _StrategyRegistry()
+
+
+def reset_default_registry() -> None:
+    DEFAULT_REGISTRY._slots = {
+        "firm": _Slot("firm"),
+        "household": _Slot("household"),
+        "government": _Slot("government"),
+        "allocation": _Slot("allocation"),
+    }
+    DEFAULT_REGISTRY._pricing = None

@@ -1,7 +1,7 @@
 import pytest
-from core.reporter import Reporter
-from core.entities import Household, Good, Firm, Government, WorldState, Order
-from core.ledger import TradeHistory
+from ese.core.reporter import Reporter
+from ese.core.entities import Household, Good, Firm, Government, WorldState, Order
+from ese.core.ledger import TradeHistory
 from collections import defaultdict
 
 

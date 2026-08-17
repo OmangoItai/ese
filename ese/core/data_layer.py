@@ -2,15 +2,17 @@ import sqlite3
 import threading
 from typing import Dict, List, Optional
 
-from core.entities import (
+from ese.core.entities import (
     Firm,
     Good,
     Government,
     Household,
+    MarketData,
     Order,
     OrderSide,
     WorldState,
 )
+from ese.core.ledger import TradeHistory
 
 VALID_GOOD_TYPES = {"food", "labor", "capital", "consumer", "raw_material"}
 
@@ -182,6 +184,7 @@ class WorldLoader:
                 households=households,
                 governments=governments,
                 goods=goods,
+                market=MarketData(history=TradeHistory()),
                 pending_orders=[],
                 all_orders={},
                 collateral_pool={},
@@ -295,6 +298,7 @@ class WorldBuilder:
             households=dict(self._households),
             governments=dict(self._governments),
             goods=dict(self._goods),
+            market=MarketData(history=TradeHistory()),
         )
 
     def save(self, db_path: str) -> None:

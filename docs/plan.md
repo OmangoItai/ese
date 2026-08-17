@@ -43,9 +43,10 @@
 - 文件：无 `pyproject.toml`；`examples/town/town.py:4-6`、`examples/plan/*.py` 开头的 `sys.path.insert` hack；`core/engine.py:97-142`（`save` 硬编码 matplotlib/pandas 四图）
 - 逻辑：不是可安装包；无 CLI（跑多 seed、制度 A/B 对比靠手改 Python）；`save` 绘图字段与输出硬编码不可配。
 
-### I6. API：访问政府实例掏私有字段
-- 文件：`docs/design.md:567`（`list(ese._simulator.state.governments.values())[0]`）
-- 逻辑：宏函数拿不到 government 实例的公开入口，只能挖 `_simulator.state` 私有字段。缺 `ese.government.apply(...)` 之外的实体访问接口。
+### I6. API：公开实体访问入口（拿 government 等实体实例）
+- 文件：`docs/design.md:579`（§4.1 gov 宏函数示例）
+- 背景：registry 重构后 `ese` 是模块、不再暴露 `_simulator`，宏函数拿政府实例的公开途径是 `ese.government.apply("default", fn)`——`fn(gov, orders, mi, market)` 回调里收到实体实例（firm/household 同理：`ese.firm.apply` / `ese.household.apply`）。
+- 逻辑：仍缺一个更直接的「公共实体访问入口」（如只读快照 / 按 id 查询），当前只能借道 `apply()` 回调拿实体。
 
 ---
 
