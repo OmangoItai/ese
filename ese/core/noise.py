@@ -1,14 +1,20 @@
 import random
-from typing import Dict
+from typing import ClassVar
 
 
 class InformationFriction:
-    noise_types = ["gaussian", "uniform", "upward_bias", "downward_bias", "none"]
+    noise_types: ClassVar[list[str]] = [
+        "gaussian",
+        "uniform",
+        "upward_bias",
+        "downward_bias",
+        "none",
+    ]
 
     def __init__(self, seed: int = 42):
         self.rng = random.Random(seed)
 
-    def apply_noise(self, true_value: float, noise_type: str, params: Dict) -> float:
+    def apply_noise(self, true_value: float, noise_type: str, params: dict) -> float:
         if noise_type == "none":
             return true_value
         elif noise_type == "gaussian":
@@ -29,6 +35,6 @@ class InformationFriction:
             raise ValueError(f"Unknown noise_type: {noise_type}")
 
     def apply_dict(
-        self, values: Dict[str, float], noise_type: str, params: Dict
-    ) -> Dict[str, float]:
+        self, values: dict[str, float], noise_type: str, params: dict
+    ) -> dict[str, float]:
         return {k: self.apply_noise(v, noise_type, params) for k, v in values.items()}

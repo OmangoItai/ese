@@ -2,27 +2,28 @@ import os
 
 import pytest
 
-from ._registry import (
-    DEFAULT_REGISTRY,
-    _StrategyRegistry,
-    reset_default_registry,
-)
 from ese.core.entities import (
     Firm,
     Government,
     Household,
     WorldState,
 )
-from .order_factory import OrderFactory, Sequence
+
+from ._registry import (
+    DEFAULT_REGISTRY,
+    _StrategyRegistry,
+    reset_default_registry,
+)
 from .engine import (
     Engine,
-    _AllocationSlot,
-    _Slot,
     _allocation,
+    _AllocationSlot,
     _default_engine,
     _firm,
+    _Slot,
     reset_default_engine,
 )
+from .order_factory import OrderFactory, Sequence
 from .simulator_test import _make_one_firm_one_hh_db, _make_temp_config
 
 
@@ -50,7 +51,7 @@ class TestSlotRegistration:
     def test_call_registers_primary(self):
         reg = _StrategyRegistry()
         sim = _make_mock_sim()
-        slot = _Slot(reg, "firm", lambda: [], lambda: sim)
+        slot = _Slot(reg, "firm", list, lambda: sim)
 
         @slot
         def my_macro(mi, goods):
@@ -61,7 +62,7 @@ class TestSlotRegistration:
     def test_call_returns_function(self):
         reg = _StrategyRegistry()
         sim = _make_mock_sim()
-        slot = _Slot(reg, "firm", lambda: [], lambda: sim)
+        slot = _Slot(reg, "firm", list, lambda: sim)
 
         @slot
         def my_macro(mi, goods):
@@ -202,7 +203,9 @@ class TestSlotApply:
             102: Household(id=102, cash=50.0, labels=["unemployed"]),
         }
         sim = _make_mock_sim(households=households)
-        slot = _Slot(reg, "household", lambda: list(sim.state.households.values()), lambda: sim)
+        slot = _Slot(
+            reg, "household", lambda: list(sim.state.households.values()), lambda: sim
+        )
 
         called = []
 

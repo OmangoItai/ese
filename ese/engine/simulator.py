@@ -1,5 +1,3 @@
-from typing import Dict, List
-
 import yaml
 
 from ese.analysis.market_intelligence import (
@@ -9,8 +7,8 @@ from ese.analysis.market_intelligence import (
 from ese.analysis.reporter import Reporter
 from ese.core.clearing_house import ClearingHouse
 from ese.core.entities import Order, OrderSide, WorldState
-from ese.core.ledger import TradeHistory
 from ese.core.noise import InformationFriction
+from ese.core.trade_history import TradeHistory
 from ese.data.data_layer import WorldLoader
 
 from .order_factory import OrderFactory, Sequence
@@ -27,7 +25,7 @@ class Simulator:
         if self.state.market.history is None:
             self.state.market.history = TradeHistory()
         self.clearing = ClearingHouse(
-            ledger=self.state.market.history,
+            history=self.state.market.history,
             base_collateral_ratio=self.config.get("base_collateral_ratio", 0.1),
             fulfillment_window_ticks=self.config.get("fulfillment_window_ticks", 30),
         )
@@ -39,7 +37,7 @@ class Simulator:
         self._reg = strategy_registry
 
     @staticmethod
-    def _load_config(config_path: str) -> Dict:
+    def _load_config(config_path: str) -> dict:
         with open(config_path, "r", encoding="utf-8") as f:
             return yaml.safe_load(f)
 
@@ -76,7 +74,7 @@ class Simulator:
 
         return state
 
-    def run(self, n_ticks: int) -> List[Dict]:
+    def run(self, n_ticks: int) -> list[dict]:
         snapshots = []
         for _ in range(n_ticks):
             self.tick()
@@ -155,7 +153,7 @@ class Simulator:
     def _dispatch_agent_result(
         self,
         state: WorldState,
-        result: Dict,
+        result: dict,
     ) -> None:
         if not isinstance(result, dict):
             return

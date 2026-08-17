@@ -1,20 +1,18 @@
 """小镇经济示例：价格出清（allocation）与定价（pricing），纯函数。"""
 
 import ese
-from typing import Dict, List, Tuple
-
 from ese import Good, MarketIntelligence, Order
 
 
 @ese.allocation
 def town_allocation(
     mi: MarketIntelligence,
-    supply: List[Order],
-    demand: List[Order],
-    goods: Dict[int, Good],
+    supply: list[Order],
+    demand: list[Order],
+    goods: dict[int, Good],
     market,
     pricing=None,
-) -> Tuple[List[Order], List[Order], List[Order]]:
+) -> tuple[list[Order], list[Order], list[Order]]:
     """价格优先匹配：卖价低者优先，买价高者优先，同商品配对。"""
     matched = []
     matched_sids = set()

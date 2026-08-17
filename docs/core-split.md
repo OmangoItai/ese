@@ -4,14 +4,14 @@
 
 ## 一、现状与目标
 
-`ese/core/` 现在是平铺文件，全部模块塞在一个包里。本次改造把它按**功能**拆成 4 个顶层包：`core` / `data` / `analysis` / `engine`，依赖严格向下。`entities ⇄ ledger` 循环依赖此前已用依赖注入 + `TYPE_CHECKING` 拆掉，不在本次范围内。
+`ese/core/` 现在是平铺文件，全部模块塞在一个包里。本次改造把它按**功能**拆成 4 个顶层包：`core` / `data` / `analysis` / `engine`，依赖严格向下。`entities ⇄ trade_history` 循环依赖此前已用依赖注入 + `TYPE_CHECKING` 拆掉，不在本次范围内。
 
 拆包是纯机械迁移：移文件 + 改 import，不改任何业务逻辑与函数签名。
 
 ## 二、目标分层
 
 ```
-ese/core/       entities.py · ledger.py · clearing_house.py · noise.py
+ese/core/       entities.py · trade_history.py · clearing_house.py · noise.py
                 ← 仿真内核：实体模型 + 不可变账本 + 结算物理规则 + 噪声工具
 ese/data/       data_layer.py
                 ← SQLite 持久化（WorldLoader / WorldBuilder）

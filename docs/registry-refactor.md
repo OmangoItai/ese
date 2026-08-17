@@ -37,28 +37,32 @@
 # strategies.py —— 任意模块，零装配
 import ese
 
+
 @ese.firm
 def firm_macro(mi, goods, market):
     ese.firm.apply("farm", farm_behavior)
     ese.firm.apply("workshop", workshop_behavior)
 
+
 @ese.household
 def hh_macro(mi, goods, market):
     ese.household.apply("default", household_behavior)
 
+
 @ese.government
-def gov_macro(mi, goods, market):
-    ...
+def gov_macro(mi, goods, market): ...
 ```
 
 ```python
 # allocation.py —— 任意模块，零装配
 import ese
 
+
 @ese.allocation
 def town_allocation(mi, supply, demand, goods, market, pricing=None):
     ...
     return matched, remaining_supply, remaining_demand
+
 
 @ese.allocation.pricing
 def mid_pricing(supply, demand, config, market):
@@ -69,8 +73,8 @@ def mid_pricing(supply, demand, config, market):
 # town.py —— 入口只剩装配 + 运行
 from ese import Engine
 
-import strategies   # noqa: F401 —— import 即注册
-import allocation   # noqa: F401
+import strategies  # noqa: F401 —— import 即注册
+import allocation  # noqa: F401
 
 engine = Engine(
     "config/default.yaml",
@@ -111,7 +115,7 @@ class _Slot:
         return func
 
     def apply(self, label, behavior_fn, **params):
-        sim = self._get_simulator()          # 运行时才解析
+        sim = self._get_simulator()  # 运行时才解析
         state = sim.state
         for entity in self._get_entities():
             ...
@@ -124,17 +128,20 @@ class _Slot:
 ```python
 _DEFAULT_ENGINE: Optional[Engine] = None
 
+
 def _default_engine():
     if _DEFAULT_ENGINE is None:
         raise RuntimeError("未创建 Engine，请先实例化 Engine 后再运行")
     return _DEFAULT_ENGINE
 
+
 _firm = _Slot(
-    DEFAULT_REGISTRY, "firm",
+    DEFAULT_REGISTRY,
+    "firm",
     get_entities_fn=lambda: list(_default_engine()._simulator.state.firms.values()),
     get_simulator=lambda: _default_engine()._simulator,
 )
-_household = _Slot(...)   # households
+_household = _Slot(...)  # households
 _government = _Slot(...)  # governments
 _allocation = _AllocationSlot(...)  # get_entities_fn 恒返回 None
 ```
@@ -181,7 +188,7 @@ class Engine:
 | `readme.md` | 修正一处 `ese._simulator` 代码片段（具体替换见 §9.11） | 小 |
 | `docs/design.md` | §4.1（宏函数示例 + apply() 机制块）+ 第 5-7 节（Engine / _Slot / 注册表）同步为模块级设计（范围见 §9.6） | 小 |
 
-**不动的文件**：`core/simulator.py`（每 tick 运行时读注册表，逻辑不变）、`core/entities.py`、`core/clearing_house.py`、`core/ledger.py`、`core/market_intelligence.py`、`core/reporter.py`、`core/noise.py`、`core/data_layer.py`、`simulator_test.py`（直接构造 `Simulator`，用显式 `reg` 或 `None`，不受影响）。
+**不动的文件**：`core/simulator.py`（每 tick 运行时读注册表，逻辑不变）、`core/entities.py`、`core/clearing_house.py`、`core/trade_history.py`、`core/market_intelligence.py`、`core/reporter.py`、`core/noise.py`、`core/data_layer.py`、`simulator_test.py`（直接构造 `Simulator`，用显式 `reg` 或 `None`，不受影响）。
 
 ---
 
@@ -311,7 +318,9 @@ plan 侧宏函数用到 `SECTORS/A/POPULATION/PER_CAPITA/compute_targets/np`（�
 
 ```python
 # 3. (I−A) 迭代求解 → 各商品生产计划
-targets = solve_io(A, cap, population=10)  # 家庭数：从世界 DB 加载（公开实体访问入口见 docs/plan.md I6）
+targets = solve_io(
+    A, cap, population=10
+)  # 家庭数：从世界 DB 加载（公开实体访问入口见 docs/plan.md I6）
 ```
 
 不要用 `ese.government.apply` 之类的弯道——拿不到 household 总数；也不要发明 `ese.households`（I6 未落地前没有这个公开接口）。`population=10` 字面量 + 注释即可。
@@ -333,26 +342,35 @@ targets = solve_io(A, cap, population=10)  # 家庭数：从世界 DB 加载（�
 ### 10.2 四个模块级槽的精确构造（`core/engine.py` 模块尾部）
 
 ```python
-_DEFAULT_ENGINE: Optional[Engine] = None          # 需 from typing import Optional
+_DEFAULT_ENGINE: Optional[Engine] = None  # 需 from typing import Optional
+
 
 def _default_engine() -> Engine:
     if _DEFAULT_ENGINE is None:
         raise RuntimeError("未创建 Engine，请先实例化 Engine 后再运行")
     return _DEFAULT_ENGINE
 
+
 _firm = _Slot(
-    DEFAULT_REGISTRY, "firm",
+    DEFAULT_REGISTRY,
+    "firm",
     get_entities_fn=lambda: list(_default_engine()._simulator.state.firms.values()),
     get_simulator=lambda: _default_engine()._simulator,
 )
 _household = _Slot(
-    DEFAULT_REGISTRY, "household",
-    get_entities_fn=lambda: list(_default_engine()._simulator.state.households.values()),
+    DEFAULT_REGISTRY,
+    "household",
+    get_entities_fn=lambda: list(
+        _default_engine()._simulator.state.households.values()
+    ),
     get_simulator=lambda: _default_engine()._simulator,
 )
 _government = _Slot(
-    DEFAULT_REGISTRY, "government",
-    get_entities_fn=lambda: list(_default_engine()._simulator.state.governments.values()),
+    DEFAULT_REGISTRY,
+    "government",
+    get_entities_fn=lambda: list(
+        _default_engine()._simulator.state.governments.values()
+    ),
     get_simulator=lambda: _default_engine()._simulator,
 )
 _allocation = _AllocationSlot(
@@ -385,7 +403,10 @@ allocation = _allocation
 
 __all__ = [
     # ...原名单不变...
-    "firm", "household", "government", "allocation",
+    "firm",
+    "household",
+    "government",
+    "allocation",
 ]
 ```
 
@@ -429,13 +450,15 @@ def reset_default_engine() -> None:
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
 # ↑ 包改造（docs/packaging.md）完成前保留；完成后删除
 
 from ese import Engine
 
-import strategies   # noqa: F401 —— import 即注册
-import allocation   # noqa: F401
+import strategies  # noqa: F401 —— import 即注册
+import allocation  # noqa: F401
 
 engine = Engine(
     "config/default.yaml",

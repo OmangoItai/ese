@@ -1,5 +1,5 @@
 import os
-from typing import Callable, Dict, List, Optional
+from collections.abc import Callable
 
 from ese.core.entities import AgentOrders
 
@@ -34,9 +34,7 @@ class _Slot:
             if label not in entity.labels:
                 continue
             my_orders = entity.outstanding_orders(state.all_orders)
-            orders = AgentOrders(
-                my_orders, sim.order_factory, entity_id=entity.id
-            )
+            orders = AgentOrders(my_orders, sim.order_factory, entity_id=entity.id)
             result = behavior_fn(entity, orders, sim.mi, state.market, **params)
             results.append(result)
             sim._dispatch_agent_result(state, orders._consume())
@@ -70,10 +68,10 @@ class Engine:
         global _DEFAULT_ENGINE
         _DEFAULT_ENGINE = self
 
-    def run(self, n_ticks: int) -> List[Dict]:
+    def run(self, n_ticks: int) -> list[dict]:
         return self._simulator.run(n_ticks)
 
-    def save(self, snapshots: List[Dict], prefix: str = "ese") -> str:
+    def save(self, snapshots: list[dict], prefix: str = "ese") -> str:
         os.makedirs(self.output_dir, exist_ok=True)
 
         import matplotlib
@@ -121,7 +119,7 @@ class Engine:
         return self.output_dir
 
 
-_DEFAULT_ENGINE: Optional[Engine] = None
+_DEFAULT_ENGINE: Engine | None = None
 
 
 def _default_engine() -> Engine:

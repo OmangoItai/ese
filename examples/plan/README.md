@@ -119,7 +119,7 @@ uv run python examples/plan/planned_economy.py
 
 每个扩展都对应到具体的函数位置：
 
-1. **从 ledger 估计 A**：在 `strategies.py` 的 `plan_macro` Phase 2 前，用 `market.history` 的 FULFILLED 记录统计各企业「买入/卖出」比，构建 Â 替代 `leontief.A`。
+1. **从 market.history 估计 A**：在 `strategies.py` 的 `plan_macro` Phase 2 前，用 `market.history` 的 FULFILLED 记录统计各企业「买入/卖出」比，构建 Â 替代 `leontief.A`。
 2. **需求用成交观测**：把 `strategies.py` 中 `d[2] = POPULATION * PER_CAPITA` 换成对 `market.history` 的统计。
 3. **加信息摩擦**：在 `strategies.py` 的 `plan_macro` 中给 d̂ 乘噪声（如 `np.exp(N(0, σ))`），模拟观测误差。
 4. **换分配优先级**：改 `allocation.py` 里 `planned_allocation` 的 `GOOD_IDS` 顺序。

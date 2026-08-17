@@ -1,8 +1,10 @@
 from collections import defaultdict, deque
+
 import pytest
+
 from .clearing_house import ClearingHouse
-from .entities import Firm, Household, Government, Good, Order, WorldState
-from .ledger import TradeHistory
+from .entities import Firm, Good, Government, Household, Order, WorldState
+from .trade_history import TradeHistory
 
 
 def _make_firm(id_: int, cash: float, **kwargs) -> Firm:
@@ -134,8 +136,8 @@ class TestDynamicCollateralRatio:
 
 class TestValidateOrder:
     def setup_method(self):
-        self.ledger = TradeHistory()
-        self.ch = ClearingHouse(self.ledger, base_collateral_ratio=0.1)
+        self.history = TradeHistory()
+        self.ch = ClearingHouse(self.history, base_collateral_ratio=0.1)
 
     def _make_ws(self, firm=None, household=None, goods=None):
         return WorldState(
@@ -222,14 +224,14 @@ class TestValidateOrder:
         labor_good = _make_good(10, "labor", good_type="labor")
         ws = self._make_ws(firm=firm, household=hh, goods={10: labor_good})
         order = _make_order("o1", 1, 2, 10, quantity=1.0, price=10.0)
-        ok, msg = self.ch.validate_order(ws, order)
+        ok, _msg = self.ch.validate_order(ws, order)
         assert ok is True
 
 
 class TestFreezeRelease:
     def setup_method(self):
-        self.ledger = TradeHistory()
-        self.ch = ClearingHouse(self.ledger, base_collateral_ratio=0.1)
+        self.history = TradeHistory()
+        self.ch = ClearingHouse(self.history, base_collateral_ratio=0.1)
 
     def _make_ws_with_two_firms(self, cash1=5000.0, cash2=5000.0):
         f1 = _make_firm(1, cash1)
@@ -279,7 +281,7 @@ class TestFreezeRelease:
         assert "o1" not in f2.outstanding_order_ids
 
     def test_freeze_with_dynamic_ratio(self):
-        ws, f1, f2 = self._make_ws_with_two_firms()
+        ws, f1, _f2 = self._make_ws_with_two_firms()
         f1._fulfillment_log = deque([(0, 5, 0)], maxlen=30)
         order = _make_order("o1", 1, 2, 3, quantity=10.0, price=5.0)
 
@@ -294,8 +296,8 @@ class TestFreezeRelease:
 
 class TestForfeitCollateral:
     def setup_method(self):
-        self.ledger = TradeHistory()
-        self.ch = ClearingHouse(self.ledger, base_collateral_ratio=0.1)
+        self.history = TradeHistory()
+        self.ch = ClearingHouse(self.history, base_collateral_ratio=0.1)
 
     def _make_ws(self):
         f1 = _make_firm(1, 5000.0)
@@ -344,8 +346,8 @@ class TestForfeitCollateral:
 
 class TestPriceTracking:
     def setup_method(self):
-        self.ledger = TradeHistory()
-        self.ch = ClearingHouse(self.ledger, base_collateral_ratio=0.1)
+        self.history = TradeHistory()
+        self.ch = ClearingHouse(self.history, base_collateral_ratio=0.1)
 
     def test_record_and_get_price_range(self):
         self.ch.record_settled_price(1, 1, 10.0)
@@ -429,8 +431,8 @@ class TestRecordSettlement:
 
 class TestSettleOrderGoods:
     def setup_method(self):
-        self.ledger = TradeHistory()
-        self.ch = ClearingHouse(self.ledger, base_collateral_ratio=0.1)
+        self.history = TradeHistory()
+        self.ch = ClearingHouse(self.history, base_collateral_ratio=0.1)
 
     def _make_ws(self, seller_cash=5000.0, buyer_cash=5000.0, goods=None):
         good = _make_good(1, "bread", good_type="consumer", delivery_lag=1)
@@ -497,7 +499,7 @@ class TestSettleOrderGoods:
         seller_cash_after_freeze = ws.firms[1].cash
         buyer_cash_after_freeze = ws.firms[2].cash
 
-        ok, msg, liquidated = self.ch.settle_order(ws, order)
+        ok, msg, _liquidated = self.ch.settle_order(ws, order)
 
         assert ok is False
         assert "DEFAULTED" in msg
@@ -526,7 +528,7 @@ class TestSettleOrderGoods:
         seller_cash_after_freeze = ws.firms[1].cash
         buyer_cash_after_freeze = ws.firms[2].cash
 
-        ok, msg, liquidated = self.ch.settle_order(ws, order)
+        ok, msg, _liquidated = self.ch.settle_order(ws, order)
 
         assert ok is False
         assert "DEFAULTED" in msg
@@ -540,7 +542,7 @@ class TestSettleOrderGoods:
         order = _make_order(
             "o1", 1, 2, 1, quantity=10.0, price=3.0, status="OPEN", settlement_tick=5
         )
-        ok, msg, liquidated = self.ch.settle_order(ws, order)
+        ok, msg, _liquidated = self.ch.settle_order(ws, order)
         assert ok is False
         assert "not ALLOCATED" in msg
 
@@ -556,7 +558,7 @@ class TestSettleOrderGoods:
             status="ALLOCATED",
             settlement_tick=99,
         )
-        ok, msg, liquidated = self.ch.settle_order(ws, order)
+        ok, msg, _liquidated = self.ch.settle_order(ws, order)
         assert ok is False
         assert "settlement_tick" in msg
 
@@ -613,8 +615,8 @@ class TestSettleOrderGoods:
 
 class TestSettleOrderLabor:
     def setup_method(self):
-        self.ledger = TradeHistory()
-        self.ch = ClearingHouse(self.ledger, base_collateral_ratio=0.1)
+        self.history = TradeHistory()
+        self.ch = ClearingHouse(self.history, base_collateral_ratio=0.1)
 
     def _make_ws(self):
         labor_good = _make_good(10, "labor", good_type="labor", delivery_lag=1)
@@ -643,9 +645,6 @@ class TestSettleOrderLabor:
         ws.market.supply.append(order)
         self.ch.freeze_collateral(ws, order)
         ws.pending_orders.append(order)
-
-        hh_cash_before = ws.households[1].cash
-        firm_cash_before = ws.firms[2].cash
 
         ok, msg, liquidated = self.ch.settle_order(ws, order)
 
@@ -689,7 +688,6 @@ class TestSettleOrderLabor:
 
     def test_labor_seller_not_household_fails(self):
         ws = self._make_ws()
-        labor_good = ws.goods[10]
         ws.firms[2] = _make_firm(2, 5000.0)
         ws.households = {}
         ws.firms[1] = _make_firm(1, 5000.0)
@@ -711,8 +709,8 @@ class TestSettleOrderLabor:
 
 class TestLiquidateFirm:
     def setup_method(self):
-        self.ledger = TradeHistory()
-        self.ch = ClearingHouse(self.ledger, base_collateral_ratio=0.1)
+        self.history = TradeHistory()
+        self.ch = ClearingHouse(self.history, base_collateral_ratio=0.1)
 
     def test_liquidate_firm_foreclosure_and_dismiss(self):
         good = _make_good(1, "iron", good_type="raw_material")
@@ -853,8 +851,8 @@ class TestLiquidateFirm:
 
 class TestSettleAllExpired:
     def setup_method(self):
-        self.ledger = TradeHistory()
-        self.ch = ClearingHouse(self.ledger, base_collateral_ratio=0.1)
+        self.history = TradeHistory()
+        self.ch = ClearingHouse(self.history, base_collateral_ratio=0.1)
 
     def test_settle_all_expired_processes_orders(self):
         good = _make_good(1, "bread", good_type="consumer", delivery_lag=1)
@@ -947,8 +945,8 @@ class TestSettleAllExpired:
 
 class TestExpireStaleOrders:
     def setup_method(self):
-        self.ledger = TradeHistory()
-        self.ch = ClearingHouse(self.ledger, base_collateral_ratio=0.1)
+        self.history = TradeHistory()
+        self.ch = ClearingHouse(self.history, base_collateral_ratio=0.1)
 
     def test_expire_stale_orders_removes_expired(self):
         good = _make_good(1, "bread", good_type="consumer")

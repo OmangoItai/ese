@@ -1,21 +1,20 @@
 """计划经济示例：计划调配（allocation）与定价（pricing），纯函数。"""
 
-import ese
-from typing import Dict, List, Tuple
-
-from ese import Good, MarketIntelligence, Order
 from leontief import GOOD_IDS, V
+
+import ese
+from ese import Good, MarketIntelligence, Order
 
 
 @ese.allocation
 def planned_allocation(
     mi: MarketIntelligence,
-    supply: List[Order],
-    demand: List[Order],
-    goods: Dict[int, Good],
+    supply: list[Order],
+    demand: list[Order],
+    goods: dict[int, Good],
     market,
     pricing=None,
-) -> Tuple[List[Order], List[Order], List[Order]]:
+) -> tuple[list[Order], list[Order], list[Order]]:
     """(设计选择) 计划调配: 按商品优先级依次匹配。
 
     GOOD_IDS 的顺序即优先级——能源 → 钢铁 → 机器，中间品先于最终品，
@@ -27,11 +26,13 @@ def planned_allocation(
 
     for gid in GOOD_IDS:
         s_orders = [
-            (i, o) for i, o in enumerate(supply)
+            (i, o)
+            for i, o in enumerate(supply)
             if o.good_id == gid and i not in matched_sids and o.quantity > 0
         ]
         d_orders = [
-            (i, o) for i, o in enumerate(demand)
+            (i, o)
+            for i, o in enumerate(demand)
             if o.good_id == gid and i not in matched_dids and o.quantity > 0
         ]
 

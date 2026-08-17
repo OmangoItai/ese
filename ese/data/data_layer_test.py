@@ -1,7 +1,6 @@
 import os
 import tempfile
 
-
 from ese.data.data_layer import WorldBuilder, WorldLoader
 
 
@@ -69,9 +68,8 @@ class TestWorldBuilder:
         assert len(ws.governments) == 1
 
     def test_save_and_load_roundtrip(self):
-        tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-        tmp.close()
-        db_path = tmp.name
+        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
+            db_path = tmp.name
         try:
             (
                 WorldBuilder()
@@ -130,9 +128,8 @@ class TestWorldBuilder:
             os.unlink(db_path)
 
     def test_save_overwrites_existing(self):
-        tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-        tmp.close()
-        db_path = tmp.name
+        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
+            db_path = tmp.name
         try:
             (
                 WorldBuilder()

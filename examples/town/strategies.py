@@ -1,8 +1,6 @@
 """小镇经济示例：行为函数（每个主体的行为，纯函数）。"""
 
 import ese
-from typing import Dict
-
 from ese import Good, MarketIntelligence, OrderSide
 
 # ============================================================
@@ -103,7 +101,7 @@ def household_behavior(hh, orders, mi, market):
 
 
 @ese.firm
-def firm_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
+def firm_macro(mi: MarketIntelligence, goods: dict[int, Good], market):
     """企业宏函数：按 labels 分发到行为函数"""
     ese.firm.apply("farm", farm_behavior)
     ese.firm.apply("workshop", workshop_behavior)
@@ -115,7 +113,7 @@ def firm_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
 
 
 @ese.household
-def hh_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
+def hh_macro(mi: MarketIntelligence, goods: dict[int, Good], market):
     """家庭宏函数：所有家庭走同一个消费逻辑"""
     ese.household.apply("default", household_behavior)
 
@@ -126,6 +124,5 @@ def hh_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
 
 
 @ese.government
-def gov_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
+def gov_macro(mi: MarketIntelligence, goods: dict[int, Good], market):
     """政府宏函数：税率和失业金在种子数据库中已设定，这里不做额外操作"""
-    pass

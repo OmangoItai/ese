@@ -1,28 +1,27 @@
 from collections import deque
-from typing import Dict, List, Tuple, Union
 
-from .entities import Firm, Household, Government, Order, WorldState
-from .ledger import TradeHistory
+from .entities import Firm, Government, Household, Order, WorldState
+from .trade_history import TradeHistory
 
 
 class ClearingHouse:
     def __init__(
         self,
-        ledger: TradeHistory,
+        history: TradeHistory,
         base_collateral_ratio: float = 0.1,
         fulfillment_window_ticks: int = 30,
     ):
-        self.ledger = ledger
+        self.history = history
         self.base_collateral_ratio = base_collateral_ratio
         self.fulfillment_window_ticks = fulfillment_window_ticks
-        self.price_history: Dict[int, deque] = {}
+        self.price_history: dict[int, deque] = {}
 
     # ———— Entity lookup ————
 
     @staticmethod
     def _get_entity(
         state: WorldState, entity_id: int
-    ) -> Union[Firm, Household, Government, None]:
+    ) -> Firm | Household | Government | None:
         entity = state.firms.get(entity_id)
         if entity is not None:
             return entity
@@ -49,9 +48,7 @@ class ClearingHouse:
         return fulfilled / total
 
     @staticmethod
-    def record_settlement(
-        entity: Union[Firm, Household], success: bool, tick: int
-    ) -> None:
+    def record_settlement(entity: Firm | Household, success: bool, tick: int) -> None:
         log = entity._fulfillment_log
         if len(log) == 0 or log[-1][2] != tick:
             log.append((0, 0, tick))
@@ -63,13 +60,13 @@ class ClearingHouse:
 
     # ———— Dynamic collateral ratio ————
 
-    def calc_dynamic_collateral_ratio(self, entity: Union[Firm, Household]) -> float:
+    def calc_dynamic_collateral_ratio(self, entity: Firm | Household) -> float:
         rate = self._fulfillment_rate(entity)
         return self.base_collateral_ratio + (1.0 - rate) * 0.4
 
     # ———— Order validation ————
 
-    def validate_order(self, state: WorldState, order: Order) -> Tuple[bool, str]:
+    def validate_order(self, state: WorldState, order: Order) -> tuple[bool, str]:
         has_seller = order.seller_id != 0
         has_buyer = order.buyer_id != 0
 
@@ -194,7 +191,7 @@ class ClearingHouse:
             self.price_history[good_id] = deque(maxlen=30)
         self.price_history[good_id].append((tick, price))
 
-    def get_market_price_range(self, good_id: int) -> Tuple[float, float, float]:
+    def get_market_price_range(self, good_id: int) -> tuple[float, float, float]:
         if good_id not in self.price_history or len(self.price_history[good_id]) == 0:
             return (0.0, 0.0, 0.0)
         prices = [p for _, p in self.price_history[good_id]]
@@ -202,7 +199,7 @@ class ClearingHouse:
 
     # ———— Order settlement ————
 
-    def settle_order(self, state: WorldState, order: Order) -> Tuple[bool, str, bool]:
+    def settle_order(self, state: WorldState, order: Order) -> tuple[bool, str, bool]:
         """全量结算入口，仅处理 status=ALLOCATED 且 settlement_tick==state.tick 的订单。
         根据 good_type 自动分派到普通商品结算 (_settle_goods) 或劳动力结算 (_settle_labor)。
         返回 (ok, msg, liquidated)：liquidated==True 表示结算过程中触发了破产清算。
@@ -227,7 +224,7 @@ class ClearingHouse:
 
         return self._settle_goods(state, order)
 
-    def _settle_goods(self, state: WorldState, order: Order) -> Tuple[bool, str, bool]:
+    def _settle_goods(self, state: WorldState, order: Order) -> tuple[bool, str, bool]:
         """普通商品 All-or-Nothing 全量结算。
         库存≥quantity 且 买方现金≥price*quantity → 转移库存、划拨货款、release_collateral、
         record_settled_price、双方记录履约成功、status=FULFILLED。
@@ -258,7 +255,7 @@ class ClearingHouse:
             self.record_settlement(seller, True, state.tick)
             self.record_settlement(buyer, True, state.tick)
             order.status = "FULFILLED"
-            self.ledger.record_trade(order)
+            self.history.record_trade(order)
 
             if isinstance(buyer, (Firm, Household, Government)):
                 buyer.outstanding_order_ids.discard(order.order_id)
@@ -283,7 +280,7 @@ class ClearingHouse:
             self.record_settlement(seller, False, state.tick)
             self.record_settlement(buyer, False, state.tick)
             order.status = "DEFAULTED"
-            self.ledger.record_trade(order)
+            self.history.record_trade(order)
 
             if isinstance(seller, (Firm, Household, Government)):
                 seller.outstanding_order_ids.discard(order.order_id)
@@ -298,7 +295,7 @@ class ClearingHouse:
 
             return False, f"DEFAULTED by {defaulting_side}", liquidated
 
-    def _settle_labor(self, state: WorldState, order: Order) -> Tuple[bool, str, bool]:
+    def _settle_labor(self, state: WorldState, order: Order) -> tuple[bool, str, bool]:
         """劳动力订单结算（good_type="labor"）。
         seller=Household, buyer=Firm → household.is_employed=True, employer_firm_id=buyer.id,
         firm.employees 追加 seller.id。若 Household 此前已有雇主，先从旧 firm 的 employees 移除。
@@ -330,7 +327,7 @@ class ClearingHouse:
         self.record_settlement(seller, True, state.tick)
         self.record_settlement(buyer, True, state.tick)
         order.status = "FULFILLED"
-        self.ledger.record_trade(order)
+        self.history.record_trade(order)
 
         if isinstance(buyer, (Firm, Household, Government)):
             buyer.outstanding_order_ids.discard(order.order_id)
@@ -348,7 +345,7 @@ class ClearingHouse:
 
     # ———— Batch settlement ————
 
-    def settle_all_expired(self, state: WorldState) -> Dict:
+    def settle_all_expired(self, state: WorldState) -> dict:
         """批量结算到期订单。
         遍历 pending_orders 中 status=ALLOCATED 且 settlement_tick==state.tick 的订单，
         逐笔调用 settle_order。若结算过程中某 Firm 触发破产清算 (liquidate_firm)，
@@ -405,7 +402,7 @@ class ClearingHouse:
         }
 
     def _cascade_defaulted(
-        self, state: WorldState, firm_id: int, pending_orders: List[Order]
+        self, state: WorldState, firm_id: int, pending_orders: list[Order]
     ) -> None:
         """级联违约：将破产 Firm 在 pending_orders 中的所有 ALLOCATED 订单标记为 DEFAULTED。
         调用 forfeit_collateral 将对手方抵押金释放，破产方抵押金已在 liquidate_firm 步骤(d)中追回。
@@ -420,13 +417,13 @@ class ClearingHouse:
                 defaulting_side = "seller" if order.seller_id == firm_id else "buyer"
                 self.forfeit_collateral(state, order, defaulting_side)
                 order.status = "DEFAULTED"
-                self.ledger.record_trade(order)
+                self.history.record_trade(order)
                 if firm:
                     firm.outstanding_order_ids.discard(order.order_id)
 
     # ———— Liquidation ————
 
-    def liquidate_firm(self, state: WorldState, firm_id: int) -> Dict:
+    def liquidate_firm(self, state: WorldState, firm_id: int) -> dict:
         """破产清算完整流程（设计 §3.2）。
         (a) 库存按 get_market_price_range.min 折价卖给 Government；
         (d) 追回 Firm 在各 collateral_pool 中的冻结抵押金并入 firm.cash；
@@ -475,7 +472,7 @@ class ClearingHouse:
             )
             fo.creation_tick = state.tick
             state.all_orders[fo.order_id] = fo
-            self.ledger.record_trade(fo)
+            self.history.record_trade(fo)
 
         firm.inventory.clear()
 
@@ -544,14 +541,14 @@ class ClearingHouse:
                     state.market.supply.remove(order)
                 if order in state.market.demand:
                     state.market.demand.remove(order)
-                self.ledger.record_trade(order)
+                self.history.record_trade(order)
 
             elif order.status == "ALLOCATED":
                 order.status = "DEFAULTED"
                 self._release_counterparty(state, order, firm_id)
                 if order in state.pending_orders:
                     state.pending_orders.remove(order)
-                self.ledger.record_trade(order)
+                self.history.record_trade(order)
 
             firm.outstanding_order_ids.discard(oid)
 
@@ -598,7 +595,7 @@ class ClearingHouse:
             for order in to_expire:
                 order.status = "EXPIRED"
                 self.release_collateral(state, order)
-                self.ledger.record_trade(order)
+                self.history.record_trade(order)
                 pool.remove(order)
                 expired_count += 1
         return expired_count

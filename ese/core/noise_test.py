@@ -80,8 +80,8 @@ class TestApplyDict:
         values = {"a": 100.0, "b": 200.0, "c": 300.0}
         result = n.apply_dict(values, "gaussian", {"sigma": 0.1})
         assert set(result.keys()) == set(values.keys())
-        for k in values:
-            assert result[k] != values[k]
+        for k, value in values.items():
+            assert result[k] != value
 
     def test_apply_dict_bias_same_factor(self):
         n = InformationFriction(seed=42)

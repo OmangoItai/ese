@@ -70,17 +70,20 @@ def 分配策略的价格策略
 以下是最简单的企业写法，每类企业按照机械行为进行生产与交易
 ```python
 # 假设商品编号 1 为食物，2 为工具
-@ese.firm                                           # 宏函数：firm，每类企业（部门）按照其行为函数执行
+@ese.firm  # 宏函数：firm，每类企业（部门）按照其行为函数执行
 def firm_strategy(mi, goods, market):
-    ese.firm.apply("farm", farm_behavior)           # apply
+    ese.firm.apply("farm", farm_behavior)  # apply
     ese.firm.apply("workshop", work_behavior)
 
-def farm_behavior(firm, orders, mi, market):        # 行为函数
+
+def farm_behavior(firm, orders, mi, market):  # 行为函数
     # -1 工具 +5 食物，模拟生产行为
-    firm.inventory[2] -= 1.0                        # 读/写实体状态
+    firm.inventory[2] -= 1.0  # 读/写实体状态
     firm.inventory[1] += 5.0
     # 挂供应订单，卖出食物
     orders.new(good_id=1, quantity=5, price=2.0, side=OrderSide.SUPPLY)
+
+
 ...
 ```
 
@@ -106,10 +109,10 @@ def steel_firm(firm, orders, mi, market):
     orders.new(good_id=1, quantity=5, price=2.0, side=OrderSide.SUPPLY)
     orders.cancel(order_id)
     # 宏观经济指标（统计局报表，含噪声）
-    mi.unemployment_rate          # 决定是否扩招
-    mi.sector_avg_price[1]        # 食物行业均价，指导报价
+    mi.unemployment_rate  # 决定是否扩招
+    mi.sector_avg_price[1]  # 食物行业均价，指导报价
     # 市场实时信号
-    market.supply                 # 同行挂单价
+    market.supply  # 同行挂单价
     market.history.get_avg_price_by_good(1, n=10)  # 近期成交均价
 ```
 
@@ -139,6 +142,7 @@ def my_alloc(mi, supply, demand, goods, market, pricing=None):
     # 你的配对逻辑
     return matched, remaining_supply, remaining_demand
 
+
 @ese.allocation.pricing
 def my_price(supply_order, demand_order, config, market):
     return (supply_order.price + demand_order.price) / 2.0  # 简单粗暴的供需平均值定价
@@ -151,14 +155,20 @@ def my_price(supply_order, demand_order, config, market):
 用 `WorldBuilder`，不用手写 SQL：
 
 ```python
-(WorldBuilder()
+(
+    WorldBuilder()
     .add_good(1, "food", "food", 1)
     .add_good(2, "tool", "raw_material", 1)
     .add_firm(101, 1000.0, labels=["farm"], capacity=50.0, inventory={1: 20.0, 2: 5.0})
-    .add_firm(102, 1000.0, labels=["workshop"], capacity=30.0, inventory={1: 10.0, 2: 15.0})
-    .add_household(1, 60.0, reservation_wage=6.0, is_employed=True, employer_firm_id=101)
+    .add_firm(
+        102, 1000.0, labels=["workshop"], capacity=30.0, inventory={1: 10.0, 2: 15.0}
+    )
+    .add_household(
+        1, 60.0, reservation_wage=6.0, is_employed=True, employer_firm_id=101
+    )
     .add_government(201, 2000.0, tax_rate=0.1, unemployment_benefit=2.0)
-    .save("town_world.db"))
+    .save("town_world.db")
+)
 ```
 交给 AI 来做吧
 
@@ -199,11 +209,13 @@ def plan(mi, goods, market):
         reports[sector] = ese.firm.apply(sector, survey)
 
     # 2. 从历史成交估算 A 矩阵，从上报产能推定生产瓶颈
-    A = estimate_tech_matrix(market.history, goods)     # {产出: {投入: 系数}}
+    A = estimate_tech_matrix(market.history, goods)  # {产出: {投入: 系数}}
     cap = {s: max(r["capacity"] for r in reports.get(s, [{}])) for s in reports}
 
     # 3. (I−A) 迭代求解 → 各商品生产计划
-    targets = solve_io(A, cap, population=10)  # 家庭数：从世界 DB 加载（公开实体访问入口见 docs/plan.md I6）
+    targets = solve_io(
+        A, cap, population=10
+    )  # 家庭数：从世界 DB 加载（公开实体访问入口见 docs/plan.md I6）
 
     # 4. 摊派 — 各企业按指标下单
     for sector in reports:

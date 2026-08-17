@@ -1,10 +1,9 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Dict, List
 
 from ese.core.entities import Order, WorldState
-from ese.core.ledger import TradeHistory
 from ese.core.noise import InformationFriction
+from ese.core.trade_history import TradeHistory
 
 from .reporter import Reporter
 
@@ -15,31 +14,31 @@ class MarketIntelligence:
     gini: float
     unemployment_rate: float
     engel: float
-    sector_avg_price: Dict[int, float] = field(default_factory=dict)
-    sector_total_supply: Dict[int, float] = field(default_factory=dict)
-    sector_total_demand: Dict[int, float] = field(default_factory=dict)
+    sector_avg_price: dict[int, float] = field(default_factory=dict)
+    sector_total_supply: dict[int, float] = field(default_factory=dict)
+    sector_total_demand: dict[int, float] = field(default_factory=dict)
     tax_rate: float = 0.0
     unemployment_benefit: float = 0.0
     active_firms: int = 0
 
 
 class MarketIntelligenceBuilder:
-    def __init__(self, noise: InformationFriction, reporter: Reporter, config: Dict):
+    def __init__(self, noise: InformationFriction, reporter: Reporter, config: dict):
         self.noise = noise
         self.reporter = reporter
         self.config = config
 
-    def build(self, state: WorldState, ledger: TradeHistory) -> MarketIntelligence:
-        raw = self._collect_raw(state, ledger)
+    def build(self, state: WorldState, history: TradeHistory) -> MarketIntelligence:
+        raw = self._collect_raw(state, history)
         noised = self._apply_noise(raw)
         return MarketIntelligence(**noised)
 
-    def _collect_raw(self, state: WorldState, ledger: TradeHistory) -> dict:
+    def _collect_raw(self, state: WorldState, history: TradeHistory) -> dict:
         return {
             "tick": state.tick,
             "gini": self.reporter.calc_gini(state.households, state.goods),
             "unemployment_rate": self.reporter.calc_unemployment(state.households),
-            "engel": self.reporter.calc_engel(state.households, state.goods, ledger),
+            "engel": self.reporter.calc_engel(state.households, state.goods, history),
             "sector_avg_price": self._aggregate_pool(state.market.supply, agg="avg"),
             "sector_total_supply": self._aggregate_pool(state.market.supply, agg="sum"),
             "sector_total_demand": self._aggregate_pool(state.market.demand, agg="sum"),
@@ -66,7 +65,7 @@ class MarketIntelligenceBuilder:
         return data
 
     @staticmethod
-    def _aggregate_pool(pool: List[Order], agg: str = "sum") -> Dict[int, float]:
+    def _aggregate_pool(pool: list[Order], agg: str = "sum") -> dict[int, float]:
         result = {}
         if not pool:
             return result

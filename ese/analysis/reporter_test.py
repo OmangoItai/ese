@@ -1,8 +1,11 @@
-import pytest
-from .reporter import Reporter
-from ese.core.entities import Household, Good, Firm, Government, WorldState, Order
-from ese.core.ledger import TradeHistory
 from collections import defaultdict
+
+import pytest
+
+from ese.core.entities import Firm, Good, Government, Household, Order, WorldState
+from ese.core.trade_history import TradeHistory
+
+from .reporter import Reporter
 
 
 class TestCalcGini:
@@ -74,7 +77,7 @@ class TestCalcEngel:
         }
         households = {1: Household(id=1, cash=1000.0)}
 
-        ledger = TradeHistory()
+        history = TradeHistory()
         for i in range(5):
             o = Order(
                 order_id=f"food_{i}",
@@ -85,7 +88,7 @@ class TestCalcEngel:
                 price=5.0,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
         for i in range(5):
             o = Order(
                 order_id=f"iron_{i}",
@@ -96,9 +99,9 @@ class TestCalcEngel:
                 price=10.0,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
 
-        engel = Reporter.calc_engel(households, goods, ledger)
+        engel = Reporter.calc_engel(households, goods, history)
         assert 0.0 <= engel <= 1.0
         assert engel == pytest.approx(0.5)
 
@@ -106,7 +109,7 @@ class TestCalcEngel:
         goods = {1: Good(good_id=1, name="bread", good_type="food")}
         households = {1: Household(id=1, cash=1000.0)}
 
-        ledger = TradeHistory()
+        history = TradeHistory()
         for i in range(3):
             o = Order(
                 order_id=f"f{i}",
@@ -117,9 +120,9 @@ class TestCalcEngel:
                 price=1.0,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
 
-        engel = Reporter.calc_engel(households, goods, ledger)
+        engel = Reporter.calc_engel(households, goods, history)
         assert engel == 1.0
 
     def test_no_food_engel_is_zero(self):
@@ -129,7 +132,7 @@ class TestCalcEngel:
         }
         households = {1: Household(id=1, cash=1000.0)}
 
-        ledger = TradeHistory()
+        history = TradeHistory()
         for i in range(3):
             o = Order(
                 order_id=f"n{i}",
@@ -140,16 +143,16 @@ class TestCalcEngel:
                 price=1.0,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
 
-        engel = Reporter.calc_engel(households, goods, ledger)
+        engel = Reporter.calc_engel(households, goods, history)
         assert engel == 0.0
 
-    def test_empty_ledger_returns_zero(self):
+    def test_empty_history_returns_zero(self):
         goods = {1: Good(good_id=1, name="bread", good_type="food")}
         households = {1: Household(id=1, cash=1000.0)}
-        ledger = TradeHistory()
-        engel = Reporter.calc_engel(households, goods, ledger)
+        history = TradeHistory()
+        engel = Reporter.calc_engel(households, goods, history)
         assert engel == 0.0
 
     def test_non_household_buyer_excluded(self):
@@ -159,7 +162,7 @@ class TestCalcEngel:
         }
         households = {1: Household(id=1, cash=1000.0)}
 
-        ledger = TradeHistory()
+        history = TradeHistory()
         o_food = Order(
             order_id="ff",
             seller_id=2,
@@ -169,7 +172,7 @@ class TestCalcEngel:
             price=100.0,
             status="FULFILLED",
         )
-        ledger.record_trade(o_food)
+        history.record_trade(o_food)
         o_hh = Order(
             order_id="hh",
             seller_id=2,
@@ -179,9 +182,9 @@ class TestCalcEngel:
             price=1.0,
             status="FULFILLED",
         )
-        ledger.record_trade(o_hh)
+        history.record_trade(o_hh)
 
-        engel = Reporter.calc_engel(households, goods, ledger)
+        engel = Reporter.calc_engel(households, goods, history)
         assert engel == 0.0
 
     def test_n_ticks_window_filters_old(self):
@@ -191,7 +194,7 @@ class TestCalcEngel:
         }
         households = {1: Household(id=1, cash=1000.0)}
 
-        ledger = TradeHistory()
+        history = TradeHistory()
         o_old_food = Order(
             order_id="old_f",
             seller_id=1,
@@ -201,7 +204,7 @@ class TestCalcEngel:
             price=1.0,
             status="FULFILLED",
         )
-        ledger.record_trade(o_old_food)
+        history.record_trade(o_old_food)
         o_new_iron = Order(
             order_id="new_i",
             seller_id=1,
@@ -212,15 +215,15 @@ class TestCalcEngel:
             status="FULFILLED",
         )
         o_new_iron.creation_tick = 10
-        ledger.record_trade(o_new_iron)
+        history.record_trade(o_new_iron)
 
-        engel = Reporter.calc_engel(households, goods, ledger, n_ticks=5)
+        engel = Reporter.calc_engel(households, goods, history, n_ticks=5)
         assert engel == 0.0
 
     def test_zero_total_expenditure_returns_zero(self):
         goods = {1: Good(good_id=1, name="bread", good_type="food")}
         households = {1: Household(id=1, cash=1000.0)}
-        ledger = TradeHistory()
+        history = TradeHistory()
         o = Order(
             order_id="z",
             seller_id=1,
@@ -230,8 +233,8 @@ class TestCalcEngel:
             price=1.0,
             status="FULFILLED",
         )
-        ledger.record_trade(o)
-        engel = Reporter.calc_engel(households, goods, ledger)
+        history.record_trade(o)
+        engel = Reporter.calc_engel(households, goods, history)
         assert engel == 0.0
 
 
@@ -285,9 +288,9 @@ class TestSnapshot:
             governments=governments,
             goods=goods,
         )
-        ledger = TradeHistory()
+        history = TradeHistory()
 
-        snap = Reporter.snapshot(state, ledger)
+        snap = Reporter.snapshot(state, history)
 
         expected_keys = {
             "tick",
@@ -313,8 +316,8 @@ class TestSnapshot:
             2: Firm(id=2, cash=500.0, is_active=False),
         }
         state = WorldState(tick=0, firms=firms, goods=goods)
-        ledger = TradeHistory()
-        snap = Reporter.snapshot(state, ledger)
+        history = TradeHistory()
+        snap = Reporter.snapshot(state, history)
         assert snap["active_firms"] == 1
         assert snap["total_firms"] == 2
 
@@ -328,7 +331,7 @@ class TestSnapshot:
             4: Household(id=4, cash=100.0, is_employed=True),
         }
         state = WorldState(tick=0, households=households, goods=goods)
-        ledger = TradeHistory()
-        snap = Reporter.snapshot(state, ledger)
+        history = TradeHistory()
+        snap = Reporter.snapshot(state, history)
         assert snap["gini"] == pytest.approx(0.0, abs=0.01)
         assert snap["unemployment"] == 0.4

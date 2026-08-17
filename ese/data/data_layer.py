@@ -1,5 +1,4 @@
 import sqlite3
-from typing import Dict, List, Optional
 
 from ese.core.entities import (
     Firm,
@@ -9,7 +8,7 @@ from ese.core.entities import (
     MarketData,
     WorldState,
 )
-from ese.core.ledger import TradeHistory
+from ese.core.trade_history import TradeHistory
 
 VALID_GOOD_TYPES = {"food", "labor", "capital", "consumer", "raw_material"}
 
@@ -21,7 +20,7 @@ class WorldLoader:
         try:
             c = conn.cursor()
 
-            goods: Dict[int, Good] = {}
+            goods: dict[int, Good] = {}
             c.execute("SELECT good_id, name, good_type, delivery_lag FROM goods")
             for row in c.fetchall():
                 good_id, name, good_type, delivery_lag = row
@@ -38,7 +37,7 @@ class WorldLoader:
                     delivery_lag=delivery_lag,
                 )
 
-            firms: Dict[int, Firm] = {}
+            firms: dict[int, Firm] = {}
             c.execute(
                 "SELECT id, cash, capacity, collateral, is_active, labels FROM firms"
             )
@@ -69,7 +68,7 @@ class WorldLoader:
                 if firm_id in firms:
                     firms[firm_id].employees.append(household_id)
 
-            households: Dict[int, Household] = {}
+            households: dict[int, Household] = {}
             c.execute(
                 "SELECT id, cash, reservation_wage, is_employed, "
                 "employer_firm_id, unemployment_ticks, labels FROM households"
@@ -96,7 +95,7 @@ class WorldLoader:
                 if household_id in households:
                     households[household_id].inventory[good_id] = float(quantity)
 
-            governments: Dict[int, Government] = {}
+            governments: dict[int, Government] = {}
             c.execute(
                 "SELECT id, cash, tax_rate, money_supply, unemployment_benefit, labels "
                 "FROM governments"
@@ -149,13 +148,13 @@ class WorldLoader:
 
 class WorldBuilder:
     def __init__(self):
-        self._goods: Dict[int, Good] = {}
-        self._firms: Dict[int, Firm] = {}
+        self._goods: dict[int, Good] = {}
+        self._firms: dict[int, Firm] = {}
         self._firm_inventory: list[tuple] = []
         self._firm_employees: list[tuple] = []
-        self._households: Dict[int, Household] = {}
+        self._households: dict[int, Household] = {}
         self._household_inventory: list[tuple] = []
-        self._governments: Dict[int, Government] = {}
+        self._governments: dict[int, Government] = {}
 
     def add_good(
         self, good_id: int, name: str, good_type: str, delivery_lag: int = 1
@@ -174,9 +173,9 @@ class WorldBuilder:
         cash: float,
         *,
         capacity: float = 0,
-        labels: Optional[List[str]] = None,
-        inventory: Optional[Dict[int, float]] = None,
-        employees: Optional[list[int]] = None,
+        labels: list[str] | None = None,
+        inventory: dict[int, float] | None = None,
+        employees: list[int] | None = None,
     ) -> "WorldBuilder":
         if labels is None:
             labels = ["default"]
@@ -204,9 +203,9 @@ class WorldBuilder:
         *,
         reservation_wage: float = 0,
         is_employed: bool = False,
-        employer_firm_id: Optional[int] = None,
-        inventory: Optional[Dict[int, float]] = None,
-        labels: Optional[List[str]] = None,
+        employer_firm_id: int | None = None,
+        inventory: dict[int, float] | None = None,
+        labels: list[str] | None = None,
     ) -> "WorldBuilder":
         if labels is None:
             labels = ["default"]
@@ -232,7 +231,7 @@ class WorldBuilder:
         *,
         tax_rate: float = 0,
         unemployment_benefit: float = 0,
-        labels: Optional[List[str]] = None,
+        labels: list[str] | None = None,
     ) -> "WorldBuilder":
         if labels is None:
             labels = ["default"]

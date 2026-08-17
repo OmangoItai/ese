@@ -1,5 +1,5 @@
-from .ledger import TradeHistory, TradeRecord
 from .entities import Order
+from .trade_history import TradeHistory, TradeRecord
 
 
 class TestTradeRecord:
@@ -26,7 +26,7 @@ class TestTradeRecord:
 
 class TestTradeHistory:
     def test_record_trade_appends(self):
-        ledger = TradeHistory()
+        history = TradeHistory()
         o = Order(
             order_id="o1",
             seller_id=1,
@@ -36,13 +36,13 @@ class TestTradeHistory:
             price=5.0,
             status="OPEN",
         )
-        ledger.record_trade(o)
-        assert len(ledger.records) == 1
-        assert ledger.records[0].order_id == "o1"
-        assert ledger.records[0].status == "OPEN"
+        history.record_trade(o)
+        assert len(history.records) == 1
+        assert history.records[0].order_id == "o1"
+        assert history.records[0].status == "OPEN"
 
     def test_record_trade_multiple_states(self):
-        ledger = TradeHistory()
+        history = TradeHistory()
         o = Order(
             order_id="o1",
             seller_id=1,
@@ -52,17 +52,17 @@ class TestTradeHistory:
             price=5.0,
             status="OPEN",
         )
-        ledger.record_trade(o)
+        history.record_trade(o)
         o.status = "ALLOCATED"
-        ledger.record_trade(o)
+        history.record_trade(o)
         o.status = "FULFILLED"
-        ledger.record_trade(o)
-        assert len(ledger.records) == 3
-        statuses = [r.status for r in ledger.records]
+        history.record_trade(o)
+        assert len(history.records) == 3
+        statuses = [r.status for r in history.records]
         assert statuses == ["OPEN", "ALLOCATED", "FULFILLED"]
 
     def test_get_trades_by_agent(self):
-        ledger = TradeHistory()
+        history = TradeHistory()
         for i in range(10):
             o = Order(
                 order_id=f"o{i}",
@@ -73,7 +73,7 @@ class TestTradeHistory:
                 price=1.0,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
         for i in range(10):
             o = Order(
                 order_id=f"x{i}",
@@ -84,18 +84,18 @@ class TestTradeHistory:
                 price=1.0,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
 
-        agent1_trades = ledger.get_trades_by_agent(1)
+        agent1_trades = history.get_trades_by_agent(1)
         assert len(agent1_trades) == 10
         assert all(r.seller_id == 1 for r in agent1_trades)
 
-        agent2_trades = ledger.get_trades_by_agent(2)
+        agent2_trades = history.get_trades_by_agent(2)
         assert len(agent2_trades) == 10
         assert all(r.buyer_id == 2 for r in agent2_trades)
 
     def test_get_trades_by_agent_limit_n(self):
-        ledger = TradeHistory()
+        history = TradeHistory()
         for i in range(20):
             o = Order(
                 order_id=f"o{i}",
@@ -106,14 +106,14 @@ class TestTradeHistory:
                 price=1.0,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
 
-        recent = ledger.get_trades_by_agent(1, n=5)
+        recent = history.get_trades_by_agent(1, n=5)
         assert len(recent) == 5
         assert recent[-1].order_id == "o19"
 
     def test_get_avg_price_by_good(self):
-        ledger = TradeHistory()
+        history = TradeHistory()
         goods_1_fulfilled = []
         for i in range(5):
             price = 10.0 + i
@@ -126,7 +126,7 @@ class TestTradeHistory:
                 price=price,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
             goods_1_fulfilled.append(price)
         for i in range(3):
             o = Order(
@@ -138,16 +138,16 @@ class TestTradeHistory:
                 price=99.0,
                 status="DEFAULTED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
         expected_avg = sum(goods_1_fulfilled) / len(goods_1_fulfilled)
-        assert ledger.get_avg_price_by_good(1) == expected_avg
+        assert history.get_avg_price_by_good(1) == expected_avg
 
     def test_get_avg_price_by_good_empty(self):
-        ledger = TradeHistory()
-        assert ledger.get_avg_price_by_good(99) == 0.0
+        history = TradeHistory()
+        assert history.get_avg_price_by_good(99) == 0.0
 
     def test_get_avg_price_by_good_limit_n(self):
-        ledger = TradeHistory()
+        history = TradeHistory()
         for i in range(10):
             o = Order(
                 order_id=f"o{i}",
@@ -158,13 +158,13 @@ class TestTradeHistory:
                 price=10.0 + i,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
-        avg_recent_3 = ledger.get_avg_price_by_good(1, n=3)
+            history.record_trade(o)
+        avg_recent_3 = history.get_avg_price_by_good(1, n=3)
         expected = (17.0 + 18.0 + 19.0) / 3.0
         assert avg_recent_3 == expected
 
     def test_get_all_recent_prices(self):
-        ledger = TradeHistory()
+        history = TradeHistory()
         for i in range(3):
             o = Order(
                 order_id=f"g1_{i}",
@@ -175,7 +175,7 @@ class TestTradeHistory:
                 price=10.0,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
         for i in range(2):
             o = Order(
                 order_id=f"g2_{i}",
@@ -186,8 +186,8 @@ class TestTradeHistory:
                 price=20.0,
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
-        result = ledger.get_all_recent_prices()
+            history.record_trade(o)
+        result = history.get_all_recent_prices()
         assert 1 in result
         assert 2 in result
         assert len(result[1]) == 3
@@ -196,7 +196,7 @@ class TestTradeHistory:
         assert all(p == 20.0 for p in result[2])
 
     def test_get_all_recent_prices_excludes_non_fulfilled(self):
-        ledger = TradeHistory()
+        history = TradeHistory()
         o = Order(
             order_id="f",
             seller_id=1,
@@ -206,7 +206,7 @@ class TestTradeHistory:
             price=10.0,
             status="FULFILLED",
         )
-        ledger.record_trade(o)
+        history.record_trade(o)
         o2 = Order(
             order_id="d",
             seller_id=1,
@@ -216,12 +216,12 @@ class TestTradeHistory:
             price=10.0,
             status="DEFAULTED",
         )
-        ledger.record_trade(o2)
-        result = ledger.get_all_recent_prices()
+        history.record_trade(o2)
+        result = history.get_all_recent_prices()
         assert len(result[1]) == 1
 
     def test_mixed_records_avg_price_correct(self):
-        ledger = TradeHistory()
+        history = TradeHistory()
         prices = []
         for i in range(20):
             o = Order(
@@ -233,6 +233,6 @@ class TestTradeHistory:
                 price=float(i),
                 status="FULFILLED",
             )
-            ledger.record_trade(o)
+            history.record_trade(o)
             prices.append(float(i))
-        assert ledger.get_avg_price_by_good(1) == sum(prices) / len(prices)
+        assert history.get_avg_price_by_good(1) == sum(prices) / len(prices)

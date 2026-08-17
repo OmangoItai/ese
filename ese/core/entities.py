@@ -1,16 +1,19 @@
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Tuple
 from enum import StrEnum
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from .trade_history import TradeHistory
 
 __all__ = [
-    "OrderSide",
-    "Good",
-    "Order",
-    "Firm",
-    "Household",
-    "Government",
     "AgentOrders",
+    "Firm",
+    "Good",
+    "Government",
+    "Household",
+    "Order",
+    "OrderSide",
     "WorldState",
 ]
 
@@ -47,16 +50,16 @@ class Order:
 class Firm:
     id: int
     cash: float
-    inventory: Dict[int, float] = field(
+    inventory: dict[int, float] = field(
         default_factory=lambda: defaultdict(float)
     )  # good_id -> quantity
     capacity: float = 0.0
     collateral: float = 0.0  # 自有资产净值（冻结金在 WorldState.collateral_pool）
     is_active: bool = True
-    employees: List[int] = field(default_factory=list)
-    outstanding_order_ids: Set[str] = field(default_factory=set)
-    labels: List[str] = field(default_factory=lambda: ["default"])
-    _fulfillment_log: deque[Tuple[int, int, int]] = field(
+    employees: list[int] = field(default_factory=list)
+    outstanding_order_ids: set[str] = field(default_factory=set)
+    labels: list[str] = field(default_factory=lambda: ["default"])
+    _fulfillment_log: deque[tuple[int, int, int]] = field(
         default_factory=lambda: deque(maxlen=30)
     )  # (fulfilled, defaulted, tick) 按 Tick 聚合，maxlen=30 常数内存
 
@@ -72,14 +75,14 @@ class Firm:
 class Household:
     id: int
     cash: float
-    inventory: Dict[int, float] = field(default_factory=lambda: defaultdict(float))
+    inventory: dict[int, float] = field(default_factory=lambda: defaultdict(float))
     reservation_wage: float = 0.0  # 期望工资
     is_employed: bool = False
-    employer_firm_id: Optional[int] = None
+    employer_firm_id: int | None = None
     unemployment_ticks: int = 0
-    outstanding_order_ids: Set[str] = field(default_factory=set)
-    labels: List[str] = field(default_factory=lambda: ["default"])
-    _fulfillment_log: deque[Tuple[int, int, int]] = field(
+    outstanding_order_ids: set[str] = field(default_factory=set)
+    labels: list[str] = field(default_factory=lambda: ["default"])
+    _fulfillment_log: deque[tuple[int, int, int]] = field(
         default_factory=lambda: deque(maxlen=30)
     )  # (fulfilled, defaulted, tick) 按 Tick 聚合，maxlen=30 常数内存
 
@@ -98,9 +101,9 @@ class Government:
     tax_rate: float = 0.0
     money_supply: float = 0.0  # 预留，当前版本不启用
     unemployment_benefit: float = 0.0
-    outstanding_order_ids: Set[str] = field(default_factory=set)
-    labels: List[str] = field(default_factory=lambda: ["default"])
-    _fulfillment_log: deque[Tuple[int, int, int]] = field(
+    outstanding_order_ids: set[str] = field(default_factory=set)
+    labels: list[str] = field(default_factory=lambda: ["default"])
+    _fulfillment_log: deque[tuple[int, int, int]] = field(
         default_factory=lambda: deque(maxlen=30)
     )  # (fulfilled, defaulted, tick) 按 Tick 聚合，maxlen=30 常数内存
 
@@ -205,16 +208,16 @@ class AgentOrders:
 @dataclass
 class WorldState:
     tick: int
-    firms: Dict[int, Firm] = field(default_factory=dict)
-    households: Dict[int, Household] = field(default_factory=dict)
-    governments: Dict[int, Government] = field(default_factory=dict)
-    goods: Dict[int, Good] = field(default_factory=dict)
+    firms: dict[int, Firm] = field(default_factory=dict)
+    households: dict[int, Household] = field(default_factory=dict)
+    governments: dict[int, Government] = field(default_factory=dict)
+    goods: dict[int, Good] = field(default_factory=dict)
     market: "MarketData" = field(default=None)  # __post_init__ 中初始化
-    pending_orders: List[Order] = field(default_factory=list)  # 已分配、待交割
-    all_orders: Dict[str, Order] = field(
+    pending_orders: list[Order] = field(default_factory=list)  # 已分配、待交割
+    all_orders: dict[str, Order] = field(
         default_factory=dict
     )  # order_id → Order，全局索引
-    collateral_pool: Dict[str, float] = field(
+    collateral_pool: dict[str, float] = field(
         default_factory=dict
     )  # "{order_id}_seller"/"{order_id}_buyer" → 冻结金额
 
@@ -225,6 +228,6 @@ class WorldState:
 
 @dataclass
 class MarketData:
-    supply: List[Order] = field(default_factory=list)
-    demand: List[Order] = field(default_factory=list)
+    supply: list[Order] = field(default_factory=list)
+    demand: list[Order] = field(default_factory=list)
     history: Optional["TradeHistory"] = None  # 由组装点（data_layer / simulator）注入

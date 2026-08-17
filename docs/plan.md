@@ -10,7 +10,7 @@
 ## Bug
 
 ### B1. allocation 匹配订单的 `creation_tick` 恒为 0，账本时间序列报废
-- 文件：`core/simulator.py:224-231`（`_execute_allocation`）、`core/entities.py:41`（`creation_tick` 默认 0）、`core/ledger.py:22-33`（`record_trade` 取 `order.creation_tick`）
+- 文件：`core/simulator.py:224-231`（`_execute_allocation`）、`core/entities.py:41`（`creation_tick` 默认 0）、`core/trade_history.py:22-33`（`record_trade` 取 `order.creation_tick`）
 - 逻辑：匹配订单在 `_execute_allocation` 只补 `status`/`settlement_tick`，未补 `creation_tick`；`record_trade` 用 `creation_tick` 记录 tick → 所有 ALLOCATED/FULFILLED/DEFAULTED 记录的 tick 都是 0。`get_trades_by_agent`、恩格尔系数的近 n_ticks 统计等时序查询全部失效。
 - 修复方向：`_execute_allocation` 对 matched 订单补 `creation_tick = state.tick`（或 `record_trade` 改用 settlement_tick）。
 

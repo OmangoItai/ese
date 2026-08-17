@@ -10,8 +10,8 @@ from ese.core.entities import (
     Order,
     OrderSide,
 )
-from ese.core.ledger import TradeHistory
 from ese.core.noise import InformationFriction
+from ese.core.trade_history import TradeHistory
 from ese.data.data_layer import WorldLoader
 
 from .simulator import Simulator
@@ -23,9 +23,8 @@ def _make_temp_db(rows_dict: dict) -> str:
     households, household_inventory, governments.
     Each value is a list of tuples to executemany.
     """
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmppath = tmp.name
-    tmp.close()
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
+        tmppath = tmp.name
     conn = sqlite3.connect(tmppath)
     c = conn.cursor()
     c.execute(
@@ -107,7 +106,7 @@ def _make_temp_db(rows_dict: dict) -> str:
     return tmppath
 
 
-def _make_temp_config(config_dict: dict = None) -> str:
+def _make_temp_config(config_dict: dict | None = None) -> str:
     if config_dict is None:
         config_dict = {
             "seed": 42,
@@ -118,12 +117,11 @@ def _make_temp_config(config_dict: dict = None) -> str:
             "n_ticks": 30,
             "noise_params": {"sigma": 0.1},
         }
-    tmp = tempfile.NamedTemporaryFile(
+    with tempfile.NamedTemporaryFile(
         suffix=".yaml", mode="w", delete=False, encoding="utf-8"
-    )
-    yaml.dump(config_dict, tmp)
-    tmppath = tmp.name
-    tmp.close()
+    ) as tmp:
+        yaml.dump(config_dict, tmp)
+        tmppath = tmp.name
     return tmppath
 
 
@@ -785,7 +783,6 @@ class TestMarketIntelligence:
         try:
             sim = Simulator(config_path, db_path)
 
-            tick = sim.state.tick
             supply = Order(
                 order_id="sup1",
                 seller_id=1,
@@ -1139,7 +1136,6 @@ class TestAllocationPolicy:
         try:
             sim = Simulator(config_path, db_path)
 
-            tick = sim.state.tick
             supply_cheap = Order(
                 order_id="s_cheap",
                 seller_id=101,

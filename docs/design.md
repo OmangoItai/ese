@@ -25,7 +25,7 @@ ese/
 │   ├── _registry.py          # 内部策略注册表
 │   ├── simulator.py          # 主循环（9 步 tick）
 │   ├── engine.py             # 用户入口 Engine（装饰器 + run/save）
-│   ├── ledger.py             # TradeHistory + TradeRecord
+│   ├── trade_history.py      # TradeHistory + TradeRecord
 │   ├── market_intelligence.py# MarketIntelligence + Builder
 │   └── data_layer.py         # WorldLoader, WorldBuilder, Sequence, OrderFactory
 ├── examples/
@@ -70,12 +70,14 @@ class OrderSide(StrEnum):
     SUPPLY = "supply"
     DEMAND = "demand"
 
+
 @dataclass
 class Good:
     good_id: int
     name: str
-    good_type: str = "consumer"         # food | labor | capital | consumer | raw_material
-    delivery_lag: int = 1               # >= 1，世界加载时校验
+    good_type: str = "consumer"  # food | labor | capital | consumer | raw_material
+    delivery_lag: int = 1  # >= 1，世界加载时校验
+
 
 @dataclass
 class Order:
@@ -84,12 +86,12 @@ class Order:
     buyer_id: int
     good_id: int
     quantity: float
-    price: float                        # 单价
+    price: float  # 单价
     side: OrderSide = OrderSide.SUPPLY  # 决定入 supply 还是 demand 池
-    description: str = ""               # 自由文本标签（如 "foreclosure"）
+    description: str = ""  # 自由文本标签（如 "foreclosure"）
     creation_tick: int = field(default=0, init=False)
-    settlement_tick: int = 0            # 0=未分配哨兵；分配后=tick+delivery_lag
-    status: str = "OPEN"                # OPEN→ALLOCATED→FULFILLED|DEFAULTED|CANCELLED|EXPIRED
+    settlement_tick: int = 0  # 0=未分配哨兵；分配后=tick+delivery_lag
+    status: str = "OPEN"  # OPEN→ALLOCATED→FULFILLED|DEFAULTED|CANCELLED|EXPIRED
 ```
 
 劳动力交易：Good.good_type="labor"，使用标准 Order，结算时特殊处理（建立雇佣关系、内核自动划拨工资，见 §3.2 settle_order）。
@@ -101,26 +103,29 @@ class Firm:
     cash: float
     inventory: Dict[int, float] = field(
         default_factory=lambda: defaultdict(float)
-    )                                   # good_id -> quantity，缺货自动返回 0.0
+    )  # good_id -> quantity，缺货自动返回 0.0
     capacity: float = 0.0
-    collateral: float = 0.0             # 自有资产净值（冻结金在 WorldState.collateral_pool）
+    collateral: float = 0.0  # 自有资产净值（冻结金在 WorldState.collateral_pool）
     is_active: bool = True
     employees: List[int] = field(default_factory=list)
-    outstanding_order_ids: Set[str] = field(default_factory=set)  # OPEN/ALLOCATED 状态订单
+    outstanding_order_ids: Set[str] = field(
+        default_factory=set
+    )  # OPEN/ALLOCATED 状态订单
     labels: List[str] = field(default_factory=lambda: ["default"])
     _fulfillment_log: deque[Tuple[int, int, int]] = field(
         default_factory=lambda: deque(maxlen=30)
-    )                                   # (fulfilled, defaulted, tick)
+    )  # (fulfilled, defaulted, tick)
 
     def outstanding_orders(self, order_book: dict) -> list:
         """返回本实体当前 OPEN/ALLOCATED 状态的 Order 列表。"""
+
 
 @dataclass
 class Household:
     id: int
     cash: float
     inventory: Dict[int, float] = field(default_factory=lambda: defaultdict(float))
-    reservation_wage: float = 0.0        # 期望工资
+    reservation_wage: float = 0.0  # 期望工资
     is_employed: bool = False
     employer_firm_id: Optional[int] = None
     unemployment_ticks: int = 0
@@ -130,15 +135,15 @@ class Household:
         default_factory=lambda: deque(maxlen=30)
     )
 
-    def outstanding_orders(self, order_book: dict) -> list:
-        ...
+    def outstanding_orders(self, order_book: dict) -> list: ...
+
 
 @dataclass
 class Government:
     id: int
     cash: float
     tax_rate: float = 0.0
-    money_supply: float = 0.0           # 预留，当前版本不启用
+    money_supply: float = 0.0  # 预留，当前版本不启用
     unemployment_benefit: float = 0.0
     outstanding_order_ids: Set[str] = field(default_factory=set)
     labels: List[str] = field(default_factory=lambda: ["default"])
@@ -146,33 +151,36 @@ class Government:
         default_factory=lambda: deque(maxlen=30)
     )
 
-    def outstanding_orders(self, order_book: dict) -> list:
-        ...
+    def outstanding_orders(self, order_book: dict) -> list: ...
+
 
 class AgentOrders:
     """策略中的 orders 参数。可遍历（读取已有订单）且可操作（new/cancel/update）。
     方法调用只记录意图，引擎策略执行后通过 _consume() 统一处理。
     """
+
     def __init__(self, orders: list, order_factory=None): ...
 
-    def __iter__(self): ...              # 遍历已有订单
+    def __iter__(self): ...  # 遍历已有订单
     def __getitem__(self, i): ...
     def __len__(self): ...
 
-    def new(self, *, good_id,
-            quantity, price, side=None, description="") -> None: ...
+    def new(self, *, good_id, quantity, price, side=None, description="") -> None: ...
     def cancel(self, order_id: str) -> None: ...
-    def update(self, order_id: str, *,
-               good_id, quantity, price, side=None, description="") -> None: ...
+    def update(
+        self, order_id: str, *, good_id, quantity, price, side=None, description=""
+    ) -> None: ...
 
     def _consume(self) -> dict:
         """引擎内部调用。取出并清空积攒的意图，返回 {new, cancel, update}。"""
+
 
 @dataclass
 class MarketData:
     supply: List[Order] = field(default_factory=list)
     demand: List[Order] = field(default_factory=list)
     history: "TradeHistory" = field(default_factory=_get_trade_history)
+
 
 @dataclass
 class WorldState:
@@ -181,10 +189,14 @@ class WorldState:
     households: Dict[int, Household] = field(default_factory=dict)
     governments: Dict[int, Government] = field(default_factory=dict)
     goods: Dict[int, Good] = field(default_factory=dict)
-    market: "MarketData" = field(default=None)     # __post_init__ 中初始化
+    market: "MarketData" = field(default=None)  # __post_init__ 中初始化
     pending_orders: List[Order] = field(default_factory=list)  # 已分配、待交割
-    all_orders: Dict[str, Order] = field(default_factory=dict) # order_id→Order 全局索引
-    collateral_pool: Dict[str, float] = field(default_factory=dict)  # "{order_id}_seller"/"{order_id}_buyer" → 冻结金额
+    all_orders: Dict[str, Order] = field(
+        default_factory=dict
+    )  # order_id→Order 全局索引
+    collateral_pool: Dict[str, float] = field(
+        default_factory=dict
+    )  # "{order_id}_seller"/"{order_id}_buyer" → 冻结金额
 
     def __post_init__(self):
         if self.market is None:
@@ -203,12 +215,18 @@ class WorldState:
 
 ```py
 class ClearingHouse:
-
-    def __init__(self, ledger: TradeHistory, base_collateral_ratio: float = 0.1, fulfillment_window_ticks: int = 30):
-        self.ledger = ledger
+    def __init__(
+        self,
+        history: TradeHistory,
+        base_collateral_ratio: float = 0.1,
+        fulfillment_window_ticks: int = 30,
+    ):
+        self.history = history
         self.base_collateral_ratio = base_collateral_ratio
         self.fulfillment_window_ticks = fulfillment_window_ticks
-        self.price_history: Dict[int, deque] = {}  # {good_id: deque((tick, price), maxlen=30)}
+        self.price_history: Dict[
+            int, deque
+        ] = {}  # {good_id: deque((tick, price), maxlen=30)}
 
     # ———— 实体查询 ————
     @staticmethod
@@ -221,7 +239,9 @@ class ClearingHouse:
         """entity._fulfillment_log 内 Σfulfilled / Σ(fulfilled+defaulted)。deque 空 → 1.0。"""
 
     @staticmethod
-    def record_settlement(entity: Union[Firm, Household], success: bool, tick: int) -> None:
+    def record_settlement(
+        entity: Union[Firm, Household], success: bool, tick: int
+    ) -> None:
         """记录一笔结算的履约/违约。按 tick 聚合，同 tick 合并。"""
 
     # ———— 动态抵押率 ————
@@ -243,7 +263,9 @@ class ClearingHouse:
     def release_collateral(self, state: WorldState, order: Order) -> None:
         """双方冻结金原路退回账户并 discard(order_id)，删除 collateral_pool 条目。"""
 
-    def forfeit_collateral(self, state: WorldState, order: Order, defaulting_side: str) -> None:
+    def forfeit_collateral(
+        self, state: WorldState, order: Order, defaulting_side: str
+    ) -> None:
         """违约方冻结金没收 → 转入对手方账户。defaulting_side: 'seller' | 'buyer'。"""
 
     # ———— 订单结算 ————
@@ -319,7 +341,7 @@ class ClearingHouse:
 
         执行步骤：
         (a) 库存折价卖给 Government：创建 description="foreclosure" 的 FULFILLED Order，
-            get_market_price_range(good_id).min 定价，Gov.cash -= M0守恒，入 all_orders + ledger
+            get_market_price_range(good_id).min 定价，Gov.cash -= M0守恒，入 all_orders + market.history
         (d) 追回 Firm 在 collateral_pool 的冻结抵押金 → firm.cash
         (b) 清偿顺序：拖欠工资（优先，reservation_wage）→ 欠税（residual*gov.tax_rate）→ 归零
         (c) 解雇所有员工（household.is_employed=False, employer_firm_id=None）
@@ -333,8 +355,8 @@ class ClearingHouse:
         """释放对手方在指定订单中的抵押金，并 discard 其 outstanding_order_ids。"""
 ```
 
-每个导致 order.status 变更的方法末尾须调用 `self.ledger.record_trade(order)`。
-ClearHouse 内部保留变量名 `self.ledger`（实际类型为 TradeHistory），不暴露给用户。
+每个导致 order.status 变更的方法末尾须调用 `self.history.record_trade(order)`。
+ClearHouse 内部保留变量名 `self.history`（实际类型为 TradeHistory），不暴露给用户。
 
 ## 3.3 信息噪声器 (core/noise.py)
 
@@ -356,7 +378,9 @@ class InformationFriction:
         downward_bias → * params['factor']  (factor < 1, 谎报)
         """
 
-    def apply_dict(self, values: Dict[str, float], noise_type: str, params: Dict) -> Dict[str, float]:
+    def apply_dict(
+        self, values: Dict[str, float], noise_type: str, params: Dict
+    ) -> Dict[str, float]:
         """批量施加噪声。"""
 ```
 
@@ -365,12 +389,18 @@ class InformationFriction:
 ```py
 class Reporter:
     @staticmethod
-    def calc_gini(households: Dict[int, Household], goods: Dict[int, Good] = None) -> float:
+    def calc_gini(
+        households: Dict[int, Household], goods: Dict[int, Good] = None
+    ) -> float:
         """wealth = cash + inventory 估值。inventory 估值 = qty * delivery_lag（代理单价）。"""
 
     @staticmethod
-    def calc_engel(households: Dict[int, Household], goods: Dict[int, Good],
-                   ledger: TradeHistory, n_ticks: int = 30) -> float:
+    def calc_engel(
+        households: Dict[int, Household],
+        goods: Dict[int, Good],
+        history: TradeHistory,
+        n_ticks: int = 30,
+    ) -> float:
         """食品支出 / 总消费支出。查 TradeHistory 近 n_ticks FULFILLED 记录，
         按 buyer_id 属于 households 且 good_type=="food" 统计。"""
 
@@ -381,7 +411,7 @@ class Reporter:
     # calc_cpi 暂不实现。
 
     @staticmethod
-    def snapshot(state: WorldState, ledger: TradeHistory) -> Dict:
+    def snapshot(state: WorldState, history: TradeHistory) -> Dict:
         """返回 {"tick", "gini", "engel", "unemployment", "active_firms",
         "active_households", "total_firms", "total_households"} 八字段快照。"""
 ```
@@ -398,12 +428,14 @@ class Simulator:
         self.order_factory = OrderFactory(self._id_seq)
         self.state = WorldLoader.load(world_db_path)
         self.clearing = ClearingHouse(
-            ledger=self.state.market.history,
+            history=self.state.market.history,
             base_collateral_ratio=self.config.get("base_collateral_ratio", 0.1),
             fulfillment_window_ticks=self.config.get("fulfillment_window_ticks", 30),
         )
         self.order_expire_ticks = self.config.get("order_expire_ticks", 30)
-        self.mi_builder = MarketIntelligenceBuilder(self.noise, self.reporter, self.config)
+        self.mi_builder = MarketIntelligenceBuilder(
+            self.noise, self.reporter, self.config
+        )
         self.mi = self.mi_builder.build(self.state, self.state.market.history)
         self._reg = strategy_registry
 
@@ -450,31 +482,38 @@ class Simulator:
 ```py
 def _pay_wages(self, state):
     """遍历 is_active Firm，对在职员工：firm.cash>=wage→划拨 + record_settlement(True)；
-       余额不足→record_settlement(False) 欠薪，不阻塞。"""
+    余额不足→record_settlement(False) 欠薪，不阻塞。"""
+
 
 def _collect_taxes(self, state):
     """Firm.cash *= (1-tax_rate)；Government.cash += tax_revenue。
-       只对 active 且 cash>0 的 Firm 征税。"""
+    只对 active 且 cash>0 的 Firm 征税。"""
+
 
 def _disburse_unemployment(self, state):
     """失业 Household（is_employed=False, unemployment_ticks>0）← Government.cash。
-       余额不足按比例递减。"""
+    余额不足按比例递减。"""
+
 
 def _execute_strategy(self, mi, state):
     """按 F→H→G 顺序调用注册的宏函数 fn(mi, goods, market)。
-        宏函数内部通过 _Slot.apply() 分发到实体、构建 AgentOrders、调用 _dispatch_agent_result。"""
+    宏函数内部通过 _Slot.apply() 分发到实体、构建 AgentOrders、调用 _dispatch_agent_result。"""
+
 
 def _dispatch_agent_result(self, state, result: Dict):
     """处理 {new, cancel, update} 三字段。
-       new: validate→freeze→入 supply/demand 池（失败跳过）。
-       cancel: release→从池移除→status=CANCELLED→record_trade。
-       update: 先 validate(new)，失败整体跳过；通过后 cancel 旧+new。"""
+    new: validate→freeze→入 supply/demand 池（失败跳过）。
+    cancel: release→从池移除→status=CANCELLED→record_trade。
+    update: 先 validate(new)，失败整体跳过；通过后 cancel 旧+new。"""
+
 
 def _add_new_order(self, state, order):
     """creation_tick=state.tick, status=OPEN, 入 all_orders, freeze_collateral, 按 side 入池。"""
 
+
 def _cancel_order(self, state, order_id):
     """OPEN 订单 → release_collateral, status=CANCELLED, record_trade, 从池移除。"""
+
 
 def _execute_allocation(self, mi, state):
     """调用 allocate_fn(mi, supply, demand, goods, market, pricing_fn)。
@@ -482,13 +521,14 @@ def _execute_allocation(self, mi, state):
     matched 订单 → ALLOCATED, settlement_tick=state.tick+delivery_lag, 入 pending_orders, record_trade。
     remaining 写回 market.supply / market.demand。"""
 
+
 def _end_tick_for_all(self, state):
     """遍历 households：is_employed=False → unemployment_ticks += 1。"""
 ```
 
 ### 关键设计决策
 
-- **state 必须在 clearing 之前创建**：`WorldLoader.load(db_path)` 必须先于 `ClearingHouse(ledger=state.market.history)` 执行。
+- **state 必须在 clearing 之前创建**：`WorldLoader.load(db_path)` 必须先于 `ClearingHouse(history=state.market.history)` 执行。
 - **宏函数调度**：_execute_strategy 不遍历实体。每个 slot 只调用一次注册的宏函数 `fn(mi, goods, market)`。迭代权交给用户，在宏函数内部通过 `apply()` 分发。
 - **AgentOrders + OrderFactory**：用户通过 `orders.new()` 记录意图参数（无 order_id），策略执行后 `_consume()` 调用 `OrderFactory.from_params()` 自动注入 thread-safe 的唯一 sequence ID。
 - **订单流向**：_add_new_order 时 `creation_tick` 在引擎侧注入（`order.creation_tick = state.tick`），不受策略控制。
@@ -526,12 +566,25 @@ class WorldLoader:
 
 ```py
 class WorldBuilder:
-    def add_good(self, good_id, name, good_type, delivery_lag=1) -> 'WorldBuilder': ...
-    def add_firm(self, id, cash, *, capacity=0, labels=None, inventory=None, employees=None) -> 'WorldBuilder': ...
-    def add_household(self, id, cash, *, reservation_wage=0, is_employed=False,
-                      employer_firm_id=None, inventory=None, labels=None) -> 'WorldBuilder': ...
-    def add_government(self, id, cash, *, tax_rate=0, unemployment_benefit=0, labels=None) -> 'WorldBuilder': ...
-    def build(self) -> WorldState: ...   # 不写 DB，直接返回 WorldState
+    def add_good(self, good_id, name, good_type, delivery_lag=1) -> "WorldBuilder": ...
+    def add_firm(
+        self, id, cash, *, capacity=0, labels=None, inventory=None, employees=None
+    ) -> "WorldBuilder": ...
+    def add_household(
+        self,
+        id,
+        cash,
+        *,
+        reservation_wage=0,
+        is_employed=False,
+        employer_firm_id=None,
+        inventory=None,
+        labels=None,
+    ) -> "WorldBuilder": ...
+    def add_government(
+        self, id, cash, *, tax_rate=0, unemployment_benefit=0, labels=None
+    ) -> "WorldBuilder": ...
+    def build(self) -> WorldState: ...  # 不写 DB，直接返回 WorldState
     def save(self, db_path) -> None: ...  # 持久化到 SQLite（覆盖或新建）
 ```
 
@@ -541,8 +594,10 @@ class WorldBuilder:
 class Sequence:
     """线程安全的单调递增 ID 生成器。next() -> 'order_1', 'order_2', ..."""
 
+
 class OrderFactory:
     """从 AgentOrders.new()/update() 积攒的参数 dict 构造 Order，自动注入 order_id。"""
+
     def __init__(self, id_seq: Sequence): ...
     def from_params(self, **kwargs) -> Order: ...
 ```
@@ -567,15 +622,18 @@ def firm_macro(mi: MarketIntelligence, goods: Dict[int, Good], market: MarketDat
     ese.firm.apply("farm", farm_behavior)
     ese.firm.apply("workshop", workshop_behavior)
 
+
 @ese.household
 def hh_macro(mi: MarketIntelligence, goods: Dict[int, Good], market: MarketData):
     ese.household.apply("default", household_spend)
+
 
 @ese.government
 def gov_macro(mi: MarketIntelligence, goods: Dict[int, Good], market: MarketData):
     def stabilize(gov, orders, mi, market):
         if mi.unemployment_rate > 0.3:
             gov.unemployment_benefit *= 1.5
+
     ese.government.apply("default", stabilize)
 ```
 
@@ -588,13 +646,11 @@ def apply(self, label: str, behavior_fn, **params):
     results = []
     for entity in self._get_entities():
         if hasattr(entity, "is_active") and not entity.is_active:
-            continue                            # 跳过已退出 Firm
+            continue  # 跳过已退出 Firm
         if label not in entity.labels:
             continue
         my_orders = entity.outstanding_orders(state.all_orders)
-        orders = AgentOrders(
-            my_orders, sim.order_factory, entity_id=entity.id
-        )
+        orders = AgentOrders(my_orders, sim.order_factory, entity_id=entity.id)
         result = behavior_fn(entity, orders, sim.mi, state.market, **params)
         results.append(result)
         sim._dispatch_agent_result(state, orders._consume())
@@ -610,22 +666,29 @@ def apply(self, label: str, behavior_fn, **params):
 
 ```py
 # Firm 行为
-def farm_behavior(firm: Firm, orders: AgentOrders, mi: MarketIntelligence, market: MarketData):
-    if firm.inventory[2] >= 1.0:               # defaultdict(float) 自动返回 0.0
+def farm_behavior(
+    firm: Firm, orders: AgentOrders, mi: MarketIntelligence, market: MarketData
+):
+    if firm.inventory[2] >= 1.0:  # defaultdict(float) 自动返回 0.0
         firm.inventory[2] -= 1.0
         firm.inventory[1] = firm.inventory[1] + 5.0
     if firm.inventory[1] > 2.0:
-        orders.new(good_id=1,
-                   quantity=min(firm.inventory[1] - 2, 10), price=2.0,
-                   side=OrderSide.SUPPLY)
+        orders.new(
+            good_id=1,
+            quantity=min(firm.inventory[1] - 2, 10),
+            price=2.0,
+            side=OrderSide.SUPPLY,
+        )
+
 
 # Household 行为
-def household_spend(hh: Household, orders: AgentOrders, mi: MarketIntelligence, market: MarketData):
+def household_spend(
+    hh: Household, orders: AgentOrders, mi: MarketIntelligence, market: MarketData
+):
     budget = hh.cash * 0.2
     if budget < 0.5:
         return
-    orders.new(good_id=1,
-               quantity=budget * 0.7 / 2.0, price=2.0, side=OrderSide.DEMAND)
+    orders.new(good_id=1, quantity=budget * 0.7 / 2.0, price=2.0, side=OrderSide.DEMAND)
 ```
 
 ### 分配策略
@@ -635,6 +698,7 @@ def household_spend(hh: Household, orders: AgentOrders, mi: MarketIntelligence, 
 def alloc(mi, supply, demand, goods, market, pricing=None):
     # 配对逻辑
     return matched, remaining_supply, remaining_demand
+
 
 @ese.allocation.pricing
 def mid_price(supply_order, demand_order, config, market):
@@ -662,15 +726,15 @@ def mid_price(supply_order, demand_order, config, market):
 @dataclass
 class MarketIntelligence:
     tick: int
-    gini: float                          # 基尼系数（经噪声）
-    unemployment_rate: float             # 失业率（经噪声）
-    engel: float                         # 恩格尔系数（经噪声）
-    sector_avg_price: Dict[int, float]   # 各 good_id 挂单加权均价（经噪声）
-    sector_total_supply: Dict[int, float]# 各 good_id 总供给量（经噪声）
-    sector_total_demand: Dict[int, float]# 各 good_id 总需求量（经噪声）
-    tax_rate: float                      # 税率（直接读取）
-    unemployment_benefit: float          # 失业金（直接读取）
-    active_firms: int                    # 活跃企业数
+    gini: float  # 基尼系数（经噪声）
+    unemployment_rate: float  # 失业率（经噪声）
+    engel: float  # 恩格尔系数（经噪声）
+    sector_avg_price: Dict[int, float]  # 各 good_id 挂单加权均价（经噪声）
+    sector_total_supply: Dict[int, float]  # 各 good_id 总供给量（经噪声）
+    sector_total_demand: Dict[int, float]  # 各 good_id 总需求量（经噪声）
+    tax_rate: float  # 税率（直接读取）
+    unemployment_benefit: float  # 失业金（直接读取）
+    active_firms: int  # 活跃企业数
 ```
 
 关键规则：
@@ -692,15 +756,20 @@ class MarketIntelligence:
 | goods | 商品分类目录（公开知识） | 策略可查，不加噪 | 否 |
 | TradeHistory | 不可篡改的审计账本 | 策略/Reporter 查询，ClearingHouse 写入 | 否 |
 
-## 4.3 历史账本 (core/ledger.py)
+## 4.3 历史账本 (core/trade_history.py)
 
 ```py
 @dataclass
 class TradeRecord:
-    tick: int; order_id: str
-    seller_id: int; buyer_id: int; good_id: int
-    quantity: float; price: float
+    tick: int
+    order_id: str
+    seller_id: int
+    buyer_id: int
+    good_id: int
+    quantity: float
+    price: float
     status: str  # OPEN/ALLOCATED/FULFILLED/DEFAULTED/CANCELLED/EXPIRED
+
 
 class TradeHistory:
     def __init__(self):
@@ -720,7 +789,7 @@ class TradeHistory:
 ```
 
 TradeHistory 嵌入在 `WorldState.market.history` 中，不再由 Simulator 单独持有。
-ClearingHouse 内部保留变量名 `self.ledger`（实际类型为 TradeHistory）。ClearingHouse 内部还维护独立的 `price_history` 用于破产定价，两者不交叉。
+ClearingHouse 内部保留变量名 `self.history`（实际类型为 TradeHistory）。ClearingHouse 内部还维护独立的 `price_history` 用于破产定价，两者不交叉。
 
 # 5. 用户入口 Engine (core/engine.py)
 
@@ -728,7 +797,9 @@ Engine 是用户面向的唯一入口类，退化为「绑定配置 + 跑 + 存�
 
 ```py
 class Engine:
-    def __init__(self, config_path: str, world_db_path: str, output_dir: str = "./output"):
+    def __init__(
+        self, config_path: str, world_db_path: str, output_dir: str = "./output"
+    ):
         self._simulator = Simulator(config_path, world_db_path, DEFAULT_REGISTRY)
         self.output_dir = output_dir
         global _DEFAULT_ENGINE
@@ -743,10 +814,12 @@ class Engine:
 
 _DEFAULT_ENGINE: Optional[Engine] = None
 
+
 def _default_engine() -> Engine:
     if _DEFAULT_ENGINE is None:
         raise RuntimeError("未创建 Engine，请先实例化 Engine 后再运行")
     return _DEFAULT_ENGINE
+
 
 def reset_default_engine() -> None:
     """仅测试用：把 _DEFAULT_ENGINE 置回 None（与 reset_default_registry() 配套）。"""
@@ -764,16 +837,23 @@ class _Slot:
         """装饰器：self._reg.set_primary(self._name, func) → return func。"""
 
     def apply(self, label: str, behavior_fn, **params):
-        sim = self._get_simulator()   # 运行时才解析
+        sim = self._get_simulator()  # 运行时才解析
         """筛选 label in entity.labels 的实体 → AgentOrders → behavior_fn(entity, orders, mi, market) → _consume。"""
 
-_firm = _Slot(DEFAULT_REGISTRY, "firm",
+
+_firm = _Slot(
+    DEFAULT_REGISTRY,
+    "firm",
     get_entities_fn=lambda: list(_default_engine()._simulator.state.firms.values()),
-    get_simulator=lambda: _default_engine()._simulator)
-_household = _Slot(DEFAULT_REGISTRY, "household", ...)   # households
-_government = _Slot(DEFAULT_REGISTRY, "government", ...) # governments
-_allocation = _AllocationSlot(DEFAULT_REGISTRY,
-    get_entities_fn=lambda: None, get_simulator=lambda: _default_engine()._simulator)
+    get_simulator=lambda: _default_engine()._simulator,
+)
+_household = _Slot(DEFAULT_REGISTRY, "household", ...)  # households
+_government = _Slot(DEFAULT_REGISTRY, "government", ...)  # governments
+_allocation = _AllocationSlot(
+    DEFAULT_REGISTRY,
+    get_entities_fn=lambda: None,
+    get_simulator=lambda: _default_engine()._simulator,
+)
 ```
 
 ```py
@@ -789,14 +869,21 @@ class _AllocationSlot(_Slot):
 
 ```py
 class _Slot:
-    def __init__(self, name): self.primary = None
+    def __init__(self, name):
+        self.primary = None
+
     def set_primary(self, func): ...
     def get(self) -> Optional[Callable]: ...
 
+
 class _StrategyRegistry:
     def __init__(self):
-        self._slots = {"firm": _Slot(...), "household": _Slot(...),
-                       "government": _Slot(...), "allocation": _Slot(...)}
+        self._slots = {
+            "firm": _Slot(...),
+            "household": _Slot(...),
+            "government": _Slot(...),
+            "allocation": _Slot(...),
+        }
         self._pricing = None
 
     def set_primary(self, slot, func): ...
@@ -804,7 +891,9 @@ class _StrategyRegistry:
     def get(self, slot): ...
     def get_pricing(self): ...
 
-DEFAULT_REGISTRY = _StrategyRegistry()   # 进程级单例：Engine 与模块级槽共享
+
+DEFAULT_REGISTRY = _StrategyRegistry()  # 进程级单例：Engine 与模块级槽共享
+
 
 def reset_default_registry() -> None:
     """仅测试用：在同一个 DEFAULT_REGISTRY 对象上原地重建 _slots/_pricing。
@@ -826,7 +915,7 @@ MVP 优先级：
 - core/simulator.py — 9 步 tick() + run() + _dispatch_agent_result + 宏函数调度
 - core/data_layer.py — WorldLoader + WorldBuilder + Sequence + OrderFactory
 - core/engine.py — Engine + _Slot + _AllocationSlot
-- core/ledger.py + core/noise.py + core/reporter.py + core/market_intelligence.py + core/_registry.py — 完整实现
+- core/trade_history.py + core/noise.py + core/reporter.py + core/market_intelligence.py + core/_registry.py — 完整实现
 - config/default.yaml — 运行参数
 
 # 附录：待解决问题

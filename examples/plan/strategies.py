@@ -1,11 +1,10 @@
 """计划经济示例：行为函数（每个主体的行为，纯函数）。"""
 
-import ese
 import numpy as np
-from typing import Dict
+from leontief import GOOD_IDS, PER_CAPITA, POPULATION, SECTORS, A, V, compute_targets
 
+import ese
 from ese import Good, MarketIntelligence, OrderSide
-from leontief import A, SECTORS, GOOD_IDS, POPULATION, PER_CAPITA, V, compute_targets
 
 
 def survey(firm, orders, mi, market):
@@ -38,8 +37,10 @@ def execute(firm, orders, mi, market, target, output_gid, inputs):
     supply_qty = firm.inventory.get(output_gid, 0)
     if supply_qty > 0.1:
         orders.new(
-            good_id=output_gid, quantity=supply_qty,
-            price=V[output_gid - 1], side=OrderSide.SUPPLY,
+            good_id=output_gid,
+            quantity=supply_qty,
+            price=V[output_gid - 1],
+            side=OrderSide.SUPPLY,
         )
 
     # 3 需求: 为下一轮订购投入（扣除已有库存，避免积压）
@@ -47,8 +48,10 @@ def execute(firm, orders, mi, market, target, output_gid, inputs):
         need = qty * coeff - firm.inventory.get(in_gid, 0)
         if need > 0:
             orders.new(
-                good_id=in_gid, quantity=need,
-                price=V[in_gid - 1], side=OrderSide.DEMAND,
+                good_id=in_gid,
+                quantity=need,
+                price=V[in_gid - 1],
+                side=OrderSide.DEMAND,
             )
 
 
@@ -78,7 +81,7 @@ def adjust_tax(gov, orders, mi, market):
 
 
 @ese.firm
-def plan_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
+def plan_macro(mi: MarketIntelligence, goods: dict[int, Good], market):
     """计划经济计划者：摸底 → 求解 Leontief → 摊派。"""
 
     # Phase 1: 摸底产能
@@ -94,7 +97,7 @@ def plan_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
 
     # Phase 3: 摊派
     # (设计选择) 此处规划者直接使用技术矩阵 A。
-    # 若改为从 ledger 交易记录估计 A，见 README「扩展实验」。
+    # 若改为从 market.history 交易记录估计 A，见 README「扩展实验」。
     for label, gid in SECTORS.items():
         inputs = {i: A[i - 1, gid - 1] for i in GOOD_IDS if A[i - 1, gid - 1] > 0}
         ese.firm.apply(label, execute, target=targets, output_gid=gid, inputs=inputs)
@@ -106,7 +109,7 @@ def plan_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
 
 
 @ese.household
-def hh_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
+def hh_macro(mi: MarketIntelligence, goods: dict[int, Good], market):
     ese.household.apply("default", household_consume)
 
 
@@ -116,5 +119,5 @@ def hh_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
 
 
 @ese.government
-def gov_macro(mi: MarketIntelligence, goods: Dict[int, Good], market):
+def gov_macro(mi: MarketIntelligence, goods: dict[int, Good], market):
     ese.government.apply("default", adjust_tax)

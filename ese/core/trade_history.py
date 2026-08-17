@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Dict, List
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .entities import Order
@@ -21,7 +21,7 @@ class TradeRecord:
 
 class TradeHistory:
     def __init__(self):
-        self.records: List[TradeRecord] = []
+        self.records: list[TradeRecord] = []
 
     def record_trade(self, order: Order) -> None:
         tr = TradeRecord(
@@ -36,7 +36,7 @@ class TradeHistory:
         )
         self.records.append(tr)
 
-    def get_trades_by_agent(self, agent_id: int, n: int = 30) -> List[TradeRecord]:
+    def get_trades_by_agent(self, agent_id: int, n: int = 30) -> list[TradeRecord]:
         matched = [
             r for r in self.records if r.seller_id == agent_id or r.buyer_id == agent_id
         ]
@@ -51,10 +51,10 @@ class TradeHistory:
             return 0.0
         return sum(r.price for r in recent) / len(recent)
 
-    def get_all_recent_prices(self, n: int = 30) -> Dict[int, List[float]]:
+    def get_all_recent_prices(self, n: int = 30) -> dict[int, list[float]]:
         fulfilled = [r for r in self.records if r.status == "FULFILLED"]
         recent = fulfilled[-n:] if len(fulfilled) > n else fulfilled
-        result: Dict[int, List[float]] = {}
+        result: dict[int, list[float]] = {}
         for r in recent:
             if r.good_id not in result:
                 result[r.good_id] = []
