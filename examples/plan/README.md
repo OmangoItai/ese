@@ -123,7 +123,7 @@ uv run python examples/plan/planned_economy.py
 2. **需求用成交观测**：把 `planned_economy.py` 中 `d[2] = POPULATION * PER_CAPITA` 换成对 `market.history` 的统计。
 3. **加信息摩擦**：在 `plan_macro` 中给 d̂ 乘噪声（如 `np.exp(N(0, σ))`），模拟观测误差。
 4. **换分配优先级**：改 `allocation.py` 里 `planned_allocation` 的 `GOOD_IDS` 顺序。
-5. **对比市场制**：用同一 `planned_world.db`，换用 `examples/town.py` 的价格出清 allocation + 利润驱动 firm 策略。
+5. **对比市场制**：用同一 `planned_world.db`，换用 `examples/town/allocation.py` 的价格出清 allocation + `examples/town/strategies.py` 的利润驱动 firm 策略。
 
 ## 8. 声明
 
