@@ -1,0 +1,11 @@
+# ESE v2 实验规格（见 SPEC.md）
+spec_version: 1
+world: common_world
+ticks: 200
+ethic_family: fairness_aversion
+ethic_override: {}
+mechanism_matching: price_priority
+mechanism_override: {}
+credit_enabled: false
+policy: {tax_rate: 0.10, reserve_rate: 0.10, deposit_insurance: true, usury_threshold: 0}
+experiment: {seeds: [42, 43, 44, 45, 46], report: default}

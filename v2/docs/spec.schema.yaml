@@ -1,0 +1,86 @@
+# ESE v2 spec schema。机器可读：由 L1 verifier 与 AI 生成 spec 消费。
+# 人读语义在 SPEC.md。本文件是"spec 可以包含什么"的唯一权威。
+
+spec_version: 1
+
+fields:
+  spec_version:       {type: int, const: 1}
+  world:              {type: ref, target: world_registry, note: "一次实验的所有组必须引用同一个 world；scale 等属性属于 world 对象，不是 spec 字段；实例清单与 ref 解析由 M1 实现契约 3 定义"}
+  ticks:              {type: int, min: 1}
+  ethic_family:       {type: enum, values_ref: ethic_families, slot: ethics}
+  ethic_override:     {type: map, keys_ref: ethic_params, default: {}}
+  mechanism_matching: {type: enum, values_ref: mechanism_matchers, slot: mechanism}
+  mechanism_override: {type: map, keys_ref: mechanism_params, default: {}}
+  credit_enabled:     {type: bool, default: false, slot: mechanism, note: "开启撮合器的信贷子域；2×2 基线样例关闭，M4 迁移验证时打开（见 PLAN.md）"}
+  policy:             {type: map, keys_ref: policy_keys, slot: policy}
+  experiment:         {type: map, keys_ref: experiment_keys, required: [seeds, report]}
+
+# 实验运行配置（不属于任何槽，用户默认完全不用写）。
+experiment_keys:
+  seeds:    {type: list, of: int}
+  report:   {type: enum, values: [default], note: "报告预设，与 2×2 样例一致；报告字段结构由 M1 实现契约 7 定义"}
+  logging:  {type: bool, default: false, note: "事件日志开关，默认关；需要溯源因果链 / trace 回放 / do 算子注入时手动开。append-only 旁路观测：不进决策、不耗 PRNG、不改状态，开与关不改变模拟过程与结果；关闭时报告标注 replay_disabled / no_causal_chain；同一次实验各组开关必须一致，不是实验变量。日志格式与定点数语义在 M1 定死，与开关状态无关（A5 / A8 / A9）"}
+
+# 槽1：人性 / 伦理作为参数化函数族，不是用户手写的函数。
+# 每个族自带默认参数向量，spec 只列偏离值，因此换族通常只花一行。
+ethic_families:
+  selfish:            {altruism: 0.0, fairness: 0.0, envy: 0.0, rationality: bounded}
+  fairness_aversion:  {altruism: 0.0, fairness: 0.5, envy: 0.2, rationality: bounded}
+  altruistic:         {altruism: 0.6, fairness: 0.2, envy: 0.0, rationality: bounded}
+  desert_based:       {altruism: 0.0, fairness: 0.0, envy: 0.3, rationality: history_dependent}
+
+# necessary 是内置打分族（救急程度、有无替代信贷等），threshold_bonus 是伦理族的阈值修正。
+ethic_params: [altruism, fairness, envy, rationality, necessary, threshold_bonus]
+
+# 槽2：市场机制 = 撮合器 + 定价 + 信贷子域。
+# 撮合器决定谁与谁成交、按什么价；它位于实体决策函数之外。
+# usury_predicate 是准入谓词的执行点，与槽1 的 necessary 打分、槽3 的 usury_threshold 协作（允许的三槽耦合）。
+mechanism_matchers:
+  price_priority:   {pricing: mid_price, queue: price_time}
+  pro_rata:         {pricing: uniform,   queue: aggregate_then_split}
+  fifo:             {pricing: posted,    queue: arrival}
+  labor_value:      {pricing: labor_content, queue: administrative}
+  administered:     {pricing: fixed_table,  queue: administrative}
+  call_auction:     {pricing: clearing,  queue: batch}
+
+mechanism_params: [pricing, queue, rate_rule, eligibility, usury_predicate, collateral_rule]
+
+# 槽3：政策 = 事件-条件-动作触发器 + 标量参数。
+# 准备金率等只在槽3 定义，不重复出现在 mechanism_params。
+policy_keys:
+  tax_rate:          {type: float, range: [0, 1]}
+  reserve_rate:      {type: float, range: [0, 1]}
+  deposit_insurance: {type: bool}
+  usury_threshold:   {type: float, note: "0 = 绝对禁止；>0 = 相对、与物价挂钩；与槽1 necessary 打分、槽2 usury_predicate 共同构成 rate < threshold * necessary(...)，是三槽协作而非单槽规则"}
+  unemployment_benefit: {type: float}
+  eca_rules:         {type: list, of: {event: event_types, condition: predicate, action: parameter_change}}
+
+# 自定义函数是 escape hatch，永不是默认路径。
+function_tiers:
+  builtin:           {verifiable: true,  note: "由 L1 verifier 静态检查"}
+  custom_unverified: {verifiable: false, note: "图灵完备；报告中必须标注；用多 seed + 确定性重放补偿"}
+
+# 每个经济事件都是 1:1 交互，由同一复式记账模板记账。
+event_types: [exchange, lend, reserve, interest, settle, default, bankruptcy]
+
+# 每个事件后强制执行的 L0 不变量。
+invariants:
+  - every_outflow_has_counterparty_inflow
+  - row_and_column_sums_zero
+  - net_wealth_equals_real_assets
+  - goods_conservation
+  - replay_determinism
+
+# 编译期（L1）verifier 检查项。
+verifier_checks: [ref_resolution, type_check, enum_check, conservation, balance_sheet_balance, function_tier_mark]
+
+# world 是一等对象，不属于任何槽。规模只在此定义，不进入 spec，用户不用配置实体生成。
+# 下列是 world 对象的属性 schema，不是实例清单：common_world 是唯一基线 world（四份 2×2 样例引用它），
+# 由 M1 生成；其他 world 是它的 scale 变体。实例清单与 ref 解析由 M1 实现契约 3 定义。
+world_registry:
+  scale:        {type: ratio, note: "代表实体与真实人口的比，如 1:100；1 个 agent 代表 N 户 + 权重缩放"}
+  distribution: {type: ref, note: "合成分布 + 权重，无需真实普查数据"}
+  seed_data:    {type: file, note: "每实体一行，约 80 MB / 40 万实体"}
+
+# ACCEPTANCE.md 中定义的门禁 ID。
+gates: [A1, A2, A3, A4, A5, A6, A7, A8, A9]
