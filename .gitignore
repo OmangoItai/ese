@@ -26,6 +26,19 @@ dist/
 *.egg
 .eggs/
 
+# Rust / maturin
+target/
+*.pyd
+*.dylib
+*.dll
+*.rmeta
+*.rlib
+
+# uv / maturin 构建产物
+*.timestamp
+*.cargo-lock
+CACHEDIR.TAG
+
 # SQLite databases
 *.db
 *.sqlite3
@@ -63,3 +76,12 @@ coverage.xml
 
 # YAML anchors (generated / temp)
 config/*.generated.yaml
+
+# 运行产物（日志 / 报告 / 世界文件）
+v2/logs/
+v2/reports/
+v2/worlds/
+*.zst
+
+# WorkBuddy 项目内数据
+.workbuddy/

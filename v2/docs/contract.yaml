@@ -1,0 +1,349 @@
+defined_by: design.md
+status: partially_decided
+authority:
+  design: v2/docs/design.md
+  user_surface: v2/docs/SPEC.md
+  acceptance: v2/docs/ACCEPTANCE.md
+  human_contract: v2/docs/CONTRACT.md
+
+config:
+  current_fields: [seed, ticks, world, strategies, log]
+  future_fields: TODO
+
+ground:
+  kernel_language: rust
+  binding: pyo3
+  world_file:
+    defined_by: rust_kernel
+    versioned_with_kernel: true
+    backward_compatible_with_old_bin: false
+    mismatch_action: error
+  integer_kind: i64
+  no_money_unit: true
+  entity_id: u32
+  good_id: u32
+  user_good_id_starts_at: 1
+  money_good_id: 0
+  order_id: u64
+  sink_entity_id: 0
+  determinism:
+    forbid_hashmap_iteration_order: true
+    forbid_float: true
+    forbid_thread_scheduling_in_result: true
+  prng:
+    kind: counter_based
+    function: splitmix64
+    inputs: [seed, tick, seq]
+
+goods:
+  role: catalogue_entry
+  copy_into_inventory: false
+  fields:
+    good_id: u32
+    labels: "[u32]"
+  no_fields:
+    - name_id
+    - name
+  stores_text: false
+  inventory:
+    form: "{good_id: qty}"
+    owner: entity
+  query_structure: one_to_many_forward_reverse_index
+  queries:
+    good_to_labels: kernel.good.getLabelById
+    label_to_goods: kernel.good.getIdByLabel
+  requirements:
+    build_index_at_load: true
+    runtime_read_only: true
+    no_full_scan: true
+    sorted_unique_result: true
+    pure_read: true
+
+order:
+  side_slot:
+    undetermined_value: 0
+    open_sell: "seller_id=me, buyer_id=0"
+    open_buy: "seller_id=0, buyer_id=me"
+    filled: both_non_zero
+    note: "0 表示这一方未定，不是实体；挂单不需要事先认识对手"
+    pair_condition: "same good_id and one side seller_id != 0 and the other side buyer_id != 0"
+  fields:
+    order_id: u64
+    seller_id: u32
+    buyer_id: u32
+    good_id: u32
+    qty: i64
+    price_min: i64
+    price_max: i64
+    created_at: u32
+    deleted_at: u32
+    periodic: bool
+    status: status
+  price_semantics:
+    price_min_meaning: lowest_acceptable_trade_price
+    price_max_meaning: highest_acceptable_trade_price
+    same_field_set_for_buy_and_sell: true
+    split_by_side: false
+    who_concedes: price_hook
+  duration:
+    formula: deleted_at - created_at
+    min_span_allowed: 0
+    zero_span_note: "跨度为 0 时 deleted_at == created_at，挂 清算[成交 tick]，本 tick 内取出交付"
+    keep_end_field: false
+    keep_settlement_tick_field: false
+  forms:
+    open_order:
+      status: 待成交
+      price_range: closed_interval
+      repeatably_consumable: true
+      partial_fill_keeps_remainder_in_table: true
+      partial_fill_keeps_original_price_range: true
+      deleted_at: listing_expiry_tick
+      expiry_without_full_fill: return_frozen_back_and_leave_table
+    filled_order:
+      status: 履行中
+      produced_by: matching
+      price_range: degenerated_to_point
+      price_min_equals_price_max_equals_trade_price: true
+      deleted_at: delivery_tick_equals_trade_tick_plus_span
+  fill_opens_invoice_only:
+    moves_underlying_at_fill: false
+    moves_inventory_at_fill: false
+    delivery_at: destructor
+  statuses:
+    - 待成交
+    - 履行中
+    - 已交付
+    - 已违约
+  status_names_note: "上列为当前集合；status 保持开放，新增前先改 design"
+  terminal_status:
+    members: [已交付, 已违约]
+    formed_at: clearing
+    leaves_memory_on_posted: true
+    entity_keeps_only_counts: [settled_count, default_count]
+  collateral_fields_in_order: false
+
+tick:
+  model: two_phase
+  decision_phase:
+    reads: t_minus_1_end_state
+    writes: none
+  barrier: all_declarations_collected
+  execution_phase:
+    - 执行清算过去
+    - 执行市场策略s
+    - 执行主体策略s
+    - 执行银行策略s
+    - 执行清算本次
+    - 执行政府策略s
+    - aggregate_conservation_and_build_mi
+  entry_signature: "(t, ctx) -> None"
+  entry_context: [t, previous_end_state, declarations, clearing_table, self, mi, gov]
+  stage_note: "清算两个时点：交易前结过去的契约，交易后结本次跨度0的契约；s 表示入口内挂载多个用户策略；返回 None，结果写 ctx 一次提交"
+  why_two_clearings: "过去的契约比今天的生效更早，且会改变今天能做什么：过去的单今天违约会扣减余额，余额一少，今天能挂的单与能成交的量都变了。两批不能混。"
+  due_scan:
+    field: deleted_at
+  clearing_table:
+    structure: "tick -> batch_of_filled_orders_due_at_that_tick"
+    insert_on_fill: clearing[deleted_at]
+    settled_as_batch: true
+    clearing_is_a_stage_not_an_event_type: true
+    two_clearings: [prior_existing_orders, this_tick_zero_span_orders]
+    no_extra_marker_needed: "两段取的都是 clearing[t]：先取走先前存在的整批，再取剩下的"
+  matching:
+    stage: 执行市场策略s
+    hard_conditions_before_sort:
+      - no_open_order_means_nonexistent
+      - overlapping_price_interval_required
+      - ranking_only_breaks_ties
+    candidate_set: carried_over_open_orders_plus_tick_declarations
+    one_open_order_may_fill_repeatedly: true
+    multiple_trade_prices_per_good_per_tick: true
+    price_not_in_sorting: true
+  order_layers:
+    - good_order_by_industry_sequence
+    - in_table_order_by_same_product_sequence
+    - bank_admission
+    - fill_invoice_accounting_and_tax
+    - government_rules_t_plus_1
+  key_semantics:
+    implicit_comparator: true
+    discarded_after_sort: true
+    kept_by_kernel: false
+    returned_by_kernel: false
+    persisted: false
+    sort_interface: array_in_array_out
+    set_must_be_preserved: true
+    kernel_checks_same_id_set: true
+
+channels:
+  self:
+    content: own_ledger_and_open_contracts
+    noise: none
+    visibility: self_only
+  mi:
+    content: previous_tick_trade_statistics
+    noise: noisy_lagged
+    visibility: all
+  gov:
+    content: explicit_government_rules
+    noise: none
+    visibility: all
+    names_defined_by: user_government_policy
+
+strategies:
+  count: 4
+  editable:
+    - subject
+    - market_allocation
+    - government
+    - bank
+  market_allocation:
+    is_one_strategy: true
+    functions:
+      - industry_sequence
+      - same_product_sequence
+    subject_strategy_produces_sort_key: false
+  price_hook:
+    is_strategy: false
+    hangs_under: market_institution
+    called_by: kernel
+    call_count_per_fill: 1
+    in_ranking: false
+    occupies_entry: false
+    produces_declaration: false
+    input: both_sides_size
+    output: concession_ratio
+  purity: pure_declaration_only
+  entry_names:
+    - 执行清算过去
+    - 执行市场策略s
+    - 执行主体策略s
+    - 执行银行策略s
+    - 执行清算本次
+    - 执行政府策略s
+  entry_count: 6
+  clearing_entries:
+    - 执行清算过去    # 交易前：结过去的契约
+    - 执行清算本次    # 交易后：结本 tick 跨度 0 的契约
+  entry_signature: "(t, ctx) -> None"
+  decorators: not_used
+  user_strategy_mounting: config_mounted
+  bank_role: clearinghouse_and_custodian
+  bank_is_lender: false
+  government_as_subject: uses_subject_strategy
+
+tax:
+  kind: accounting_rule
+  is_order: false
+  in_partial_order: false
+  occupies_key: false
+  lifecycle: false
+
+accounting:
+  mode: two_cell_transfer_per_move
+  posts_per_move: 4
+  ledger_records_assets_only: true
+  ledger_records_defaults: false
+  default_counted_on_entity_only: true
+  ledger_key: [entity_id_u32, good_id_u32, state_u8]
+  money_good_id: 0
+  user_good_id_starts_at: 1
+  no_account_concept: true
+  states: [hold, frozen, in_transit, gone]
+  kinds: [money, good]
+  move_kinds: [t1_list, t2_fill, t3_settle, t4_tax, t5_default]
+  entity_counts: [settled_count, default_count]
+  money_split_into_accounts: false
+  hold_to_frozen_at_listing: true
+  invariant_check_scope: per_move_two_cells
+  invariant_check_cost: O(1)
+  invariants:
+    A1:
+      name: move_invariant
+      when: per_move
+      statement: "sum(out_cells) + sum(in_cells) unchanged across a move"
+      cost: O(1)
+      mandatory: true
+    A2:
+      name: per_kind_total
+      when: tick_end
+      statement: "sum(hold)+sum(frozen)+in_transit constant per good, money included as good_id 0"
+      cost: O(entity_x_good)
+      default_enabled: false
+      enabled_in: [debug, acceptance]
+    A3:
+      name: in_transit_traceable
+      when: tick_end
+      statement: "in_transit(g) == sum(remaining qty of unsettled filled orders before this tick)"
+      requires: unsettled_remainder_index
+      default_enabled: true
+    A4:
+      name: non_negative
+      when: per_write
+      statement: "every cell >= 0; gone and sink exempt (monotone cumulative)"
+      mandatory: true
+  failure_position: causing_move
+  collateral_placement: implementation_free
+  bank_compensation_mode: bank_pays_counterparty_then_recovers_from_defaulting_collateral
+  bank_net_exposure_visible: true
+
+periodic_orders:
+  one_shot: settle_once_then_leave_clearing_table
+  periodic: settle_each_tick_until_cancel_or_entity_inactive
+  cancel: remove_from_clearing_table_and_release_collateral
+  due_order_key: bank_policy
+
+logging:
+  default_enabled: false
+  switch_must_not_change_result: true
+  replay_twice_must_match: true
+  append_only: true
+  mutation_supported: false
+  columns: [tick, seq, kind, good_id, src, dst, qty]
+  kind_defined_by: user_code
+  format: jsonl
+  report_fields: [seed, ticks, fingerprint, replay_match]
+
+save:
+  api: [save, load, resume]
+  content:
+    - tick
+    - entity_ledgers
+    - open_orders_and_clearing_table
+    - government_rule_values
+    - prng_position
+    - world_version
+    - strategy_version
+  invariants:
+    - reload_then_save_must_be_byte_identical
+    - continuous_run_equals_save_then_resume
+    - save_and_log_independent
+  mutate_then_resume: TODO
+
+experiment:
+  same_world: true
+  one_change_at_a_time: true
+  multiple_seeds: true
+  no_metric_significance_gate: true
+  per_tick_snapshot_hash: true
+  fingerprint: "hash(concat(state_hash[0..T]))"
+  purpose: detect_unwired_strategy
+
+forbidden_reuse:
+  - old_two_strategy_model
+  - three_slot_model
+  - builtin_matcher
+  - single_good_scalar
+  - generated_deposit_template
+  - old_event_type_enum
+  - old_account_code_enum
+  - old_gate_ids
+  - old_nine_column_log
+  - entity_id_sort_fallback
+  - money_unit
+
+unresolved: []
+future_todo:
+  - config_fields_beyond_current
+  - vm_or_ir_layer
