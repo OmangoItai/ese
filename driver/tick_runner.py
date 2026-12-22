@@ -22,6 +22,13 @@ class Listing(dict):
             self["buyer_id"] = buyer_id
 
 
+class Fill(dict):
+    """自定义分配的拟成交记录，价格为单价。"""
+    def __init__(self, seller_id, buyer_id, good_id, qty, price):
+        super().__init__(seller_id=seller_id, buyer_id=buyer_id,
+                         good_id=good_id, qty=qty, price=price)
+
+
 class DecideDecl(dict):
     def __init__(self, listings=(), cancels=()):
         super().__init__(listings=list(listings), cancels=list(cancels))
@@ -59,9 +66,16 @@ class Policies:
                 self.width[tag] = self.width.get(tag, 0) + 1
         unknown = self.functions.keys() - {
             "decide", "regulate", "deposit", "admit", "order_due",
-            "rank_goods", "rank_orders", "price", "kind"}
+            "allocate", "rank_goods", "rank_orders", "price", "kind"}
         if unknown:
             raise ValueError(f"未知策略入口 {unknown}")
+
+        self.custom = "allocate" in self.functions
+        if self.custom and not callable(self.functions["allocate"]):
+            raise ValueError("allocate 必须是可调用函数")
+
+    def allocate(self, mi):
+        return self.functions["allocate"](readonly(mi))
 
     def _subject(self, e):
         fn = self.functions.get("decide")
@@ -135,8 +149,10 @@ class TickRunner:
         policy = Policies(strategies, self.labels)
         if self.log and not callable(policy.functions.get("kind")):
             raise ValueError("启用日志须提供 kind 函数")
-        self.engine.mount(policy, version)
+        moves = self.engine.mount(policy, version)
         self.policy = policy
+        # 切换发生在下一轮首笔搬运之前，序号排在该轮 0 之前。
+        self._log_moves(self.tick, moves, -len(moves))
 
     @property
     def tick(self):
@@ -150,15 +166,17 @@ class TickRunner:
 
     def step(self):
         out = self.engine.run_tick()
-        moves = out.pop("moves")
+        self._log_moves(out["tick"], out.pop("moves"))
+        return out
+
+    def _log_moves(self, tick, moves, start=0):
         if self.log:
             with Path(self.log).open("a", encoding="utf8") as stream:
-                for seq, (template, good, src, dst, qty) in enumerate(moves):
+                for seq, (template, good, src, dst, qty) in enumerate(moves, start):
                     kind = self.policy.functions["kind"](template)
-                    row = dict(tick=out["tick"], seq=seq, kind=kind, good_id=good,
+                    row = dict(tick=tick, seq=seq, kind=kind, good_id=good,
                                src=src, dst=dst, qty=qty)
                     stream.write(json.dumps(row, ensure_ascii=False)+"\n")
-        return out
 
     def run(self, ticks):
         return [self.step() for _ in range(ticks)]

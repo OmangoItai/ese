@@ -3,6 +3,40 @@ use pyo3::exceptions::PyValueError as Invalid;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap as Map;
 
+// 市场撮合附带两张挂单；用户直接分配的记录没有挂单来源。
+#[derive(Serialize)]
+struct SourceOrders {
+    ask_order: u64,
+    bid_order: u64,
+}
+
+#[derive(Serialize)]
+struct Proposal {
+    seller_id: u32,
+    buyer_id: u32,
+    #[serde(flatten)]
+    source: Option<SourceOrders>,
+    good_id: u32,
+    qty: i64,
+    price: i64,
+}
+
+impl From<Fill> for Proposal {
+    fn from(f: Fill) -> Self {
+        Self {
+            seller_id: f.seller_id,
+            buyer_id: f.buyer_id,
+            source: Some(SourceOrders {
+                ask_order: f.ask_order,
+                bid_order: f.bid_order,
+            }),
+            good_id: f.good_id,
+            qty: f.qty,
+            price: f.price,
+        }
+    }
+}
+
 type Deposit = (u32, i64);
 #[derive(Clone, Serialize, Deserialize)]
 struct Pending {
@@ -30,6 +64,8 @@ struct State {
     seq: u64,
     mi: Map<u32, i64>,
     strategy_version: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    custom: bool,
     labels: Map<u32, Vec<u32>>,
     initial: Map<u32, i128>,
     #[serde(skip)]
@@ -179,7 +215,61 @@ impl State {
         }
         Ok(0)
     }
-    fn allocate(&self, policy: &PyAny) -> PyResult<Vec<Fill>> {
+    fn custom_fills(&self, policy: &PyAny) -> PyResult<Vec<Proposal>> {
+        let result = policy.call_method1("allocate", (self.mi.clone(),))?;
+        let rows = result
+            .downcast::<PyList>()
+            .map_err(|_| invalid("allocate 必须返回 list[Fill]"))?;
+        let n = self.ledger.n_entities();
+        rows.iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let bad = || invalid(format!("allocate[{i}] 拟成交字段或取值非法"));
+                let d = row.downcast::<PyDict>().map_err(|_| bad())?;
+                if d.len() != 5 {
+                    return Err(bad());
+                }
+                let field = |key: &str| -> PyResult<i64> {
+                    let value = d.get_item(key)?.ok_or_else(bad)?;
+                    if !value.is_exact_instance_of::<pyo3::types::PyLong>() {
+                        return Err(bad());
+                    }
+                    value.extract().map_err(|_| bad())
+                };
+                let id = |key| u32::try_from(field(key)?).map_err(|_| bad());
+                let seller_id = id("seller_id")?;
+                let buyer_id = id("buyer_id")?;
+                let good_id = id("good_id")?;
+                let qty = field("qty")?;
+                let price = field("price")?;
+                if !(1..n).contains(&seller_id)
+                    || !(1..n).contains(&buyer_id)
+                    || good_id == 0
+                    || qty <= 0
+                    || price < 0
+                    || qty.checked_mul(price).is_none()
+                {
+                    return Err(bad());
+                }
+                let duration = self
+                    .book
+                    .catalogue
+                    .delivery_duration(good_id)
+                    .map_err(invalid)?;
+                self.tick.checked_add(duration).ok_or_else(bad)?;
+                Ok(Proposal {
+                    seller_id,
+                    buyer_id,
+                    good_id,
+                    qty,
+                    price,
+                    source: None,
+                })
+            })
+            .collect()
+    }
+
+    fn allocate(&self, policy: &PyAny) -> PyResult<Vec<Proposal>> {
         let ids = good_sequence(&self.book, None).map_err(invalid)?;
         let ranked: Vec<u32> = policy.call_method1("rank_goods", (ids,))?.extract()?;
         let mut fills = Vec::new();
@@ -198,7 +288,7 @@ impl State {
                 Ok((lo as i128 + (hi as i128 - lo as i128) * n as i128 / d as i128) as i64)
             })
             .map_err(invalid)?;
-            fills.extend(result.fills);
+            fills.extend(result.fills.into_iter().map(Proposal::from));
         }
         Ok(fills)
     }
@@ -291,6 +381,7 @@ pub(super) struct Engine {
 impl Engine {
     #[new]
     fn new(
+        py: Python,
         view: &OrderBookView,
         policy: PyObject,
         seed: u64,
@@ -324,6 +415,7 @@ impl Engine {
             seq: 0,
             mi: Map::new(),
             strategy_version: version,
+            custom: policy.as_ref(py).getattr("custom")?.extract()?,
             labels,
             initial: totals(&view.ledger),
             moves: vec![],
@@ -345,16 +437,45 @@ impl Engine {
             full,
         })
     }
-    fn mount(&mut self, policy: PyObject, version: String) {
+    fn mount(&mut self, py: Python, policy: PyObject, version: String) -> PyResult<PyObject> {
+        let custom: bool = policy.as_ref(py).getattr("custom")?.extract()?;
+        if custom && !self.state.custom {
+            let mut next = self.state.clone();
+            // 只撤挂单余量，不动历史成交的担保和清算表。
+            let orders = std::mem::take(&mut next.book.orders);
+            next.book.expiry.clear();
+            for order in orders {
+                if order.status == OrderStatus::Open {
+                    next.release(order)?;
+                } else {
+                    next.book.orders.push(order);
+                }
+            }
+            next.check(self.full)?;
+            self.state = next;
+        }
         self.policy = policy;
+        self.state.custom = custom;
         self.state.strategy_version = version;
+        Ok(self.state.drain_moves(py))
     }
     fn snapshot(&self) -> PyResult<String> {
         serde_json::to_string(&self.state).map_err(invalid)
     }
     #[staticmethod]
-    fn restore(data: &str, policy: PyObject, version: String, full: bool) -> PyResult<Self> {
+    fn restore(
+        py: Python,
+        data: &str,
+        policy: PyObject,
+        version: String,
+        full: bool,
+    ) -> PyResult<Self> {
         let state: State = serde_json::from_str(data).map_err(invalid)?;
+        if state.custom != policy.as_ref(py).getattr("custom")?.extract::<bool>()?
+            || (state.custom && !state.deposits.is_empty())
+        {
+            return Err(invalid("存档与策略分配模式不一致"));
+        }
         if state.version != WORLD_VERSION || version != state.strategy_version {
             return Err(invalid("世界或策略版本不一致"));
         }
@@ -422,13 +543,21 @@ impl State {
     fn advance(&mut self, py: Python, policy: &PyAny, full: bool) -> PyResult<PyObject> {
         let out = PyDict::new(py);
         out.set_item("tick", self.tick)?;
-        let expired = self.book.take_expired(self.tick);
+        let expired = if self.custom {
+            vec![]
+        } else {
+            self.book.take_expired(self.tick)
+        };
         out.set_item("expired", expired.len())?;
         for o in expired {
             self.release(o)?;
         }
         out.set_item("cleared_past", self.clear(policy)?)?;
-        let ds = self.decide(py, policy)?;
+        let ds = if self.custom {
+            None
+        } else {
+            Some(self.decide(py, policy)?)
+        };
         let rules = policy.call_method1(
             "regulate",
             (self.tick, self.mi.clone(), self.gov.clone(), self.tax),
@@ -437,8 +566,13 @@ impl State {
         if next.tax_ratio.0 < 0 || next.tax_ratio.0 > next.tax_ratio.1 {
             return Err(invalid("税率超出范围"));
         }
-        out.set_item("skipped", self.list(py, policy, ds)?)?;
-        let fills = self.allocate(policy)?;
+        let fills = if let Some(ds) = ds {
+            out.set_item("skipped", self.list(py, policy, ds)?)?;
+            self.allocate(policy)?
+        } else {
+            out.set_item("skipped", 0)?;
+            self.custom_fills(policy)?
+        };
         out.set_item("proposed", fills.len())?;
         let mut stats = Map::<u32, (i128, i128)>::new();
         let accepted = pyo3::types::PyList::empty(py);
@@ -449,7 +583,7 @@ impl State {
             {
                 continue;
             }
-            let summary = self.trade(py, f)?;
+            let summary = self.trade(py, &f)?;
             accepted.append(summary)?;
             let (sum, n) = stats.entry(f.good_id).or_default();
             *sum += f.price as i128;
@@ -467,6 +601,17 @@ impl State {
             self.mi
                 .insert(g, mean.saturating_add((noise % 3) as i64 - 1).max(0));
         }
+        out.set_item("moves", self.drain_moves(py))?;
+        self.tick = self
+            .tick
+            .checked_add(1)
+            .ok_or_else(|| invalid("tick 溢出"))?;
+        Ok(out.into())
+    }
+}
+
+impl State {
+    fn drain_moves(&mut self, py: Python) -> PyObject {
         let rows: Vec<_> = self
             .moves
             .drain(..)
@@ -480,35 +625,56 @@ impl State {
                 )
             })
             .collect();
-        out.set_item("moves", rows)?;
-        self.tick = self
-            .tick
-            .checked_add(1)
-            .ok_or_else(|| invalid("tick 溢出"))?;
-        Ok(out.into())
+        rows.into_py(py)
     }
-}
 
-impl State {
-    fn trade<'p>(&mut self, py: Python<'p>, f: Fill) -> PyResult<&'p PyDict> {
+    fn trade<'p>(&mut self, py: Python<'p>, f: &Proposal) -> PyResult<&'p PyDict> {
         let gross = f
             .qty
             .checked_mul(f.price)
             .filter(|&x| x >= 0)
             .ok_or_else(|| invalid("成交金额非法"))?;
-        let id = self
-            .book
-            .fill_pair(f.ask_order, f.bid_order, f.qty, f.price, self.tick)
-            .map_err(invalid)?;
+        let (id, deposits) = if let Some(src) = &f.source {
+            let id = self
+                .book
+                .fill_pair(src.ask_order, src.bid_order, f.qty, f.price, self.tick)
+                .map_err(invalid)?;
+            (
+                id,
+                [
+                    self.split(src.ask_order, f.qty)?,
+                    self.split(src.bid_order, f.qty)?,
+                ],
+            )
+        } else {
+            let duration = self
+                .book
+                .catalogue
+                .delivery_duration(f.good_id)
+                .map_err(invalid)?;
+            let due = self
+                .tick
+                .checked_add(duration)
+                .ok_or_else(|| invalid("结算 tick 溢出"))?;
+            let id = self
+                .book
+                .spawn_filled(
+                    f.seller_id,
+                    f.buyer_id,
+                    f.good_id,
+                    f.qty,
+                    f.price,
+                    self.tick,
+                    due,
+                )
+                .map_err(invalid)?;
+            (id, [(0, 0); 2])
+        };
         let due = self
             .book
             .get(id)
             .ok_or_else(|| invalid("缺少新成交单"))?
             .deleted_at;
-        let deposits = [
-            self.split(f.ask_order, f.qty)?,
-            self.split(f.bid_order, f.qty)?,
-        ];
         let mut defaults = [false; 2];
         let mut actual = [0; 2];
         for (i, (e, g, required)) in [(f.seller_id, f.good_id, f.qty), (f.buyer_id, 0, gross)]

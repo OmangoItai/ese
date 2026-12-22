@@ -127,7 +127,7 @@ order:
       enters_clearing_table: false
     filled_order:
       status: 履行中
-      produced_by: kernel_after_pairing_and_bank_admission
+      produced_by: kernel_after_bank_admission
       price_min_equals_price_max_equals_trade_price: true
       deleted_at: settlement_tick
       listed_until_used_for_settlement: false
@@ -160,11 +160,23 @@ tick:
     - {id: "P2.1", name: Report, zh: 报单, actor: subject}
     - {id: "P2.2", name: Regulate, zh: 制定政策, actor: government}
     - {id: "P3.1", name: List, zh: 挂单, actor: kernel_with_bank_deposit}
-    - {id: "P3.2", name: Allocate, zh: 分配, actor: market_orders_kernel_pairs}
+    - {id: "P3.2", name: Allocate, zh: 分配, actor: market_matching_or_custom_allocation}
     - {id: "P3.3", name: Settle Trades, zh: 成交结算, actor: bank_admits_kernel_books}
     - {id: "P3.4", name: Bank Settle, zh: 银行结算, actor: kernel_with_bank_order}
     - {id: "P3.5", name: Publish Policy, zh: 政策下发, actor: government_proposes_kernel_writes}
   stage_order_fixed: true
+  custom_allocation:
+    name: 自定义分配（中央计划经济）
+    enabled_at_mount_by: allocate
+    skipped_stages: ["P1.1", "P2.1", "P3.1"]
+    skipped_callbacks: [decide, deposit, allocate, rank_goods, rank_orders, price]
+    on_enter: cancel_open_remainders_release_their_deposits_keep_pending_trades
+    on_exit: resume_market_without_restoring_cancelled_orders
+    fill_fields: [seller_id, buyer_id, good_id, qty, price]
+    validate_batch_before_admission: true
+    admission_order: list_order
+    empty_list: no_proposals
+    invalid_result: abort_without_fallback
   active_cancels_before_all_new_listings: true
   new_listing_deposit_failure: stop_remaining_new_listings_and_count_skipped
   internal_context:
@@ -184,6 +196,7 @@ tick:
     no_extra_marker_needed: true
     reason: "先清旧账使余额更新，再决策和交易；第二次结本轮新产生的当期单"
   allocation:
+    scope: default_market
     stage: "P3.2"
     hard_conditions:
       - actual_open_orders_exist
@@ -202,7 +215,7 @@ tick:
       - transfer_actual_money_and_goods_from_hold_to_in_transit
       - deduct_tax_from_payment_to_government_hold
       - insert_into_clearing_table
-      - commit_open_order_quantity_changes
+      - commit_open_order_quantity_changes_in_default_market
     rejected_effects: none
     admission_owner: user_bank_strategy
     partial_deposit_is_default: false
@@ -238,16 +251,17 @@ channels:
 strategies:
   classes: 4
   editable: [subject, market, government, bank]
-  functions: [decide, regulate, deposit, rank_goods, rank_orders, admit, order_due]
-  function_count: 7
+  functions: [decide, regulate, deposit, allocate, rank_goods, rank_orders, admit, order_due]
+  function_count: 8
   subject_buy_and_sell_are_separate: false
   subject_produces_sort_key: false
   subject_calls_per_entity_per_tick: 1
   market_allocation:
-    functions: [rank_goods, rank_orders]
+    functions: [allocate, rank_goods, rank_orders]
   bank:
     functions: [deposit, admit, order_due]
   price_hook:
+    scope: default_market
     user_defined: true
     called_by: kernel
     stage: "P3.2"
@@ -266,11 +280,12 @@ strategies:
     decide: {stage: "P2.1", owner: subject, produces: 挂单与撤单意图}
     regulate: {stage: "P2.2", owner: government, produces: 税率与下一轮规则参数，名称由用户代码决定}
     deposit: {stage: "P3.1", owner: bank, produces: "(物, 量)"}
+    allocate: {stage: "P3.2", owner: market, optional: true, input: read_only_mi, produces: "list[Fill]"}
     rank_goods: {stage: "P3.2", owner: market, produces: 商品ID排列}
     rank_orders: {stage: "P3.2", owner: market, produces: 同商品订单ID排列}
     admit: {stage: "P3.3", owner: bank, produces: accept_or_reject}
     order_due: {stages: ["P1.2", "P3.4"], owner: bank, produces: 本次到期订单ID排列}
-  entry_count: 7
+  entry_count: 8
   total_entry_called: run_tick
   total_entry_is_strategy_entry: false
   user_strategy_mounting: config_mounted
@@ -373,6 +388,7 @@ logging:
   append_only: true
   read_for_inspection: true
   mutation_supported: false
+  mount_release_seq: negative_before_next_tick_moves
   columns: [tick, seq, kind, good_id, src, dst, qty]
   kind_defined_by: user_code
   format: jsonl
@@ -392,6 +408,7 @@ save:
     - current_generated_mi
     - world_definition_including_good_transport_duration
     - strategy_code_version
+    - allocation_mode_default_market_if_absent
   mi_restore: exact_saved_values_without_renoising
   invariants:
     - reload_then_save_must_be_byte_identical
