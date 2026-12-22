@@ -1,0 +1,429 @@
+# 机器可读的设计投影；下列描述键不是新增运行时字段。
+defined_by: design.md
+status: partially_decided
+authority:
+  design: docs/design.md
+  user_surface: docs/SPEC.md
+  acceptance: docs/ACCEPTANCE.md
+  human_contract: docs/CONTRACT.md
+
+config:
+  current_fields: [seed, ticks, world, strategies, log]
+  future_fields: TODO
+
+ground:
+  kernel_language: rust
+  binding: pyo3
+  kernel_execution: serial
+  world_file:
+    defined_by: rust_kernel
+    versioned_with_kernel: true
+    backward_compatible_with_old_bin: false
+    mismatch_action: error
+  integer_kind: i64
+  no_money_unit: true
+  entity_id: u32
+  good_id: u32
+  user_good_id_starts_at: 1
+  money_good_id: 0
+  order_id: u64
+  time_kind: u32
+  sink_entity_id: 0
+  determinism:
+    forbid_hashmap_iteration_order: true
+    forbid_float: true
+    forbid_thread_scheduling_in_result: true
+  prng:
+    kind: counter_based
+    function: splitmix64
+    inputs: [seed, tick, seq]
+    not_consumed_by: [sorting, accounting, logging]
+
+goods:
+  role: catalogue_entry
+  copy_into_inventory: false
+  fields:
+    good_id: u32
+    labels: "[u32]"
+  pending_fields:
+    - semantic: 商品运输时长
+      field_name: null
+      name_status: 待确认
+      type: u32
+      unit: tick_count
+      fixed_per_good: true
+      runtime_read_only: true
+      reference: "design.md §1.2"
+  stores_text: false
+  inventory:
+    form: "{good_id: qty}"
+    owner: entity
+    source: ledger_hold_view
+    duplicate_quantity_storage: false
+  entity_labels_share_good_label_id_space: true
+  query_structure: one_to_many_forward_reverse_index
+  queries:
+    good_to_labels: kernel.good.getLabelById
+    label_to_goods: kernel.good.getIdByLabel
+  requirements:
+    build_index_at_load: true
+    runtime_read_only: true
+    no_full_scan: true
+    sorted_unique_result: true
+    empty_on_no_match: true
+    pure_read: true
+
+order:
+  side_slot:
+    undetermined_value: 0
+    open_sell: "seller_id=me, buyer_id=0"
+    open_buy: "seller_id=0, buyer_id=me"
+    filled: both_non_zero
+    note: "订单槽中的 0 表示对手未定，不得作为已确定的成交对手"
+    direction_source: nonzero_seller_or_buyer_slot
+    side_field: false
+  fields:
+    order_id: u64
+    seller_id: u32
+    buyer_id: u32
+    good_id: u32
+    qty: i64
+    price_min: i64
+    price_max: i64
+    listed_until: u32
+    created_at: u32
+    deleted_at: u32
+    status: status
+  price_semantics:
+    price_min_meaning: lowest_acceptable_trade_price
+    price_max_meaning: highest_acceptable_trade_price
+    same_field_set_for_buy_and_sell: true
+    split_by_side: false
+    who_concedes: price_hook
+  time_fields:
+    note: "订单时间生效时为绝对 tick；商品运输时长为持续 tick 数"
+    created_at:
+      open_order: listing_tick_injected_by_kernel
+      filled_order: trade_tick_injected_by_kernel
+      inherited_from_listing: false
+    listed_until: listing_deadline_given_by_subject
+    deleted_at:
+      open_order: unused
+      filled_order: "trade_tick + 商品运输时长"
+    settlement_time_owner: goods_catalogue
+    subject_declares_settlement_time: false
+    listing_prefills_settlement_tick: false
+    waiting_period_added_at_fill: false
+    bank_sets_settlement_time: false
+  forms:
+    open_order:
+      status: 待成交
+      price_range: closed_interval
+      repeatably_consumable: true
+      partial_fill_keeps_remainder_in_table: true
+      partial_fill_keeps_original_price_range_and_listing_times: true
+      expires_at: listed_until
+      expired_by: kernel_at_P1.1
+      active_cancel: subject_declares_kernel_executes_before_new_listings_at_P3.1
+      cancel_effect: release_corresponding_deposit_and_remove_open_order
+      enters_clearing_table: false
+    filled_order:
+      status: 履行中
+      produced_by: kernel_after_pairing_and_bank_admission
+      price_min_equals_price_max_equals_trade_price: true
+      deleted_at: settlement_tick
+      listed_until_used_for_settlement: false
+  fill_effect:
+    moves_actual_money_and_goods: hold_to_global_in_transit
+    deposit_remains_separately_frozen: true
+    delivery_at: deleted_at
+  statuses: [待成交, 履行中, 已交付, 已违约]
+  status_names_note: "当前集合；新增前先改 design，不预留业务状态"
+  terminal_status:
+    members: [已交付, 已违约]
+    formed_at: clearing
+    leaves_memory_on_posted: true
+    entity_keeps_only_counts: [settled_count, default_count]
+  collateral_fields_in_order: false
+
+tick:
+  model: three_phase
+  phases: [initialization, decision, execution]
+  decision_phase:
+    reads: role_scoped_read_only_inputs
+    self_state_time: after_initialization_expiry_and_past_settlement
+    writes_world_state: false
+    requires_world_snapshot: false
+    returns_declarations: true
+  barrier: collect_decision_declarations_before_execution
+  stages:
+    - {id: "P1.1", name: Expire, zh: 撤单, actor: kernel}
+    - {id: "P1.2", name: Bank Settle, zh: 银行结算, actor: kernel_with_bank_order}
+    - {id: "P2.1", name: Report, zh: 报单, actor: subject}
+    - {id: "P2.2", name: Regulate, zh: 制定政策, actor: government}
+    - {id: "P3.1", name: List, zh: 挂单, actor: kernel_with_bank_deposit}
+    - {id: "P3.2", name: Allocate, zh: 分配, actor: market_orders_kernel_pairs}
+    - {id: "P3.3", name: Settle Trades, zh: 成交结算, actor: bank_admits_kernel_books}
+    - {id: "P3.4", name: Bank Settle, zh: 银行结算, actor: kernel_with_bank_order}
+    - {id: "P3.5", name: Publish Policy, zh: 政策下发, actor: government_proposes_kernel_writes}
+  stage_order_fixed: true
+  active_cancels_before_all_new_listings: true
+  new_listing_deposit_failure: stop_remaining_new_listings_and_count_skipped
+  internal_context:
+    owner: kernel
+    content: [t, declarations, clearing_table, self, mi, gov]
+    user_strategy_can_write: false
+    receives_validated_strategy_returns: true
+  after_stages: [a3_check, build_mi]
+  a2_when: tick_end_if_enabled
+  clearing_table:
+    structure: "tick -> batch_of_filled_orders_due_at_that_tick"
+    insert_on_fill: "clearing[deleted_at]"
+    zero_transport_duration: "clearing[trade_tick]"
+    zero_duration_special_branch: false
+    cleared_at_stages: ["P1.2", "P3.4"]
+    two_clearings: [prior_existing_orders, this_tick_new_orders]
+    no_extra_marker_needed: true
+    reason: "先清旧账使余额更新，再决策和交易；第二次结本轮新产生的当期单"
+  allocation:
+    stage: "P3.2"
+    hard_conditions:
+      - actual_open_orders_exist
+      - same_good_and_opposite_sides
+      - overlapping_closed_price_intervals
+    ranking_applies_only_after_hard_conditions: true
+    candidate_set: carried_open_orders_plus_new_orders_already_listed_at_P3.1
+    changes_ledger_or_order_table: false
+    quantity_changes_committed_only_after_admission: true
+    one_open_order_may_fill_repeatedly: true
+    multiple_trade_prices_per_good_per_tick: true
+  settlement:
+    stage: "P3.3"
+    accepted_steps:
+      - create_filled_order
+      - transfer_actual_money_and_goods_from_hold_to_in_transit
+      - deduct_tax_from_payment_to_government_hold
+      - insert_into_clearing_table
+      - commit_open_order_quantity_changes
+    rejected_effects: none
+    admission_owner: user_bank_strategy
+    partial_deposit_is_default: false
+    admission_waives_nonnegative_assertion: false
+  key_semantics:
+    computed_by: user_function
+    continuous: true
+    discarded_after_sort: true
+    kept_by_kernel: false
+    returned_by_kernel: false
+    persisted: false
+    sort_interface: array_in_array_out
+    output_is_input_permutation_including_multiplicity: true
+    on_invalid_output: error_and_abort_stage
+    on_missing_sort_function: id_ascending_default
+
+channels:
+  self:
+    content: own_ledger_open_orders_and_unsettled_contracts_after_initialization
+    noise: none
+    visibility: self_only
+  mi:
+    content: previous_tick_trade_statistics
+    noise: noisy_lagged
+    visibility: all
+  gov:
+    content: explicit_government_rules_effective_this_tick
+    noise: none
+    visibility: all
+    names_defined_by: user_government_policy
+  raw_statistics_visibility: kernel_only
+
+strategies:
+  classes: 4
+  editable: [subject, market, government, bank]
+  functions: [decide, regulate, deposit, rank_goods, rank_orders, admit, order_due]
+  function_count: 7
+  subject_buy_and_sell_are_separate: false
+  subject_produces_sort_key: false
+  subject_calls_per_entity_per_tick: 1
+  market_allocation:
+    functions: [rank_goods, rank_orders]
+  bank:
+    functions: [deposit, admit, order_due]
+  price_hook:
+    user_defined: true
+    called_by: kernel
+    call_count_per_fill: 1
+    in_ranking: false
+    occupies_entry: false
+    produces_declaration: false
+    input: both_sides_size
+    output: concession_ratio_within_price_interval_intersection
+  purity: read_only_inputs_and_direct_return
+  user_writes_shared_ctx: false
+  kernel_validates_and_stores_result_in_ctx: true
+  unified_none_return_required: false
+  entries:
+    decide: {stage: "P2.1", owner: subject, produces: 挂单与撤单意图}
+    regulate: {stage: "P2.2", owner: government, produces: 税率与下一轮规则参数，名称由用户代码决定}
+    deposit: {stage: "P3.1", owner: bank, produces: "(物, 量)"}
+    rank_goods: {stage: "P3.2", owner: market, produces: 商品ID排列}
+    rank_orders: {stage: "P3.2", owner: market, produces: 同商品订单ID排列}
+    admit: {stage: "P3.3", owner: bank, produces: accept_or_reject}
+    order_due: {stages: ["P1.2", "P3.4"], owner: bank, produces: 本次到期订单ID排列}
+  entry_count: 7
+  total_entry_called: run_tick
+  total_entry_is_strategy_entry: false
+  user_strategy_mounting: config_mounted
+  hot_replace_without_world_reset: true
+  override_priority: [single_entity, narrow_label, broad_label]
+  bank_role: clearinghouse_and_custodian
+  bank_is_lender: false
+  bank_singleton: true
+  government_singleton: true
+  authority_ids_source: registered_once_at_world_construction
+  authority_ids_in_declaration: false
+  authority_ids_as_tick_args: false
+  government_as_subject: uses_subject_strategy
+
+tax:
+  kind: accounting_rule
+  stage: "P3.3"
+  source: payment_in_transit
+  destination: government_money_hold
+  rate_used: government_rule_effective_at_trade
+  outstanding_payment: gross_payment_minus_actual_tax_already_deducted
+  recalculated_using_later_tax_rate: false
+  enters_gone: false
+  is_order: false
+  in_partial_order: false
+  occupies_key: false
+  lifecycle: false
+
+accounting:
+  mode: two_cell_transfer_per_move
+  ledger_records_assets_only: true
+  ledger_records_defaults: false
+  ledger_key: [entity_id_u32, good_id_u32, state_u8]
+  money_good_id: 0
+  user_good_id_starts_at: 1
+  no_account_concept: true
+  states: [hold, frozen, in_transit, gone]
+  kinds: [money, good]
+  move_kinds: [t1_list, t2_fill, t3_settle, t4_tax, t5_default]
+  entity_counts: [settled_count, default_count]
+  money_split_into_accounts: false
+  deposit:
+    independent_of_trade_assets: true
+    amount_and_good_defined_by: bank_strategy
+    fixed_ratio_builtin: false
+    freeze: entity_hold_to_entity_frozen
+    release: entity_frozen_to_original_entity_hold
+    topped_up_to_full_trade_amount_at_fill: false
+  actual_trade_assets:
+    fill: entity_hold_to_global_in_transit
+    deliver: global_in_transit_to_counterparty_hold
+  default:
+    detected_at: due_settlement_from_order_obligations_and_ledger
+    declared_by_strategy: false
+    compensation: bank_hold_to_counterparty_hold
+    recovery: defaulting_party_frozen_to_bank_hold
+    compensation_before_recovery: true
+    gone_source: actual_existing_asset_cell
+    gone_meaning: actual_assets_exited_circulation
+    unpaid_difference_is_asset: false
+  invariants:
+    A1:
+      when: per_move
+      statement: "两格余额之和搬运前后不变"
+      cost: O(1)
+      mandatory: true
+    A2:
+      when: tick_end
+      statement: "每物 sum(hold) + sum(frozen) + global_in_transit + gone 累计量恒定，含货币"
+      counts_government_tax_in_hold_once: true
+      cost: O(entity_x_good)
+      default_enabled: false
+      enabled_in: [debug, acceptance]
+    A3:
+      when: after_P3.5_before_build_mi
+      goods_statement: "每商品在途 = 该商品所有未结算单待交付数量之和"
+      money_statement: "货币在途 = 所有未结算单扣税后待交付款之和"
+      includes_new_future_due_orders: true
+      excludes_separate_deposits: true
+      default_enabled: true
+    A4:
+      when: per_write
+      statement: "所有账格非负，包括 sink；gone 非负且累计不减"
+      negative_balance_exceptions: []
+      mandatory: true
+  collateral_and_pending_delivery_storage: implementation_free
+
+clearing_table_outcome:
+  one_shot: settle_once_then_leave_clearing_table
+  fulfillment: release_corresponding_deposits_and_deliver_net_payment_and_goods
+  open_order_cancel: remove_from_order_table_and_release_corresponding_deposit
+  due_order_source: order_due
+
+logging:
+  default_enabled: false
+  switch_must_not_change_result: true
+  replay_twice_must_match: true
+  append_only: true
+  read_for_inspection: true
+  mutation_supported: false
+  columns: [tick, seq, kind, good_id, src, dst, qty]
+  kind_defined_by: user_code
+  format: jsonl
+  report_fields: [seed, ticks, fingerprint, replay_match]
+
+save:
+  api: [save, load, resume]
+  content:
+    - tick
+    - complete_ledger_including_frozen_global_in_transit_and_gone
+    - settled_and_default_counts
+    - open_orders_and_clearing_table
+    - order_id_watermark
+    - per_order_frozen_and_net_pending_delivery_records
+    - government_rule_values
+    - prng_seed_and_seq
+    - current_generated_mi
+    - world_definition_including_good_transport_duration
+    - strategy_code_version
+  mi_restore: exact_saved_values_without_renoising
+  invariants:
+    - reload_then_save_must_be_byte_identical
+    - continuous_run_equals_save_then_resume
+    - save_and_log_independent
+  mutate_then_resume: TODO
+
+experiment:
+  same_world: true
+  one_change_at_a_time: true
+  multiple_seeds: true
+  no_metric_significance_gate: true
+  per_tick_snapshot_hash: true
+  fingerprint: "hash(concat(state_hash[0..T]))"
+  distinguishability_fixture: changed_strategy_output_must_affect_execution
+  purpose: detect_unwired_strategy
+
+forbidden_reuse:
+  - old_two_strategy_model
+  - three_slot_model
+  - hardcoded_business_matching_policy
+  - single_good_scalar
+  - generated_deposit_template
+  - old_event_type_enum
+  - old_account_code_enum
+  - old_gate_ids
+  - old_nine_column_log
+  - sorting_fallback_after_invalid_output
+  - money_unit
+
+unresolved:
+  - "商品运输时长的字段英文名（design.md §1.2）"
+future_todo:
+  - config_fields_beyond_current
+  - additional_order_statuses
+  - vm_or_ir_layer
+  - allowed_snapshot_mutations_and_interface_names

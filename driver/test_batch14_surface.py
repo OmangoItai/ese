@@ -1,0 +1,50 @@
+import ese_kernel as k
+from ese_driver import run
+
+
+def test_mounted_strategy_priority_and_replacement(make):
+    seen = {}
+    def choose(label):
+        def decide(c):
+            seen[c.self_["entity_id"]] = label
+            return {}
+        return decide
+    r = make(decide=dict(default=choose("all"),labels={1:choose("wide"),2:choose("narrow")}))
+    r.step()
+    assert seen[3] == "narrow" and seen[4] == "wide"
+    r.mount(dict(decide=dict(entities={3:choose("self")}, labels={2:choose("narrow")})), "2")
+    r.step()
+    assert seen[3] == "self" and r.tick == 2
+
+
+def test_world_file_and_user_surface(make,tmp_path):
+    path = str(tmp_path/"world.bin")
+    wb = k.WorldBuilder(6)
+    wb.add_good(71,[4],2)
+    wb.set_holding(3,71,20)
+    wb.set_money(4,200)
+    wb.write(path)
+    result = run(world=dict(path=path, bank_id=1, government_id=2), strategies=make().policy.functions,
+                 ticks=4, seed=5, check=True, log=tmp_path/"log")
+    assert result["replay_match"] is True
+    assert result["seed"] == 5 and result["ticks"] == 4
+
+def test_experiment_with_tax_and_delayed_delivery(make,tmp_path):
+    from tick_runner import DecideDecl, Listing, RegulateDecl
+    import json
+
+    def trade(c):
+        e = c.self_["entity_id"]
+        if c.t != 1 or e not in (3,4):
+            return {}
+        return DecideDecl([Listing(71,10,15,15,6,**{"seller_id" if e==3 else "buyer_id":e})])
+
+    strategies = dict(make().policy.functions, decide=trade, regulate=lambda c: RegulateDecl((1,10)))
+    world = dict(n_entities=6,goods=[(71,[],2)],bank_id=1,government_id=2,
+                 holdings=[(3,71,20),(4,0,200)])
+    path = tmp_path/"tax.jsonl"
+    report = run(seed=12, ticks=4, world=world, strategies=strategies, log=path, check=True)
+    assert report["replay_match"] is True
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [(r["tick"],r["qty"]) for r in rows if r["kind"]=="t4_tax"] == [(1,15)]
+    assert any(r["tick"]==3 and r["qty"]==135 and r["dst"]==[3,"hold"] for r in rows)

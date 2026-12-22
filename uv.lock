@@ -32,7 +32,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "ese-kernel", editable = "v2/kernel" }]
+requires-dist = [{ name = "ese-kernel", editable = "kernel" }]
 provides-extras = ["runtime"]
 
 [package.metadata.requires-dev]
@@ -44,7 +44,7 @@ dev = [
 [[package]]
 name = "ese-kernel"
 version = "0.2.0"
-source = { editable = "v2/kernel" }
+source = { editable = "kernel" }
 
 [[package]]
 name = "iniconfig"

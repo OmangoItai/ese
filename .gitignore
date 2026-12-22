@@ -62,7 +62,6 @@ Desktop.ini
 
 # Jupyter
 .ipynb_checkpoints/
-*.ipynb
 
 # Logs
 *.log
@@ -74,14 +73,18 @@ htmlcov/
 coverage.xml
 *.cover
 
-# YAML anchors (generated / temp)
-config/*.generated.yaml
+# Local coding assistants and generated dependencies
+/.opencode/
+/.workbuddy/
+node_modules/
 
-# 运行产物（日志 / 报告 / 世界文件）
-v2/logs/
-v2/reports/
-v2/worlds/
+# ESE generated files (keep historical worlds in archive)
+/logs/
+/reports/
+/worlds/
+/ese-*.json
+/archive/logs/
+/archive/reports/
 *.zst
-
-# WorkBuddy 项目内数据
-.workbuddy/
+!.env.example
+/archive/workbuddy-local/

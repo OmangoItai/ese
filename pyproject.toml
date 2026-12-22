@@ -7,8 +7,8 @@ dependencies = [
     "ese-kernel",
 ]
 
-# 根目录只是依赖容器：不打包、不把 v2/ 当包扫描。
-# 真正的可安装包是 v2/kernel（maturin 后端，见其 pyproject.toml）。
+# 根目录只是依赖容器：不打包、不扫描子目录。
+# 真正的可安装包是 kernel（maturin 后端，见其 pyproject.toml）。
 [project.optional-dependencies]
 # 运行期不需要额外依赖：内核是 Rust 扩展，测试只用标准库。
 runtime = []
@@ -27,9 +27,9 @@ ese-kernel = { workspace = true, editable = true }
 
 [tool.uv.workspace]
 members = [
-    "v2/kernel",
+    "kernel",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["v2/driver"]
-pythonpath = ["v2/driver"]
+testpaths = ["driver"]
+pythonpath = ["driver"]
