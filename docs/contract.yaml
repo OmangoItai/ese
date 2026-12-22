@@ -45,11 +45,9 @@ goods:
   fields:
     good_id: u32
     labels: "[u32]"
-  pending_fields:
-    - semantic: 商品运输时长
-      field_name: null
-      name_status: 待确认
-      type: u32
+    delivery_duration: u32
+  field_metadata:
+    delivery_duration:
       unit: tick_count
       fixed_per_good: true
       runtime_read_only: true
@@ -252,7 +250,9 @@ strategies:
   price_hook:
     user_defined: true
     called_by: kernel
-    call_count_per_fill: 1
+    stage: "P3.2"
+    call_count_per_proposed_fill: 1
+    before_bank_admission: true
     in_ranking: false
     occupies_entry: false
     produces_declaration: false
@@ -274,6 +274,8 @@ strategies:
   total_entry_called: run_tick
   total_entry_is_strategy_entry: false
   user_strategy_mounting: config_mounted
+  max_user_functions_per_invocation: 1
+  user_responsibilities: [function_composition, result_merging, closure_purity, determinism, return_contract]
   hot_replace_without_world_reset: true
   override_priority: [single_entity, narrow_label, broad_label]
   bank_role: clearinghouse_and_custodian
@@ -420,8 +422,7 @@ forbidden_reuse:
   - sorting_fallback_after_invalid_output
   - money_unit
 
-unresolved:
-  - "商品运输时长的字段英文名（design.md §1.2）"
+unresolved: []
 future_todo:
   - config_fields_beyond_current
   - additional_order_statuses

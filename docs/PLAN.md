@@ -120,7 +120,7 @@ v1 已移出工作区，梗图保留在 headup.png。旧文档、复用代码、
 
 | 判据 | 验证 | 状态 |
 |---|---|---|
-| 每笔成交由内核调用一次，不产声明、不占入口、不进排序 | `uv run pytest driver/test_batch6_price_hook.py -q` | [x] |
+| 每笔拟成交由内核调用一次，不产声明、不占入口、不进排序 | `uv run pytest driver/test_batch6_price_hook.py -q` | [x] |
 | 读取双方体量，返回让价比例，成交价落在区间交集 | 同上 | [x] |
 | 钩子不改变排序，不让浮点或非确定性进入结果 | 同上 | [x] |
 
