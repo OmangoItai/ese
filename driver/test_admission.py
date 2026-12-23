@@ -54,7 +54,7 @@ def test_partial_fill_and_cancel(make, reverse):
             return DecideDecl([Listing(71, e, 10, 10, 4, buyer_id=e)])
         return {}
     r = make(duration=2, holdings=[(3,71,20),(4,0,100),(5,0,100)], decide=decide,
-             rank_orders=lambda ids: ids[::-1] if reverse else ids,
+             rank_orders=lambda ids, goods: ([], [], ids[::-1] if reverse else ids),
              admit=lambda f: f["buyer_id"] == 4)
     assert len(r.step()["accepted"]) == 1
     r.step()

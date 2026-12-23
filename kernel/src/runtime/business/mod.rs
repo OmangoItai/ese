@@ -12,8 +12,8 @@ mod validation;
 type Basket = Map<u32, i64>;
 // 世界显式给出每批投入、产出、耗时。内核不推算可开工批量。
 type Recipe = (Basket, Basket, u32);
-// 已约定的 (出借人,借款人,本金,到期 tick,应付额)，不推断报价、利率或期限。
-type Terms = (u32, u32, i64, u32, i64);
+// 已约定的 (出借人,借款人,本金,应付额)，不推断报价、利率或期限。
+type Terms = (u32, u32, i64, i64);
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Debt {
@@ -100,7 +100,7 @@ impl Business {
         {
             return Err(invalid("企业、家庭或工资参数无效"));
         }
-        for (a, b, q, _, v) in &terms {
+        for (a, b, q, v) in &terms {
             if !valid(*a) || !valid(*b) || *q <= 0 || *v <= 0 {
                 return Err(invalid("借贷约定无效"));
             }
@@ -175,7 +175,14 @@ impl State {
 
     pub(super) fn special(&mut self, f: &Proposal) -> KernelResult<bool> {
         match f.good_id {
-            0 => self.lend(f.seller_id, f.buyer_id, f.qty),
+            0 => {
+                let due = f
+                    .source
+                    .and_then(|src| self.book.get(src.bid_order))
+                    .ok_or_else(|| invalid("现金成交缺少买单"))?
+                    .deleted_at;
+                self.lend(f.seller_id, f.buyer_id, f.qty, due)
+            }
             1 => self.hire(f.seller_id, f.buyer_id, f.qty),
             _ => unreachable!("一般商品由交付模块处理"),
         }

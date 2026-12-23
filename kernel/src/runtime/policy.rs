@@ -123,8 +123,7 @@ pub(crate) trait Policy {
         &self,
         states: Map<u32, EnterpriseView<'_>>,
     ) -> Result<Vec<u32>, Self::Error>;
-    fn rank_goods(&self, ids: Vec<u32>) -> Result<Vec<u32>, Self::Error>;
-    fn rank_orders(&self, ids: Vec<u64>) -> Result<Vec<u64>, Self::Error>;
+    fn rank_orders(&self, goods: Map<u64, u32>) -> Result<Option<[Vec<u64>; 3]>, Self::Error>;
     fn price(&self, a: i64, b: i64) -> Result<(i64, i64), String>;
     fn allocate(
         &self,

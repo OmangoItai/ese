@@ -23,7 +23,7 @@ class TickRunner:
     """世界的 workers 映射家庭 ID 到可就业人数，enterprises 登记企业 ID。
     wage_per_tick 和 pay_period 由全世界共用。recipes 按 ID 给出
     (每批投入, 每批产出, 耗时)，投入与产出均为商品 ID 到数量的映射。
-    loan_terms 显式给出 (出借人, 借款人, 本金, 到期 tick, 应付额)。
+    loan_terms 显式给出 (出借人, 借款人, 本金, 应付额)。还款时间取现金买单的 deleted_at。
     """
     def __init__(self, world, strategies, *, seed=0, version="1", log=None, check=False):
         if "path" in world:

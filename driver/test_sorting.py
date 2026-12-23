@@ -1,13 +1,4 @@
-"""第 5 批验收：两段排序（design 2.3 / 2.4）。
-
-跑法：uv run pytest driver/test_sorting.py -q
-
-判据来源：design 2.4「排序 key / 排序接口 = 数组进数组出」+ design 3.1
-    + ACCEPTANCE §4「偏序存在」+ PLAN 第 5 批。
-
-排序是**数组进、数组出**：内核给 id 数组，用户函数返回同一个数组的排列。
-核核对集合（不少、不多、不重复），不合格就退回 id 升序——绝不漏单。
-"""
+"""默认市场三类排序及旧版订单簿调试接口验收。"""
 from __future__ import annotations
 
 import sys
@@ -155,7 +146,7 @@ def test_no_key_surface_on_order_book(b):
     oid = sell(b, 1, 11, 10, 100, 200)
     assert set(b.get(oid)) == {
         "order_id", "seller_id", "buyer_id", "good_id", "qty",
-        "price_min", "price_max", "listed_until", "created_at", "deleted_at",
+        "price_min", "price_max", "created_at", "deleted_at",
         "status",
     }
     assert not hasattr(b, "key") and not hasattr(b, "keys")
@@ -166,3 +157,56 @@ def test_sorting_does_not_change_eligibility(b):
     bad = buy(b, 2, 11, 10, 10, 100)
     out, _ = b.market_phase(order_perm=[(11, [bad, s])])
     assert out[0][1] == []
+
+
+@pytest.mark.parametrize("bad", [
+    None, [0, 1], ([], [], [0]), ([], [], [0, 0]), ([], [], [0, 99]),
+    ([0], [], [1]), ([], [1], [0]), ([], [], [[0], 1]), ([], [], [False, 1]),
+])
+def test_rank_orders_rejects_invalid_before_pricing(make, bad):
+    def forbidden(*args):
+        pytest.fail("完整校验排序后才能定价和准入")
+
+    r = make(rank_orders=lambda ids, goods: bad, price=forbidden, admit=forbidden)
+    before = r.engine.snapshot()
+    with pytest.raises(ValueError, match="rank_orders"):
+        r.step()
+    assert r.engine.snapshot() == before
+
+
+def test_rank_orders_called_once_across_all_categories():
+    from tick_runner import TickRunner, DecideDecl, Listing
+    calls, proposed = [], []
+    world = dict(n_entities=7, bank_id=1, government_id=2, goods=[(5, [], 0), (2, [], 0)],
+                 enterprises=[4], workers={6: 1}, wage_per_tick=5, pay_period=1)
+
+    def decide(c):
+        e = c.self_["entity_id"]
+        if c.t:
+            return {}
+        if e == 3:
+            return DecideDecl([Listing(g, 1, 0, 0, 1, seller_id=e) for g in (2, 5, 5, 0)])
+        if e == 4:
+            return DecideDecl([Listing(g, 1, 0, 5, 1, buyer_id=e) for g in (2, 5, 5, 0, 1)])
+        if e == 6:
+            return DecideDecl([Listing(1, 1, 5, 5, 1, seller_id=e)])
+        return {}
+
+    def rank(ids, goods):
+        calls.append(ids)
+        with pytest.raises(TypeError):
+            goods[0] = 5
+        if not ids:
+            return [], [], []
+        assert tuple(goods[i] for i in ids) == (2, 5, 5, 0, 2, 5, 5, 0, 1, 1)
+        return [7, 3], [9, 8], [2, 0, 6, 4, 1, 5]
+
+    def admit(f):
+        proposed.append((f["good_id"], f["ask_order"], f["bid_order"]))
+        return False
+
+    r = TickRunner(world, dict(decide=decide, rank_orders=rank, admit=admit,
+                               price=lambda a, b: (1, 2)))
+    r.run(2)
+    assert calls == [tuple(range(10)), ()]
+    assert proposed == [(0, 3, 7), (1, 9, 8), (5, 2, 6), (2, 0, 4), (5, 1, 5)]

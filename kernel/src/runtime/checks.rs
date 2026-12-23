@@ -9,31 +9,48 @@ pub(super) fn totals(ledger: &Ledger) -> Map<u32, i128> {
     sums
 }
 impl State {
-    pub(crate) fn check(&self, full: bool) -> KernelResult<()> {
-        if full {
-            let actual = totals(&self.ledger);
-            let mut expected = self.initial.clone();
-            for (&g, &v) in &self.business.inputs {
-                *expected.entry(g).or_default() -= v;
-            }
-            for (&g, &v) in &self.business.outputs {
-                *expected.entry(g).or_default() += v;
-            }
-            expected.retain(|_, v| *v != 0);
-            if actual != expected {
-                return Err(invalid(format!("A2 总量不符 {actual:?} != {expected:?}")));
-            }
-            for (e, good, balances) in self.ledger.slots() {
-                if balances.iter().any(|&x| x < 0)
-                    || (good != 0 && !self.book.catalogue().is_registered(good))
-                    || (e == 0 && balances[HOLD as usize] != 0)
-                    || (e != 0
-                        && (balances[IN_TRANSIT as usize] != 0 || balances[GONE as usize] != 0))
-                {
-                    return Err(invalid(format!("A4 非法账格 entity={e} good_id={good}")));
-                }
+    pub(super) fn check_tick(&self) -> KernelResult<()> {
+        #[cfg(debug_assertions)]
+        {
+            self.check_transit()?;
+            self.check_totals()?;
+        }
+        Ok(())
+    }
+
+    // 启动、恢复和显式核账不受自动断言开关影响。
+    pub(crate) fn verify(&self) -> KernelResult<()> {
+        self.check_transit()?;
+        self.check_totals()?;
+        for (e, good, balances) in self.ledger.slots() {
+            if balances.iter().any(|&x| x < 0)
+                || (good != 0 && !self.book.catalogue().is_registered(good))
+                || (e == 0 && balances[HOLD as usize] != 0)
+                || (e != 0 && (balances[IN_TRANSIT as usize] != 0 || balances[GONE as usize] != 0))
+            {
+                return Err(invalid(format!("A4 非法账格 entity={e} good_id={good}")));
             }
         }
+        Ok(())
+    }
+
+    fn check_totals(&self) -> KernelResult<()> {
+        let actual = totals(&self.ledger);
+        let mut expected = self.initial.clone();
+        for (&g, &v) in &self.business.inputs {
+            *expected.entry(g).or_default() -= v;
+        }
+        for (&g, &v) in &self.business.outputs {
+            *expected.entry(g).or_default() += v;
+        }
+        expected.retain(|_, v| *v != 0);
+        if actual != expected {
+            return Err(invalid(format!("A2 总量不符 {actual:?} != {expected:?}")));
+        }
+        Ok(())
+    }
+
+    fn check_transit(&self) -> KernelResult<()> {
         let mut expected = Map::<u32, i128>::new();
         if self
             .clearing
@@ -82,5 +99,48 @@ impl State {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ClearingTable, GoodsCatalogue, OrderBook, WORLD_VERSION};
+
+    #[test]
+    fn automatic_checks_follow_profile_and_explicit_checks_always_run() {
+        let mut state = State {
+            version: WORLD_VERSION,
+            tick: 0,
+            bank: 1,
+            government: 2,
+            ledger: Ledger::new(3, 0),
+            book: OrderBook::new(GoodsCatalogue::new()),
+            clearing: ClearingTable::new(),
+            business: Default::default(),
+            pending: Map::new(),
+            tax: (0, 1),
+            gov: Map::new(),
+            seed: 0,
+            seq: 0,
+            mi: Map::new(),
+            strategy_version: String::new(),
+            custom: false,
+            labels: Map::new(),
+            initial: Map::from([(0, 1)]),
+            moves: vec![],
+        };
+        // 先制造总量差异，再叠加无法追溯的清算记录。
+        for expected in ["A2", "A3"] {
+            if expected == "A3" {
+                state.clearing.insert(1, 0);
+            }
+            assert!(state.verify().unwrap_err().starts_with(expected));
+            if cfg!(debug_assertions) {
+                assert!(state.check_tick().unwrap_err().starts_with(expected));
+            } else {
+                state.check_tick().unwrap();
+            }
+        }
     }
 }

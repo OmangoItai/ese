@@ -23,7 +23,7 @@ def test_custom_only_reads_lagged_mi_and_preserves_order(make):
         return f["price"] != 10
 
     runner = make(allocate=allocate, admit=admit, decide=forbidden,
-                  rank_orders=forbidden, rank_goods=forbidden, price=forbidden, duration=0)
+                  rank_orders=forbidden, price=forbidden, duration=0)
     first, second = runner.run(2)
     assert seen == [12, 10, 11]
     assert [x["price"] for x in first["accepted"]] == [12, 11]
@@ -72,7 +72,7 @@ def test_switch_releases_only_unfilled_remainder(make, tmp_path):
     assert r.ledger_of(3)[71]["hold"] == 15
     assert r.ledger_of(4)[0]["hold"] == 150
     assert r.ledger_of(4)[71]["hold"] == 5
-    r.mount(dict(market, rank_goods=lambda ids: ids if not ids else forbidden()), "3")
+    r.mount(dict(market, rank_orders=lambda ids, goods: ([], [], []) if not ids else forbidden()), "3")
     assert r.step()["proposed"] == 0
     assert replay(log, before) == ledger(r.engine.snapshot())
 

@@ -32,16 +32,16 @@ def ask(e, g, q, p):
     return Listing(g, q, p, p, 10, seller_id=e)
 
 
-def bid(e, g, q, p):
-    return Listing(g, q, p, p, 10, buyer_id=e)
+def bid(e, g, q, p, deleted_at=10):
+    return Listing(g, q, p, p, deleted_at, buyer_id=e)
 
 
 def test_loan_before_purchase_and_no_double_lending():
-    w = world(holdings=[(3, 0, 50), (8, 2, 1)], loan_terms=[(3, 4, 50, 2, 55)])
+    w = world(holdings=[(3, 0, 50), (8, 2, 1)], loan_terms=[(3, 4, 50, 55)])
     seen = []
-    r = runner(w, orders({3: [ask(3, 0, 100, 0)], 4: [bid(4, 0, 50, 0), bid(4, 2, 1, 50)],
+    r = runner(w, orders({3: [ask(3, 0, 100, 0)], 4: [bid(4, 0, 50, 0, 2), bid(4, 2, 1, 50)],
                           5: [bid(5, 0, 50, 0)], 8: [ask(8, 2, 1, 50)]}),
-               rank_goods=lambda ids: ids[::-1], admit=lambda f: seen.append(f["good_id"]) or True)
+               admit=lambda f: seen.append(f["good_id"]) or True)
     out = r.step()
     assert seen == [0, 0, 2] and len(out["accepted"]) == 2
     assert len(out["cleared_now"]) == 1 and r.ledger_of(4)[2]["hold"] == 1
@@ -67,9 +67,48 @@ def test_wage_must_be_in_both_intervals():
     assert not r.step()["proposed"]
 
 
+@pytest.mark.parametrize("due", [3, 6])
+def test_delayed_loan_inherits_bid_expiry_after_restore(tmp_path, due):
+    w = world(holdings=[(3, 0, 8)], loan_terms=[(3, 4, 8, 8)])
+
+    def decide(c):
+        e = c.self_["entity_id"]
+        if c.t == 0 and e == 4:
+            return DecideDecl([bid(4, 0, 8, 0, deleted_at=due)])
+        if c.t == 2 and e == 3:
+            return DecideDecl([ask(3, 0, 8, 0)])
+        return {}
+
+    r = runner(w, decide)
+    r.step()
+    path = r.save(0, tmp_path / "loan")
+    saved = state(r)
+    order, = saved["book"]["orders"]
+    assert (order["created_at"], order["deleted_at"]) == (0, due)
+    assert "listed_until" not in order
+    r = TickRunner.load(path, r.policy.functions)
+    r.run(due - 1)
+    assert state(r)["business"]["debts"]["0"]["due"] == due
+    assert r.ledger_of(4)[0]["hold"] == 8
+    r.step()
+    assert r.ledger_of(3)[0]["hold"] == 8
+    saved["book"]["expiry"][0][0] += 1
+    path.write_text(json.dumps(saved), encoding="utf8")
+    with pytest.raises(ValueError, match="过期索引"):
+        TickRunner.load(path, r.policy.functions)
+
+
+def test_labour_partial_fill_only_changes_qty():
+    r = runner(world(), orders({6: [ask(6, 1, 2, 5)], 4: [bid(4, 1, 1, 5)]}))
+    r.step()
+    order, = state(r)["book"]["orders"]
+    assert (order["order_id"], order["qty"], order["created_at"], order["deleted_at"],
+            order["price_min"], order["price_max"]) == (1, 1, 0, 10, 5, 5)
+
+
 def test_combined_debt_service_arrears_and_late_cash():
     seen = []
-    w = world(holdings=[(3, 0, 8), (4, 2, 1), (8, 0, 5)], loan_terms=[(3, 4, 8, 1, 8)])
+    w = world(holdings=[(3, 0, 8), (4, 2, 1), (8, 0, 5)], loan_terms=[(3, 4, 8, 8)])
     def decide(c):
         e = c.self_["entity_id"]
         if c.t == 1 and e == 4:
@@ -77,7 +116,7 @@ def test_combined_debt_service_arrears_and_late_cash():
             return DecideDecl([ask(4, 2, 1, 5)], layoffs=[(6, 1)])
         if c.t == 1 and e == 8:
             return DecideDecl([bid(8, 2, 1, 5)])
-        return orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0), bid(4, 1, 1, 5)],
+        return orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0, 1), bid(4, 1, 1, 5)],
                        6: [ask(6, 1, 1, 5)]})(c)
     def pay(ids, debts):
         seen.append(ids)
@@ -104,9 +143,9 @@ def test_combined_debt_service_arrears_and_late_cash():
 
 
 def test_bank_can_defer_and_partially_pay_despite_available_cash():
-    w = world(holdings=[(3, 0, 8)], loan_terms=[(3, 4, 8, 1, 8)])
+    w = world(holdings=[(3, 0, 8)], loan_terms=[(3, 4, 8, 8)])
     amounts = iter([0, 3, 5])
-    r = runner(w, orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0)]}),
+    r = runner(w, orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0, 1)]}),
                order_debts=lambda ids, debts: [(i, next(amounts)) for i in ids])
     r.step()
     for remaining in (8, 5):
@@ -128,8 +167,8 @@ def test_bank_can_defer_and_partially_pay_despite_available_cash():
     ([(0, True), (1, 0)], "order_debts"),
 ])
 def test_invalid_debt_payments_roll_back(payments, error):
-    w = world(holdings=[(3, 0, 8)], loan_terms=[(3, 4, 8, 1, 8)])
-    r = runner(w, orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0), bid(4, 1, 1, 5)],
+    w = world(holdings=[(3, 0, 8)], loan_terms=[(3, 4, 8, 8)])
+    r = runner(w, orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0, 1), bid(4, 1, 1, 5)],
                           6: [ask(6, 1, 1, 5)]}),
                order_debts=lambda ids, debts: payments if ids else [])
     r.step()
@@ -155,8 +194,58 @@ def insolvent(states):
             states[4]["cash"] = 2
         if states[4]["debts"]:
             assert states[4]["cash"] == 0
-            return {4}
-    return set()
+            return [4]
+    return []
+
+
+@pytest.mark.parametrize("ids", [[4, 4], [4, 6], [4, 99], {4, 5}, [True]])
+def test_invalid_bankruptcy_sequence_rolls_back(ids):
+    r = runner(world(), orders({}), declare_bankruptcy=lambda states: ids)
+    before = r.engine.snapshot()
+    with pytest.raises(ValueError, match="declare_bankruptcy"):
+        r.step()
+    assert r.engine.snapshot() == before
+
+
+def test_bankruptcy_order_controls_random_layoffs_and_preserves_delivery():
+    w = world(workers={6: 2, 7: 2}, pay_period=10,
+              holdings=[(4, 2, 2), (5, 2, 2), (4, 3, 2), (5, 3, 2), (8, 0, 20)])
+
+    def decide(c):
+        e = c.self_["entity_id"]
+        if c.t < 2:
+            if e == 6 + c.t:
+                return DecideDecl([ask(e, 1, 2, 5)])
+            if e in (4, 5):
+                return DecideDecl([bid(e, 1, 1, 5)])
+        if c.t == 2 and e in (4, 5):
+            return DecideDecl([ask(e, 3, 2, 10)], production=[(8, 1, 1)])
+        if c.t == 2 and e == 8:
+            return DecideDecl([bid(e, 3, 2, 10)])
+        return {}
+
+    def simulate(sequence):
+        def declare(states):
+            return sequence if states and states[4]["production"] else []
+
+        r = TickRunner(w, dict(decide=decide, declare_bankruptcy=declare,
+                               admit=lambda f: True, price=lambda a, b: (1, 2)), seed=12)
+        r.run(3)
+        before = state(r)
+        assert before["pending"] and len(before["book"]["orders"]) > len(before["pending"])
+        r.step()
+        after = state(r)
+        assert after["seq"] == before["seq"] + 2
+        assert after["pending"] == before["pending"]
+        assert len(after["book"]["orders"]) == len(before["pending"])
+        r.run(3)
+        assert r.ledger_of(8)[3]["hold"] == 2
+        return after["business"]["employment"]
+
+    forward = simulate([4, 5])
+    reverse = simulate((5, 4))
+    assert forward["4"] != forward["5"]
+    assert reverse == {"4": forward["5"], "5": forward["4"]}
 
 
 def scenario():
@@ -308,8 +397,8 @@ def test_earned_pay_survives_release_before_payday():
 
 
 def test_policy_switch_does_not_drop_old_employment_or_debt():
-    w = world(holdings=[(3, 0, 8)], loan_terms=[(3, 4, 8, 2, 10)])
-    r = runner(w, orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0), bid(4, 1, 1, 5)],
+    w = world(holdings=[(3, 0, 8)], loan_terms=[(3, 4, 8, 10)])
+    r = runner(w, orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0, 2), bid(4, 1, 1, 5)],
                           6: [ask(6, 1, 1, 5)]}))
     r.step()
     r.mount(dict(allocate=lambda mi: []), "2")

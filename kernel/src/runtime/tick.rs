@@ -2,11 +2,7 @@ use super::{invalid, Policy, State, TickReport};
 
 impl State {
     /// 在本轮副本上依次执行，返回前不发布到调用方的状态。
-    pub(crate) fn advance<P: Policy>(
-        &mut self,
-        policy: &P,
-        full: bool,
-    ) -> Result<TickReport, P::Error> {
+    pub(crate) fn advance<P: Policy>(&mut self, policy: &P) -> Result<TickReport, P::Error> {
         let tick = self.tick;
         // P1 先交付旧单，再偿债和裁决破产。
         let expired = if self.custom {
@@ -50,7 +46,7 @@ impl State {
         let cleared_now = self.clear(policy)?;
         self.tax = next.tax_ratio;
         self.gov = next.gov_next.into_iter().collect();
-        self.check(full)?;
+        self.check_tick()?;
         self.publish_market(stats)?;
         let moves = std::mem::take(&mut self.moves);
         self.tick = tick.checked_add(1).ok_or_else(|| invalid("tick 溢出"))?;

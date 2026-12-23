@@ -13,7 +13,6 @@ use std::collections::BTreeMap as Map;
 pub(super) struct Engine {
     state: State,
     policy: PyObject,
-    full: bool,
 }
 #[pymethods]
 impl Engine {
@@ -39,18 +38,12 @@ impl Engine {
             business.extract()?,
         )
         .map_err(|e| e.0)?;
-        Ok(Self {
-            state,
-            policy,
-            full,
-        })
+        let _ = full; // 保留旧调用签名，自动断言由构建模式决定。
+        Ok(Self { state, policy })
     }
     fn mount(&mut self, py: Python, policy: PyObject, version: String) -> PyResult<PyObject> {
         let custom = PythonPolicy(policy.as_ref(py)).custom().map_err(|e| e.0)?;
-        let moves = self
-            .state
-            .mount(custom, version, self.full)
-            .map_err(invalid)?;
+        let moves = self.state.mount(custom, version).map_err(invalid)?;
         self.policy = policy;
         Ok(encode_moves(py, moves))
     }
@@ -67,18 +60,15 @@ impl Engine {
     ) -> PyResult<Self> {
         let state =
             State::restore(data, &version, &PythonPolicy(policy.as_ref(py))).map_err(|e| e.0)?;
-        Ok(Self {
-            state,
-            policy,
-            full,
-        })
+        let _ = full; // 保留旧调用签名，自动断言由构建模式决定。
+        Ok(Self { state, policy })
     }
     #[getter]
     fn tick(&self) -> u32 {
         self.state.tick()
     }
     fn verify(&self) -> PyResult<()> {
-        self.state.check(true).map_err(invalid)
+        self.state.verify().map_err(invalid)
     }
     fn balances(&self, e: u32) -> Vec<(u32, [i64; 3])> {
         self.state.balances(e)
@@ -92,7 +82,7 @@ impl Engine {
     fn run_tick(&mut self, py: Python) -> PyResult<PyObject> {
         let mut next = self.state.clone();
         let policy = PythonPolicy(self.policy.as_ref(py));
-        let report = next.advance(&policy, self.full).map_err(|e| e.0)?;
+        let report = next.advance(&policy).map_err(|e| e.0)?;
         let result = encode_report(py, report)?;
         self.state = next;
         Ok(result.into())

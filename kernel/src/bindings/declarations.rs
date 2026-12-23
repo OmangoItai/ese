@@ -19,7 +19,7 @@ const LISTING_KEYS: [&str; 7] = [
     "qty",
     "price_min",
     "price_max",
-    "listed_until",
+    "deleted_at",
     "seller_id",
     "buyer_id",
 ];
@@ -143,9 +143,9 @@ fn decl_listing(it: &PyDict, idx: usize, tick: u32) -> PyResult<Listing> {
             tick, idx, e
         ))
     })?;
-    let listed_until = u32::try_from(num("listed_until", "u32")?).map_err(|e| {
+    let deleted_at = u32::try_from(num("deleted_at", "u32")?).map_err(|e| {
         PyValueError::new_err(format!(
-            "tick {} 的 `listings[{}].listed_until` 必须是 u32：{}",
+            "tick {} 的 `listings[{}].deleted_at` 必须是 u32：{}",
             tick, idx, e
         ))
     })?;
@@ -156,7 +156,7 @@ fn decl_listing(it: &PyDict, idx: usize, tick: u32) -> PyResult<Listing> {
         qty: num("qty", "i64")?,
         price_min: num("price_min", "i64")?,
         price_max: num("price_max", "i64")?,
-        listed_until,
+        deleted_at,
     })
 }
 

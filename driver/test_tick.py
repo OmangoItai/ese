@@ -65,9 +65,8 @@ def test_invalid_policy(make,bad):
         make(regulate=lambda c:bad).step()
 
 
-@pytest.mark.parametrize("key", ["rank_goods","rank_orders","order_due"])
-def test_invalid_permutation(make,key):
-    r = make(**{key:lambda ids: [99,99]})
+def test_invalid_due_permutation(make):
+    r = make(order_due=lambda ids: [99,99])
     with pytest.raises(ValueError):
         r.step()
     assert r.tick == 0

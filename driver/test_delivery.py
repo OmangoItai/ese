@@ -28,7 +28,7 @@ def test_wait_then_cancel_preserves_invoice(make):
     r = make(2, decide=decide)
     r.run(3)
     a, b = json.loads(r.engine.snapshot())["book"]["orders"]
-    assert (a["qty"], a["created_at"], a["listed_until"], a["price_min"], a["price_max"]) == (3, 0, 7, 1, 3)
+    assert (a["qty"], a["created_at"], a["deleted_at"], a["price_min"], a["price_max"]) == (3, 0, 7, 1, 3)
     assert (b["created_at"], b["deleted_at"]) == (2, 4)
     r.step()
     assert r.due_at(4) == [2]

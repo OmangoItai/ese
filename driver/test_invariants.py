@@ -18,4 +18,4 @@ def test_invariants_detect_damage(make, mutation):
     else:
         s["pending"]["2"][mutation] -= 1
     with pytest.raises(ValueError, match="A2|A3"):
-        k.Engine.restore(json.dumps(s), r.policy, "1", True)
+        k.Engine.restore(json.dumps(s), r.policy, "1", False)

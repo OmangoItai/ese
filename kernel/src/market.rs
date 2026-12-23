@@ -39,16 +39,7 @@ pub struct Fill {
     pub price: i64,
 }
 
-// ---------- 撮合：候选集 + 三硬条件（design 2.3 前半）----------
-//
-// 撮合只做三件事，顺序不能换：
-//   1 取候选集 —— 该 good 表里还活着的挂出单；没挂出单就是没有，内核不替谁补单
-//   2 判能不能成交 —— 双方价区间（闭区间）要有交集；不重叠就不成交
-//   3 多个候选都满足时，才由排序决定先挑谁
-//
-// 第 1、2 条是必要条件，第 3 条只能在它们成立的集合里起作用。
-// 本批只实现「给定候选顺序，按序逐张撮合」：顺序从哪来（两段排序）是第 5 批，
-// 价格落在交集哪一点（价格钩子）是第 6 批，准入否决是第 7 批。
+// 单商品调试接口。运行时对全部挂单统一排序，见 runtime/allocation.rs。
 
 /// 候选集：该 good 的挂出单，按给定顺序。
 ///
@@ -108,7 +99,7 @@ pub struct MatchOutcome {
 /// 所以本函数可以在真表上跑也可以在一份拷贝上跑，结果一样。
 ///
 /// 撮合是**单边扫**：拿表内第一张还有剩余量的单，按序找第一个能与之成交的对手，
-/// 成交后从头再来。于是：
+/// 等待配对的单保持原顺序。于是：
 ///   - 一张挂出单可反复撮合、逐次消耗，每次产出一张成交单；
 ///   - 同 tick 同 good 允许多个成交价（价格逐笔由钩子给，不缓存）；
 ///   - 排序只在「多个都满足」时起作用，绝不会让不重叠的两张单成交。
@@ -140,115 +131,89 @@ pub fn match_good_into(
     hook: &PriceHook,
     reserves: &mut Vec<(u64, i64, i64)>,
 ) -> Result<MatchOutcome, String> {
-    match_priced(book, good_id, order, tick, reserves, None, |a, b| {
-        Ok(hook.price(a, b))
-    })
+    let orders = candidate_ids(book, good_id, order)?
+        .into_iter()
+        .filter_map(|id| book.get(id))
+        .filter(|o| tick < o.deleted_at)
+        .collect();
+    let result = match_ranked(orders, None, |a, b| Ok(hook.price(a, b)))?;
+    for fill in &result.fills {
+        book.reserve_fill(reserves, fill);
+    }
+    Ok(result)
 }
 
-pub(crate) fn match_priced(
-    book: &OrderBook,
-    good_id: u32,
-    order: Option<&[u64]>,
-    tick: u32,
-    reserves: &mut Vec<(u64, i64, i64)>,
+/// 只遍历一次已校验的序列。索引只查先前挂单中同物的对手，不决定遍历次序。
+pub(crate) fn match_ranked(
+    orders: Vec<&Order>,
     wage: Option<i64>,
     mut price_for: impl FnMut(&Order, &Order) -> Result<i64, String>,
 ) -> Result<MatchOutcome, String> {
-    let _ = tick; // 成交 tick 只影响开票时的 created_at，撮合阶段不开票
-                  // 排序结果不合规就是接线错，直接报出去——内核不替它排。
-    let seq = candidate_ids(book, good_id, order)?;
-    let mut qty_left: Vec<(u64, i64)> = seq
-        .into_iter()
-        .filter_map(|id| book.get(id).map(|o| (id, o.qty)))
-        .collect();
-    let mut fills: Vec<Fill> = Vec::new();
-    let mut hook_calls = 0usize;
+    use std::collections::{BTreeMap, VecDeque};
+    let mut waiting: BTreeMap<(u32, bool), VecDeque<usize>> = BTreeMap::new();
+    let mut left: Vec<_> = orders.iter().map(|o| o.qty).collect();
+    let mut result = MatchOutcome::default();
 
-    loop {
-        let mut found: Option<(usize, usize, i64, i64, u32, u32)> = None;
-        'scan: for i in 0..qty_left.len() {
-            let (a_id, a_qty) = qty_left[i];
-            if a_qty <= 0 {
-                continue;
-            }
-            let Some(a) = book.get(a_id) else { continue };
-            for (j, &(b_id, b_qty)) in qty_left.iter().enumerate().skip(i + 1) {
-                if b_qty <= 0 {
-                    continue;
-                }
-                let Some(b) = book.get(b_id) else { continue };
-                // 一卖一买才算一对：一方 seller_id != 0、另一方 buyer_id != 0，同一 good。
-                let Some((seller_id, buyer_id, _)) = OrderBook::pair_of(a, b) else {
-                    continue;
-                };
+    for (j, &b) in orders.iter().enumerate() {
+        let selling = b.seller_id != 0;
+        let good_id = b.good_id;
+        if let Some(opposite) = waiting.get_mut(&(good_id, !selling)) {
+            let mut pos = 0;
+            while left[j] > 0 && pos < opposite.len() {
+                let i = opposite[pos];
+                let a = orders[i];
+                let (seller_id, buyer_id, _) = OrderBook::pair_of(a, b).ok_or("挂单方向无效")?;
                 let price = match good_id {
                     0 => 0,
                     1 => {
                         let w = wage.ok_or("未提供固定工资")?;
                         let (lo, hi) = Order::intersection(a, b);
                         if w < lo || w > hi {
+                            pos += 1;
                             continue;
                         }
                         w
                     }
                     _ => {
                         if !Order::intervals_overlap(a, b) {
+                            pos += 1;
                             continue;
                         }
-                        hook_calls += 1;
+                        result.hook_calls += 1;
                         price_for(a, b)?
                     }
                 };
-                found = Some((i, j, a_qty.min(b_qty), price, seller_id, buyer_id));
-                break 'scan;
+                let qty = left[i].min(left[j]);
+                left[i] -= qty;
+                left[j] -= qty;
+                if left[i] == 0 {
+                    opposite.remove(pos);
+                }
+                let (ask, bid) = if selling { (b, a) } else { (a, b) };
+                result.fills.push(Fill {
+                    seller_id,
+                    buyer_id,
+                    ask_order: ask.order_id,
+                    bid_order: bid.order_id,
+                    good_id,
+                    qty,
+                    price,
+                });
             }
         }
-        let Some((i, j, qty, price, seller_id, buyer_id)) = found else {
-            break;
-        };
-        let (a_id, _) = qty_left[i];
-        let (b_id, _) = qty_left[j];
-        qty_left[i].1 -= qty;
-        qty_left[j].1 -= qty;
-        // 哪张是卖方单：看它自己那一栏非零。
-        let (ask_order, bid_order) = if book.get(a_id).map(|o| o.seller_id) == Some(seller_id) {
-            (a_id, b_id)
-        } else {
-            (b_id, a_id)
-        };
-        let fill = Fill {
-            seller_id,
-            buyer_id,
-            ask_order,
-            bid_order,
-            good_id,
-            qty,
-            price,
-        };
-        // 真表不动，只把这笔配掉的量记进临时容器。
-        book.reserve_fill(reserves, &fill);
-        fills.push(fill);
+        if left[j] > 0 {
+            waiting.entry((good_id, selling)).or_default().push_back(j);
+        }
     }
-
-    Ok(MatchOutcome {
-        fills,
-        remaining: qty_left
-            .into_iter()
-            .filter(|&(_, q)| q > 0)
-            .map(|(id, _)| id)
-            .collect(),
-        hook_calls,
-    })
+    result.remaining = orders
+        .into_iter()
+        .zip(left)
+        .filter_map(|(o, q)| (q > 0).then_some(o.order_id))
+        .collect();
+    Ok(result)
 }
 
-// ---------- 两段排序（design 2.3 / 2.4） ----------
-//
-// 两道排序各归市场制度一个函数：产业顺序给 good 的先后，同产品交易顺序给表内订单先后。
-// key 是**隐式比较算子**：用完即弃，内核不保留、不返回、不落盘。
-//
-// 形态是**数组进、数组出**（design 2.4）：内核把要排的对象 id 数组交给用户函数，
-// 用户返回同一个数组的某个排列。内核只核对集合没变，不替它决定先后。
-
+// 旧版订单簿调试接口，默认市场不使用这套两段排序。
 /// 产业顺序：good 的处理先后。
 ///
 /// `ranked` 是用户函数返回的排列；必须与「表里有挂出单的 good 数组」是同一个集合。

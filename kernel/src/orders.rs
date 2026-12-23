@@ -6,10 +6,8 @@ use crate::{GoodsCatalogue, Ledger};
 //   挂出单  待成交  主体挂出，带价区间；可被反复撮合、逐次消耗，剩余量留表
 //   成交单  履行中  撮合产出（发票），区间退化为一点；此时不动标的，只开票
 //
-// 三个时间字段记的都是绝对 tick（design 1.3 / 1.4）：
-//   created_at   记录建立 tick：挂出单记挂单 tick，新成交单记成交 tick
-//   listed_until 挂单截止 tick，主体策略给；到点由内核撤销、解冻、出表
-//   deleted_at   挂出单不使用（置 0）；成交单 = 成交 tick + 商品交付时长
+// created_at 由内核在挂单或成交时写入。
+// deleted_at 是挂单过期时间（现金买单也是还款时间），成交单则为交付时间。
 //
 // 两种形态靠 status 区分，字段集完全一样；因此 Order 只有一个结构体，
 // 不拆成 enum 两个变体——拆了就要在每个读字段处 match，而状态机本来就只在
@@ -54,6 +52,7 @@ impl OrderStatus {
 
 /// 订单记录（design 1.3 已定字段集，不增不减）。
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Order {
     pub order_id: u64,
     pub seller_id: u32,
@@ -63,12 +62,9 @@ pub struct Order {
     pub qty: i64,
     pub price_min: i64,
     pub price_max: i64,
-    /// 挂单截止 tick：只用于清理订单池，与 created_at / deleted_at 无关（design 1.3）。
-    /// 成交单上无意义，写 0。
-    pub listed_until: u32,
     /// 记录建立 tick：挂出单记挂单 tick，新成交单记成交 tick（design §1.3）。
     pub created_at: u32,
-    /// 成交单的结算 tick = 成交 tick + 商品交付时长；挂出单不使用，置 0。
+    /// 挂单过期或成交单交付的绝对 tick。
     pub deleted_at: u32,
     pub status: OrderStatus,
 }
@@ -99,10 +95,10 @@ pub struct OrderBook {
     orders: Vec<Order>,
     /// order_id 水位。单调递增，不回收——回收会让旧日志/存档的 id 冲突。
     next_id: u64,
-    /// 挂单截止的小顶堆：`(listed_until, order_id)`，按 (tick, id) 升序。
+    /// 挂单截止的小顶堆：`(deleted_at, order_id)`，按 (tick, id) 升序。
     ///
     /// 订单池是长期容器，不能每 tick 扫一遍找到期单。挂单截止是固定时刻，
-    /// 所以入池时压一条，每 tick 只需看堆顶：到点就弹、出池、解冻。
+    /// 所以入池时压一条，每 tick 只需看堆顶：到点就弹、出池。
     /// 弹出来发现那张单已经被吃掉（不在表里）就跳过——堆里允许留陈旧条目。
     expiry: Vec<(u32, u64)>,
 }
@@ -240,10 +236,10 @@ impl OrderBook {
                 listing.price_min, listing.price_max
             ));
         }
-        if listing.listed_until < created_at {
+        if listing.deleted_at <= created_at {
             return Err(format!(
-                "listed_until {} 不能早于挂单 tick {}（挂单至少挂到本 tick；等于本 tick 表示只在本 tick 有效）",
-                listing.listed_until, created_at
+                "deleted_at {} 必须晚于挂单 tick {}",
+                listing.deleted_at, created_at
             ));
         }
         // 挂出单只填自己一方：两个都非零（成交单形状）或都为零（既不是买也不是卖）都不对。
@@ -263,12 +259,11 @@ impl OrderBook {
             qty: listing.qty,
             price_min: listing.price_min,
             price_max: listing.price_max,
-            listed_until: listing.listed_until,
             created_at,
-            deleted_at: 0, // 挂出单不使用结算日，不进入清算表
+            deleted_at: listing.deleted_at,
             status: OrderStatus::Open,
         };
-        self.expiry_push(o.listed_until, order_id);
+        self.expiry_push(o.deleted_at, order_id);
         self.orders.push(o);
         Ok(order_id)
     }
@@ -336,6 +331,30 @@ impl OrderBook {
         out
     }
 
+    // 允许已撤销或耗尽的单留在堆中，活跃挂单必须有唯一且匹配的索引。
+    pub(crate) fn validate_expiry(&self, tick: u32) -> Result<(), String> {
+        let mut active = std::collections::BTreeSet::new();
+        for (i, &(until, id)) in self.expiry.iter().enumerate() {
+            if i > 0 && self.expiry[(i - 1) / 2] > (until, id) {
+                return Err("存档过期堆无序".into());
+            }
+            if let Some(o) = self.get(id) {
+                if o.status != OrderStatus::Open
+                    || until != o.deleted_at
+                    || until <= o.created_at
+                    || until < tick
+                    || !active.insert(id)
+                {
+                    return Err("存档挂单过期索引无效".into());
+                }
+            }
+        }
+        if active.len() != self.open_orders().len() {
+            return Err("存档缺少挂单过期索引".into());
+        }
+        Ok(())
+    }
+
     /// 堆里还剩多少条（含陈旧条目），只给测试断言用。
     pub fn expiry_len(&self) -> usize {
         self.expiry.len()
@@ -399,6 +418,9 @@ impl OrderBook {
                 trade_price, open_id, o.price_min, o.price_max
             ));
         }
+        if tick >= o.deleted_at {
+            return Err(format!("挂出单 {} 已过期", open_id));
+        }
         if tick < o.created_at {
             return Err(format!(
                 "成交 tick {} 早于挂出单 {} 的挂单 tick {}",
@@ -442,7 +464,6 @@ impl OrderBook {
             qty,
             price_min: trade_price,
             price_max: trade_price, // 区间退化到一点
-            listed_until: 0,
             created_at,
             deleted_at,
             status: OrderStatus::Filled,
@@ -635,7 +656,7 @@ impl OrderBook {
 /// 一张挂出单的成交意向（构造参数，不是订单字段）。
 ///
 /// 挂在表里时只填自己一方，另一方留 `0`（design 1.3 的两侧字段填法）。
-/// 主体只给 `listed_until`；挂单创建时间由内核注入。
+/// 主体只给 `deleted_at`；挂单创建时间由内核注入。
 /// 交付时长属于商品目录，声明不能指定或覆盖成交时间。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Listing {
@@ -648,6 +669,6 @@ pub struct Listing {
     pub qty: i64,
     pub price_min: i64,
     pub price_max: i64,
-    /// 挂单截止 tick：到这个 tick 还没成交，由市场阶段撤销（解冻、出表）（design 1.3）。
-    pub listed_until: u32,
+    /// 挂单截止 tick：在该 tick 的 P1.1 移除挂单。
+    pub deleted_at: u32,
 }

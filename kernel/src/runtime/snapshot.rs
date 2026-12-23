@@ -89,8 +89,9 @@ impl State {
         {
             return Err(invalid("机构或税率无效"));
         }
+        self.book.validate_expiry(self.tick)?;
         self.validate_business()?;
-        self.check(true)
+        self.verify()
     }
     pub(crate) fn snapshot(&self) -> KernelResult<String> {
         serde_json::to_string(self).map_err(invalid)
@@ -114,16 +115,11 @@ impl State {
         Ok(state)
     }
 
-    pub(crate) fn mount(
-        &mut self,
-        custom: bool,
-        version: String,
-        full: bool,
-    ) -> KernelResult<Vec<LogMove>> {
+    pub(crate) fn mount(&mut self, custom: bool, version: String) -> KernelResult<Vec<LogMove>> {
         if custom && !self.custom {
             let mut next = self.clone();
             next.book.discard_open();
-            next.check(full)?;
+            next.check_tick()?;
             *self = next;
         }
         self.custom = custom;

@@ -27,7 +27,7 @@ class Policies:
                 self.width[tag] = self.width.get(tag, 0) + 1
         unknown = self.functions.keys() - {
             "decide", "regulate", "order_debts", "declare_bankruptcy", "admit", "order_due",
-            "allocate", "rank_goods", "rank_orders", "price", "kind"}
+            "allocate", "rank_orders", "price", "kind"}
         if unknown:
             raise ValueError(f"未知策略入口 {unknown}")
 
@@ -85,9 +85,9 @@ class Policies:
         if fn is None:
             return []
         result = fn(readonly(states))
-        if not isinstance(result, (set, frozenset)) or any(type(e) is not int for e in result):
-            raise ValueError("declare_bankruptcy 必须返回企业 ID 集合")
-        return sorted(result)
+        if not isinstance(result, (list, tuple)) or any(type(e) is not int for e in result):
+            raise ValueError("declare_bankruptcy 必须返回企业 ID 序列")
+        return result
 
     def admit(self, fill):
         return self.functions["admit"](readonly(fill))
@@ -95,20 +95,25 @@ class Policies:
     def price(self, a, b):
         return self.functions["price"](a, b)
 
-    def _rank(self, key, ids):
-        fn = self.functions.get(key)
+    def rank_orders(self, goods):
+        """rank_orders(ids, goods) 可按订单 ID 查询 good_id。"""
+        fn = self.functions.get("rank_orders")
+        if fn is None:
+            return None
+        result = fn(tuple(goods), MappingProxyType(goods))
+        if not isinstance(result, (list, tuple)) or len(result) != 3 or any(
+            not isinstance(group, (list, tuple))
+            or any(type(i) is not int or not 0 <= i < 2**64 for i in group)
+            for group in result
+        ):
+            raise ValueError("rank_orders 必须返回现金、劳动力、一般商品三个 ID 数组")
+        return tuple(result)
+
+    def order_due(self, ids):
+        fn = self.functions.get("order_due")
         if fn is None:
             return sorted(ids)
         result = fn(tuple(ids))
         if not isinstance(result, (tuple, list)) or any(type(i) is not int for i in result):
-            raise ValueError(f"{key} 必须返回 ID 排列")
+            raise ValueError("order_due 必须返回 ID 排列")
         return result
-
-    def rank_goods(self, ids):
-        return self._rank("rank_goods", ids)
-
-    def rank_orders(self, ids):
-        return self._rank("rank_orders", ids)
-
-    def order_due(self, ids):
-        return self._rank("order_due", ids)

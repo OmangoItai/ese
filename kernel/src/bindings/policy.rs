@@ -107,11 +107,10 @@ impl Policy for PythonPolicy<'_> {
             .call_method1("declare_bankruptcy", (dict,))?
             .extract()?)
     }
-    fn rank_goods(&self, ids: Vec<u32>) -> Result<Vec<u32>, Self::Error> {
-        Ok(self.0.call_method1("rank_goods", (ids,))?.extract()?)
-    }
-    fn rank_orders(&self, ids: Vec<u64>) -> Result<Vec<u64>, Self::Error> {
-        Ok(self.0.call_method1("rank_orders", (ids,))?.extract()?)
+    fn rank_orders(&self, goods: Map<u64, u32>) -> Result<Option<[Vec<u64>; 3]>, Self::Error> {
+        let ranked: Option<(Vec<u64>, Vec<u64>, Vec<u64>)> =
+            self.0.call_method1("rank_orders", (goods,))?.extract()?;
+        Ok(ranked.map(|(cash, labour, goods)| [cash, labour, goods]))
     }
     fn price(&self, a: i64, b: i64) -> Result<(i64, i64), String> {
         self.0

@@ -5,12 +5,12 @@ from dataclasses import dataclass
 
 
 class Listing(dict):
-    def __init__(self, good_id, qty, price_min, price_max, listed_until, *,
+    def __init__(self, good_id, qty, price_min, price_max, deleted_at, *,
                  seller_id=None, buyer_id=None):
         if bool(seller_id) == bool(buyer_id):
             raise ValueError("挂单只填自己一方")
         super().__init__(good_id=good_id, qty=qty, price_min=price_min,
-                         price_max=price_max, listed_until=listed_until)
+                         price_max=price_max, deleted_at=deleted_at)
         if seller_id:
             self["seller_id"] = seller_id
         else:

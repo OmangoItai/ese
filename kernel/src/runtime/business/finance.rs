@@ -1,4 +1,4 @@
-use super::{invalid, Business, Debt, KernelResult, State};
+use super::{invalid, Business, Debt, KernelResult, Set, State};
 use crate::ordering::is_permutation;
 use crate::runtime::{EnterpriseView, Policy};
 use crate::{Cell, Move, HOLD};
@@ -37,7 +37,7 @@ impl State {
         })
     }
 
-    pub(super) fn lend(&mut self, a: u32, b: u32, q: i64) -> KernelResult<bool> {
+    pub(super) fn lend(&mut self, a: u32, b: u32, q: i64, due: u32) -> KernelResult<bool> {
         if self.hold(a, 0) < q {
             return Ok(false);
         }
@@ -45,12 +45,12 @@ impl State {
             .business
             .terms
             .iter()
-            .filter(|&&(x, y, p, _, _)| (x, y, p) == (a, b, q));
-        let &(_, _, _, due, v) = terms
+            .filter(|&&(x, y, p, _)| (x, y, p) == (a, b, q));
+        let &(_, _, _, v) = terms
             .next()
-            .ok_or_else(|| invalid("需显式提供借贷到期信息与应付额"))?;
-        if terms.next().is_some() || due < self.tick {
-            return Err(invalid("借贷约定不唯一或已过期"));
+            .ok_or_else(|| invalid("需显式提供借贷应付额"))?;
+        if terms.next().is_some() {
+            return Err(invalid("借贷约定不唯一"));
         }
         self.cash(a, b, q)?;
         self.business.debt(a, b, due, v)?;
@@ -125,10 +125,14 @@ impl State {
             })
             .collect();
         let ids = policy.declare_bankruptcy(states)?;
-        for e in ids {
-            if !self.business.enterprises.contains(&e) || !self.business.bankrupt.insert(e) {
-                return Err(invalid("破产企业无效").into());
+        let mut seen = Set::new();
+        for &e in &ids {
+            if !b.enterprises.contains(&e) || b.bankrupt.contains(&e) || !seen.insert(e) {
+                return Err(invalid("declare_bankruptcy 破产企业无效或重复").into());
             }
+        }
+        for e in ids {
+            self.business.bankrupt.insert(e);
             self.book.discard_open_of(e);
             self.release_surplus(e)?;
         }

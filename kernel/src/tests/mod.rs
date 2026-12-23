@@ -37,7 +37,7 @@ fn ask(seller: u32, good: u32, qty: i64, lo: i64, hi: i64, exp: u32) -> Listing 
         qty,
         price_min: lo,
         price_max: hi,
-        listed_until: exp,
+        deleted_at: exp,
     }
 }
 
@@ -49,6 +49,6 @@ fn bid(buyer: u32, good: u32, qty: i64, lo: i64, hi: i64, exp: u32) -> Listing {
         qty,
         price_min: lo,
         price_max: hi,
-        listed_until: exp,
+        deleted_at: exp,
     }
 }

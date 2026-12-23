@@ -287,7 +287,7 @@ impl Ledger {
 
     // ---- 写：唯一入口 ----
 
-    /// 执行一次搬运，顺序固定为：查 A1（两格之和不变，O(1)）-> 写两格 -> 查 A4（每次写）。
+    /// 每次写入检查 A4，debug 另核对搬运前后的两格之和（A1）。
     ///
     /// A1 的精确口径（design 1.6）：搬运前后 `Σ(出方格) + Σ(入方格)` 相等。
     /// 出方格减 qty、入方格加 qty，所以搬完两边之和天然不变——除非搬错格子或搬错量。
@@ -358,6 +358,7 @@ impl Ledger {
                 ),
             });
         }
+        #[cfg(debug_assertions)]
         let before_sum = before_from as i128 + before_to as i128;
 
         // ---- 写两格 ----
@@ -365,6 +366,7 @@ impl Ledger {
         self.write_raw(m.to, m.qty);
 
         // ---- A1 后值：实际落盘的两格之和必须与之前相等 ----
+        #[cfg(debug_assertions)]
         {
             let after_from = self.balance_raw(m.from);
             let after_to = self.balance_raw(m.to);

@@ -1,7 +1,7 @@
 """施工第 3 步验收：订单表 + 清算表 + 状态机（design 1.3 / 1.4 / 4.3）。
 
 跑法：uv run pytest driver/test_orders.py -q
-判据来源：design 1.3（字段集 / 两侧填法 / 两形态 / 状态集 / 三个绝对 tick / 终态出表）、
+判据来源：design 1.3（字段集 / 两侧填法 / 两形态 / 状态集 / 两个绝对 tick / 终态出表）、
           1.4（生命周期 / 部分成交保价 / 吃净消失 / 结算 tick 从成交起算）、
           4.3（清算表按 tick 索引 / 到点整批）、
           ACCEPTANCE §3「订单字段 / 订单两形态 / 状态开放 / 终态出表」。
@@ -64,7 +64,7 @@ def test_field_set_matches_design(b):
     oid = sell(b)
     assert set(b.get(oid)) == {
         "order_id", "seller_id", "buyer_id", "good_id", "qty",
-        "price_min", "price_max", "listed_until", "created_at", "deleted_at",
+        "price_min", "price_max", "created_at", "deleted_at",
         "status",
     }, "字段集必须与 design 1.3 完全一致，不增不减"
 
@@ -319,8 +319,7 @@ def test_min_max_inverted_rejected(b):
         b.list(1, "sell", 11, 10, 300, 200, 0, 9)
 
 
-def test_listed_until_before_created_rejected(b):
-    """listed_until 是「挂到哪天」，不能早于挂单 tick；等于可以。"""
-    with pytest.raises(ValueError):
-        b.list(1, "sell", 11, 10, 100, 200, 5, 3)
-    assert b.list(1, "sell", 11, 10, 100, 200, 5, 5) >= 0, "等于挂单 tick 合法"
+@pytest.mark.parametrize("deleted_at", [3, 5])
+def test_expired_on_arrival_rejected(b, deleted_at):
+    with pytest.raises(ValueError, match="deleted_at"):
+        b.list(1, "sell", 11, 10, 100, 200, 5, deleted_at=deleted_at)

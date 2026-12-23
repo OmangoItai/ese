@@ -156,7 +156,7 @@ impl OrderBookView {
     ///
     /// 卖方只给 `seller_id`、买方只给 `buyer_id`；`side` 参数只用来决定填哪一栏。
     /// 挂单不需要事先认识对手——对手是撮合配出来的。
-    #[pyo3(signature = (id, side, good_id, qty, price_min, price_max, tick, listed_until))]
+    #[pyo3(signature = (id, side, good_id, qty, price_min, price_max, tick, deleted_at))]
     #[allow(clippy::too_many_arguments)]
     fn list(
         &mut self,
@@ -167,7 +167,7 @@ impl OrderBookView {
         price_min: i64,
         price_max: i64,
         tick: u32,
-        listed_until: u32,
+        deleted_at: u32,
     ) -> PyResult<u64> {
         if id == 0 || id >= self.ledger.n_entities() {
             return Err(PyValueError::new_err("挂单实体无效"));
@@ -189,7 +189,7 @@ impl OrderBookView {
             qty,
             price_min,
             price_max,
-            listed_until,
+            deleted_at,
         };
         self.book
             .insert_open(listing, tick)
@@ -491,8 +491,6 @@ pub(super) fn order_to_dict<'py>(py: Python<'py>, o: &Order) -> PyResult<&'py Py
     d.set_item("qty", o.qty)?;
     d.set_item("price_min", o.price_min)?;
     d.set_item("price_max", o.price_max)?;
-    // design 1.3 的字段集是 11 个，listed_until 在其中（挂到哪天），不能少。
-    d.set_item("listed_until", o.listed_until)?;
     d.set_item("created_at", o.created_at)?;
     d.set_item("deleted_at", o.deleted_at)?;
     d.set_item("status", o.status.name())?;

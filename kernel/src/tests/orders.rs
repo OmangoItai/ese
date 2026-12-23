@@ -1,7 +1,5 @@
 use super::{ask, bid, book};
-use crate::{
-    match_good, ClearingTable, Ledger, Listing, Order, OrderStatus, PriceHook, SINK_ENTITY_ID,
-};
+use crate::{match_good, ClearingTable, Ledger, Order, OrderStatus, PriceHook, SINK_ENTITY_ID};
 
 #[test]
 fn order_status_names_match_design() {
@@ -28,7 +26,7 @@ fn insert_open_injects_id_and_tick() {
     let o = b.get(id).unwrap();
     assert_eq!(o.status, OrderStatus::Open);
     assert_eq!(o.created_at, 0);
-    assert_eq!(o.deleted_at, 0);
+    assert_eq!(o.deleted_at, 5);
     assert_eq!(b.next_id(), 1);
 }
 
@@ -62,7 +60,6 @@ fn interval_overlap_is_closed() {
         qty: 1,
         price_min: 100,
         price_max: 200,
-        listed_until: 0,
         created_at: 0,
         deleted_at: 0,
         status: OrderStatus::Open,
@@ -211,25 +208,11 @@ fn match_good_does_not_mutate_the_book() {
 }
 
 #[test]
-fn listed_until_can_equal_created_at() {
-    // listed_until 就是「挂到哪天」，等于挂单 tick 表示只在本 tick 有效（design 1.3）。
+fn expired_listings_cannot_enter_or_fill() {
     let mut b = book();
-    let l = Listing {
-        good_id: 11,
-        seller_id: 1,
-        buyer_id: 0,
-        qty: 1,
-        price_min: 1,
-        price_max: 1,
-        listed_until: 4,
-    };
-    assert!(b.insert_open(l, 4).is_ok(), "等于挂单 tick 合法");
-    assert!(b.insert_open(l, 4).is_ok());
-    let l2 = Listing {
-        listed_until: 3,
-        ..l
-    };
-    assert!(b.insert_open(l2, 4).is_err(), "早于挂单 tick 非法");
+    assert!(b.insert_open(ask(1, 11, 1, 1, 1, 4), 4).is_err());
+    let id = b.insert_open(ask(1, 11, 1, 1, 1, 5), 4).unwrap();
+    assert!(b.check_fill(id, 1, 1, 5).is_err());
 }
 
 #[test]
