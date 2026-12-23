@@ -78,13 +78,10 @@ coverage.xml
 /.workbuddy/
 node_modules/
 
-# ESE generated files (keep historical worlds in archive)
+# ESE generated files
 /logs/
 /reports/
 /worlds/
 /ese-*.json
-/archive/logs/
-/archive/reports/
 *.zst
 !.env.example
-/archive/workbuddy-local/

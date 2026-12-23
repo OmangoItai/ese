@@ -11,6 +11,25 @@ config:
   current_fields: [seed, ticks, world, strategies, log]
   future_fields: TODO
 
+world_input:
+  reference: "design.md §0.1"
+  supplied_by: user_before_kernel_run
+  validate_before: first_tick
+  on_missing_invalid_or_unresolved_reference: report_and_stop_before_first_tick
+  fill_missing_required_data_with_defaults: false
+  required:
+    base: [goods_catalogue, delivery_durations, initial_holdings, bank_id, government_id]
+    recipes: [input_goods_and_quantities, output_goods_and_quantities, production_duration]
+    enterprises: [producible_goods_per_enterprise, wage_per_enterprise]
+    production: [labor_requirements]
+    households: [count]
+    parameters: [world_pay_period_ticks, initial_transaction_tax_rate]
+  households_initially_homogeneous: true
+  per_household_parameters_required: false
+  pay_period_ticks_positive: true
+  recipe_goods_must_be_registered: true
+  enterprise_products_must_have_recipes: true
+
 ground:
   kernel_language: rust
   binding: pyo3
@@ -24,7 +43,8 @@ ground:
   no_money_unit: true
   entity_id: u32
   good_id: u32
-  user_good_id_starts_at: 1
+  user_good_id_starts_at: 2
+  labor_good_id: 1
   money_good_id: 0
   order_id: u64
   time_kind: u32
@@ -48,6 +68,7 @@ goods:
     delivery_duration: u32
   field_metadata:
     delivery_duration:
+      scope: ordinary_goods_only
       unit: tick_count
       fixed_per_good: true
       runtime_read_only: true
@@ -56,6 +77,7 @@ goods:
   inventory:
     form: "{good_id: qty}"
     owner: entity
+    scope: ordinary_goods_only
     source: ledger_hold_view
     duplicate_quantity_storage: false
   entity_labels_share_good_label_id_space: true
@@ -93,21 +115,31 @@ order:
     deleted_at: u32
     status: status
   price_semantics:
+    interval_scope: [ordinary_goods, labor]
     price_min_meaning: lowest_acceptable_trade_price
     price_max_meaning: highest_acceptable_trade_price
     same_field_set_for_buy_and_sell: true
     split_by_side: false
-    who_concedes: price_hook
+    ordinary_goods_pricing: price_hook_in_default_market
+    labor: hiring_enterprise_wage_in_both_intervals
+    loan_quote: unresolved
   time_fields:
     note: "订单时间生效时为绝对 tick；商品运输时长为持续 tick 数"
     created_at:
       open_order: listing_tick_injected_by_kernel
       filled_order: trade_tick_injected_by_kernel
       inherited_from_listing: false
-    listed_until: listing_deadline_given_by_subject
+    listed_until: listing_deadline_subject_to_cash_buy_date_mapping
     deleted_at:
-      open_order: unused
-      filled_order: "trade_tick + 商品运输时长"
+      ordinary_and_labor_open_orders: unused
+      ordinary_filled_order: "trade_tick + 商品运输时长"
+    cash_buy:
+      meaning: repayment_tick_specified_by_borrower
+      reuse_existing_order_date: true
+      additional_repayment_date_field: false
+      field_mapping_and_expiry_interaction: unresolved
+      partial_fill_keeps_original_date: true
+    settlement_time_scope: ordinary_delivery_only
     settlement_time_owner: goods_catalogue
     subject_declares_settlement_time: false
     listing_prefills_settlement_tick: false
@@ -116,61 +148,56 @@ order:
   forms:
     open_order:
       status: 待成交
-      price_range: closed_interval
+      price_range: closed_interval_for_ordinary_goods_and_labor
       repeatably_consumable: true
       partial_fill_keeps_remainder_in_table: true
       partial_fill_keeps_original_price_range_and_listing_times: true
-      expires_at: listed_until
+      expires_at: listed_until_except_unresolved_cash_buy_expiry
       expired_by: kernel_at_P1.1
       active_cancel: subject_declares_kernel_executes_before_new_listings_at_P3.1
-      cancel_effect: release_corresponding_deposit_and_remove_open_order
+      cancel_effect: remove_open_remainder
       enters_clearing_table: false
     filled_order:
+      scope: ordinary_goods_only
       status: 履行中
-      produced_by: kernel_after_bank_admission
+      produced_by: kernel_after_admission_and_full_resource_check
       price_min_equals_price_max_equals_trade_price: true
       deleted_at: settlement_tick
       listed_until_used_for_settlement: false
   fill_effect:
-    moves_actual_money_and_goods: hold_to_global_in_transit
-    deposit_remains_separately_frozen: true
-    delivery_at: deleted_at
-  statuses: [待成交, 履行中, 已交付, 已违约]
-  status_names_note: "当前集合；新增前先改 design，不预留业务状态"
+    ordinary: fully_funded_to_global_in_transit
+    cash: transfer_principal_and_create_debt_atomically
+    labor: increase_employment_without_wage_transfer
+  statuses: [待成交, 履行中]
   terminal_status:
-    members: [已交付, 已违约]
-    formed_at: clearing
-    leaves_memory_on_posted: true
-    entity_keeps_only_counts: [settled_count, default_count]
-  collateral_fields_in_order: false
+    recorded_in_log_only: 已交付
+    entity_keeps_only_counts: [settled_count]
 
 tick:
   model: three_phase
   phases: [initialization, decision, execution]
   decision_phase:
-    reads: role_scoped_read_only_inputs
-    self_state_time: after_initialization_expiry_and_past_settlement
-    writes_world_state: false
-    requires_world_snapshot: false
-    returns_declarations: true
-  barrier: collect_decision_declarations_before_execution
+    strategy_writes_world_state: false
+    kernel_actions_after_all_subject_declarations: [layoffs, start_production]
   stages:
-    - {id: "P1.1", name: Expire, zh: 撤单, actor: kernel}
-    - {id: "P1.2", name: Bank Settle, zh: 银行结算, actor: kernel_with_bank_order}
-    - {id: "P2.1", name: Report, zh: 报单, actor: subject}
-    - {id: "P2.2", name: Regulate, zh: 制定政策, actor: government}
-    - {id: "P3.1", name: List, zh: 挂单, actor: kernel_with_bank_deposit}
-    - {id: "P3.2", name: Allocate, zh: 分配, actor: market_matching_or_custom_allocation}
-    - {id: "P3.3", name: Settle Trades, zh: 成交结算, actor: bank_admits_kernel_books}
-    - {id: "P3.4", name: Bank Settle, zh: 银行结算, actor: kernel_with_bank_order}
-    - {id: "P3.5", name: Publish Policy, zh: 政策下发, actor: government_proposes_kernel_writes}
+    - {id: "P1.1", actions: [expire_orders, complete_production_and_release_workers]}
+    - {id: "P1.2", actions: [deliver_prior_trades, wages_to_debts, order_and_pay_debts, decide_and_execute_bankruptcy]}
+    - {id: "P2.1", actions: [collect_all_declarations, layoffs, start_production]}
+    - {id: "P2.2", actions: [regulate]}
+    - {id: "P3.1", actions: [cancel_all_requested, list_by_declaration_order]}
+    - {id: "P3.2", actions: [propose_fills]}
+    - {id: "P3.3", actions: [loans_and_employment, ordinary_goods]}
+    - {id: "P3.4", actions: [deliver_new_zero_duration_trades]}
+    - {id: "P3.5", actions: [publish_next_policy]}
   stage_order_fixed: true
   custom_allocation:
     name: 自定义分配（中央计划经济）
     enabled_at_mount_by: allocate
-    skipped_stages: ["P1.1", "P2.1", "P3.1"]
-    skipped_callbacks: [decide, deposit, allocate, rank_goods, rank_orders, price]
-    on_enter: cancel_open_remainders_release_their_deposits_keep_pending_trades
+    calls_per_tick: 1
+    skipped_actions: [expire_orders, submit_market_orders, cancel_market_orders, list_market_orders, match]
+    skipped_callbacks: [rank_goods, rank_orders, price]
+    retained: [production_completion, pending_delivery, wages, debt_service, bankruptcy]
+    on_enter: cancel_open_remainders_keep_pending_trades_debts_employment_and_tasks
     on_exit: resume_market_without_restoring_cancelled_orders
     fill_fields: [seller_id, buyer_id, good_id, qty, price]
     validate_batch_before_admission: true
@@ -178,13 +205,12 @@ tick:
     empty_list: no_proposals
     invalid_result: abort_without_fallback
   active_cancels_before_all_new_listings: true
-  new_listing_deposit_failure: stop_remaining_new_listings_and_count_skipped
   internal_context:
     owner: kernel
     content: [t, declarations, clearing_table, self, mi, gov]
     user_strategy_can_write: false
     receives_validated_strategy_returns: true
-  after_stages: [a3_check, build_mi]
+  after_stages: [a3_check, a2_if_enabled, build_mi]
   a2_when: tick_end_if_enabled
   clearing_table:
     structure: "tick -> batch_of_filled_orders_due_at_that_tick"
@@ -201,28 +227,28 @@ tick:
     hard_conditions:
       - actual_open_orders_exist
       - same_good_and_opposite_sides
-      - overlapping_closed_price_intervals
+    ordinary_goods: overlapping_closed_price_intervals
+    cash:
+      decision: lender_evaluates_cash_buy_order
+      lender_consent_required_before_proposal: true
+      lender_refusal: no_proposal_no_bank_admission_no_quantity_change
+    labor: independent_matching_at_hiring_enterprise_wage
     ranking_applies_only_after_hard_conditions: true
     candidate_set: carried_open_orders_plus_new_orders_already_listed_at_P3.1
     changes_ledger_or_order_table: false
-    quantity_changes_committed_only_after_admission: true
+    quantity_changes_committed_only_after_success: true
     one_open_order_may_fill_repeatedly: true
     multiple_trade_prices_per_good_per_tick: true
   settlement:
     stage: "P3.3"
-    accepted_steps:
-      - create_filled_order
-      - transfer_actual_money_and_goods_from_hold_to_in_transit
-      - deduct_tax_from_payment_to_government_hold
-      - insert_into_clearing_table
-      - commit_open_order_quantity_changes_in_default_market
-    rejected_effects: none
-    admission_owner: user_bank_strategy
-    partial_deposit_is_default: false
-    admission_waives_nonnegative_assertion: false
+    per_fill: [admit, check_current_resources_and_remaining_qty_if_listed, execute_by_good_id, commit_if_listed]
+    rejected_or_insufficient: skip_entire_fill_without_side_effects
+    ordinary_required: [seller_hold_at_least_qty, buyer_cash_at_least_qty_times_price]
+    ordinary_steps: [invoice, transfer_full_goods_and_payment_to_transit, tax, enqueue_delivery]
+    cash: {good_id: 0, seller: lender, buyer: borrower, qty: principal, check_lender_cash: true, due: cash_buy_order_date}
+    labor: {good_id: 1, seller: household, buyer: enterprise, qty: headcount, check_available_workers: true}
   key_semantics:
     computed_by: user_function
-    continuous: true
     discarded_after_sort: true
     kept_by_kernel: false
     returned_by_kernel: false
@@ -234,11 +260,12 @@ tick:
 
 channels:
   self:
-    content: own_ledger_open_orders_and_unsettled_contracts_after_initialization
+    content: [own_ledger, open_orders, pending_trades, debts, employment, production]
+    enterprise_content: [own_producible_goods, own_wage]
     noise: none
     visibility: self_only
   mi:
-    content: previous_tick_trade_statistics
+    content: previous_tick_noisy_statistics
     noise: noisy_lagged
     visibility: all
   gov:
@@ -251,17 +278,17 @@ channels:
 strategies:
   classes: 4
   editable: [subject, market, government, bank]
-  functions: [decide, regulate, deposit, allocate, rank_goods, rank_orders, admit, order_due]
-  function_count: 8
+  functions: [decide, regulate, allocate, rank_goods, rank_orders, admit, order_due, order_debts, declare_bankruptcy]
+  function_count: 9
   subject_buy_and_sell_are_separate: false
   subject_produces_sort_key: false
-  subject_calls_per_entity_per_tick: 1
+  default_market_calls_per_eligible_mounted_subject_per_tick: 1
   market_allocation:
     functions: [allocate, rank_goods, rank_orders]
   bank:
-    functions: [deposit, admit, order_due]
+    functions: [admit, order_due, order_debts, declare_bankruptcy]
   price_hook:
-    scope: default_market
+    scope: default_market_ordinary_goods
     user_defined: true
     called_by: kernel
     stage: "P3.2"
@@ -277,24 +304,28 @@ strategies:
   kernel_validates_and_stores_result_in_ctx: true
   unified_none_return_required: false
   entries:
-    decide: {stage: "P2.1", owner: subject, produces: 挂单与撤单意图}
+    decide: {stage: "P2.1", owner: subject, produces: 挂单与撤单、裁员、生产计划}
     regulate: {stage: "P2.2", owner: government, produces: 税率与下一轮规则参数，名称由用户代码决定}
-    deposit: {stage: "P3.1", owner: bank, produces: "(物, 量)"}
+    order_debts: {stage: "P1.2", owner: bank, produces: 到期债务ID排列}
+    declare_bankruptcy: {stage: "P1.2", owner: bank, produces: 偿债后破产企业ID集合}
     allocate: {stage: "P3.2", owner: market, optional: true, input: read_only_mi, produces: "list[Fill]"}
     rank_goods: {stage: "P3.2", owner: market, produces: 商品ID排列}
     rank_orders: {stage: "P3.2", owner: market, produces: 同商品订单ID排列}
     admit: {stage: "P3.3", owner: bank, produces: accept_or_reject}
     order_due: {stages: ["P1.2", "P3.4"], owner: bank, produces: 本次到期订单ID排列}
-  entry_count: 8
+  entry_count: 9
   total_entry_called: run_tick
   total_entry_is_strategy_entry: false
   user_strategy_mounting: config_mounted
   max_user_functions_per_invocation: 1
   user_responsibilities: [function_composition, result_merging, closure_purity, determinism, return_contract]
+  decision_noise_marker: prng_use
   hot_replace_without_world_reset: true
   override_priority: [single_entity, narrow_label, broad_label]
-  bank_role: clearinghouse_and_custodian
+  bank_role: admission_delivery_debt_order_and_bankruptcy
   bank_is_lender: false
+  bank_is_borrower: false
+  bank_admission_replaces_lender_consent: false
   bank_singleton: true
   government_singleton: true
   authority_ids_source: registered_once_at_world_construction
@@ -303,10 +334,14 @@ strategies:
   government_as_subject: uses_subject_strategy
 
 tax:
+  scope: ordinary_goods_only
   kind: accounting_rule
   stage: "P3.3"
   source: payment_in_transit
   destination: government_money_hold
+  first_tick_rate: explicit_initial_transaction_tax_rate
+  published_rate_effective: next_tick
+  resume_rate: saved_effective_rate
   rate_used: government_rule_effective_at_trade
   outstanding_payment: gross_payment_minus_actual_tax_already_deducted
   recalculated_using_later_tax_rate: false
@@ -317,46 +352,28 @@ tax:
   lifecycle: false
 
 accounting:
-  mode: two_cell_transfer_per_move
-  ledger_records_assets_only: true
-  ledger_records_defaults: false
   ledger_key: [entity_id_u32, good_id_u32, state_u8]
-  money_good_id: 0
-  user_good_id_starts_at: 1
-  no_account_concept: true
-  states: [hold, frozen, in_transit, gone]
-  kinds: [money, good]
-  move_kinds: [t1_list, t2_fill, t3_settle, t4_tax, t5_default]
-  entity_counts: [settled_count, default_count]
-  money_split_into_accounts: false
-  deposit:
-    independent_of_trade_assets: true
-    amount_and_good_defined_by: bank_strategy
-    fixed_ratio_builtin: false
-    freeze: entity_hold_to_entity_frozen
-    release: entity_frozen_to_original_entity_hold
-    topped_up_to_full_trade_amount_at_fill: false
-  actual_trade_assets:
-    fill: entity_hold_to_global_in_transit
-    deliver: global_in_transit_to_counterparty_hold
-  default:
-    detected_at: due_settlement_from_order_obligations_and_ledger
-    declared_by_strategy: false
-    compensation: bank_hold_to_counterparty_hold
-    recovery: defaulting_party_frozen_to_bank_hold
-    compensation_before_recovery: true
-    gone_source: actual_existing_asset_cell
-    gone_meaning: actual_assets_exited_circulation
-    unpaid_difference_is_asset: false
+  states: [hold, in_transit, gone]
+  ledger_assets: [money, ordinary_goods]
+  separate_records: [debts, employment, production_tasks]
+  transfers:
+    loans_and_repayments: payer_hold_to_recipient_hold
+    trade: hold_to_global_in_transit
+    delivery: global_in_transit_to_counterparty_hold
+    tax: payment_in_transit_to_government_hold
+    exit: existing_balance_to_sink_gone
   invariants:
     A1:
-      when: per_move
+      when: per_same_asset_transfer
       statement: "两格余额之和搬运前后不变"
       cost: O(1)
       mandatory: true
     A2:
       when: tick_end
-      statement: "每物 sum(hold) + sum(frozen) + global_in_transit + gone 累计量恒定，含货币"
+      statement: "每物 sum(hold) + global_in_transit + gone 累计量 = 初始总量 + 累计生产入库量 − 累计生产投入量，含货币"
+      production_input_at: task_start
+      production_output_at: task_completion
+      production_input_counts_as_gone: false
       counts_government_tax_in_hold_once: true
       cost: O(entity_x_good)
       default_enabled: false
@@ -366,20 +383,52 @@ accounting:
       goods_statement: "每商品在途 = 该商品所有未结算单待交付数量之和"
       money_statement: "货币在途 = 所有未结算单扣税后待交付款之和"
       includes_new_future_due_orders: true
-      excludes_separate_deposits: true
       default_enabled: true
     A4:
       when: per_write
       statement: "所有账格非负，包括 sink；gone 非负且累计不减"
       negative_balance_exceptions: []
       mandatory: true
-  collateral_and_pending_delivery_storage: implementation_free
 
-clearing_table_outcome:
-  one_shot: settle_once_then_leave_clearing_table
-  fulfillment: release_corresponding_deposits_and_deliver_net_payment_and_goods
-  open_order_cancel: remove_from_order_table_and_release_corresponding_deposit
-  due_order_source: order_due
+business:
+  debts:
+    loan_due: original_cash_buy_order_date
+    external_per_loan_terms_table: false
+    loan_transfer: seller_to_buyer
+    loan_repayment: buyer_to_seller
+    cancellation_or_expiry_changes_existing_debt: false
+    payable: [due_loans, due_wages, arrears]
+    funds: available_cash_only
+    unpaid: carry_forward
+    after_service_receipts: next_round_for_debt_service
+  employment:
+    wage_source: hiring_enterprise
+    payday_schedule: shared_world_period_in_ticks
+    payday_depends_on_hire_date: false
+    wages_to_debts: only_on_world_payday_at_P1.2
+    arrears_serviced_each_tick: true
+    assigned_worker_layoffs_allowed: false
+    first_production_use: next_tick
+    earned_pay_survives_release: true
+    convert_due_wage_once: true
+  production:
+    allowed_outputs: enterprise_registered_products
+    labor_requirements_source: world_input
+    strategy_submits: production_intent
+    kernel_determines: [actual_batches, assigned_headcount]
+    start: consume_inputs_and_assign_workers
+    completion_tick: start_tick_plus_recipe_duration
+    completion: credit_outputs_and_release_task_workers
+    normal_completion_ends_employment: false
+  bankruptcy:
+    permanent: true
+    blocked: [decisions, trading, borrowing, hiring, starting_production]
+    cancel_open_orders: true
+    keep: [accounts, receivables, debts, pending_delivery, ongoing_tasks]
+    release_surplus: world_prng
+    retain_and_pay_required_workers_until_task_completion: true
+    automatic_writeoff: false
+    guaranteed_end: false
 
 logging:
   default_enabled: false
@@ -388,7 +437,6 @@ logging:
   append_only: true
   read_for_inspection: true
   mutation_supported: false
-  mount_release_seq: negative_before_next_tick_moves
   columns: [tick, seq, kind, good_id, src, dst, qty]
   kind_defined_by: user_code
   format: jsonl
@@ -398,17 +446,24 @@ save:
   api: [save, load, resume]
   content:
     - tick
-    - complete_ledger_including_frozen_global_in_transit_and_gone
-    - settled_and_default_counts
-    - open_orders_and_clearing_table
-    - order_id_watermark
-    - per_order_frozen_and_net_pending_delivery_records
+    - ledger_initial_totals_and_settlement_counts
+    - open_orders_clearing_table_and_all_id_watermarks
+    - original_cash_buy_order_dates
+    - pending_goods_and_net_payment_per_trade
+    - creditors_debtors_due_information_and_outstanding_amounts
+    - bankruptcy_status
+    - employment_payroll_progress_and_earned_wages_not_yet_booked
+    - ongoing_tasks_assigned_workers_completion_times
+    - cumulative_production_inputs_and_outputs
     - government_rule_values
     - prng_seed_and_seq
     - current_generated_mi
     - world_definition_including_good_transport_duration
+    - household_count_recipes_and_production_labor_requirements
+    - enterprise_products_and_wage_standards
+    - world_pay_period_and_payday_progress
+    - initial_and_current_transaction_tax_rates
     - strategy_code_version
-    - allocation_mode_default_market_if_absent
   mi_restore: exact_saved_values_without_renoising
   invariants:
     - reload_then_save_must_be_byte_identical
@@ -431,7 +486,6 @@ forbidden_reuse:
   - three_slot_model
   - hardcoded_business_matching_policy
   - single_good_scalar
-  - generated_deposit_template
   - old_event_type_enum
   - old_account_code_enum
   - old_gate_ids
@@ -439,9 +493,16 @@ forbidden_reuse:
   - sorting_fallback_after_invalid_output
   - money_unit
 
-unresolved: []
+unresolved:
+  - custom_allocation_loans_employment_layoffs_and_production
+  - cash_buy_date_field_mapping_and_unfilled_remainder_expiry
+  - lender_assessment_inputs_and_decision_interface
+  - loan_quote_interest_repayment_amount_and_default_criteria
+  - loan_and_employment_statistics
+  - production_intent_fields_labor_data_layout_and_batch_scaling
+  - resource_limited_batches
+  - wage_time_basis_and_partial_pay_periods
 future_todo:
   - config_fields_beyond_current
-  - additional_order_statuses
   - vm_or_ir_layer
   - allowed_snapshot_mutations_and_interface_names

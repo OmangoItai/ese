@@ -1,0 +1,114 @@
+"""只读策略输入、主体策略选择与回调适配。"""
+from types import MappingProxyType
+
+import ese_kernel as k
+
+if __package__:
+    from .declarations import DecideDecl, DecisionCtx, RegulateDecl
+else:
+    from declarations import DecideDecl, DecisionCtx, RegulateDecl
+
+
+def readonly(obj):
+    if isinstance(obj, dict):
+        return MappingProxyType({key: readonly(v) for key, v in obj.items()})
+    if isinstance(obj, (tuple, list)):
+        return tuple(map(readonly, obj))
+    return obj
+
+
+class Policies:
+    def __init__(self, strategies, labels):
+        self.functions = dict(strategies)
+        self.labels = {int(e): tuple(ids) for e, ids in labels.items()}
+        self.width = {}
+        for ids in self.labels.values():
+            for tag in set(ids):
+                self.width[tag] = self.width.get(tag, 0) + 1
+        unknown = self.functions.keys() - {
+            "decide", "regulate", "order_debts", "declare_bankruptcy", "admit", "order_due",
+            "allocate", "rank_goods", "rank_orders", "price", "kind"}
+        if unknown:
+            raise ValueError(f"未知策略入口 {unknown}")
+
+        self.custom = "allocate" in self.functions
+        if self.custom and not callable(self.functions["allocate"]):
+            raise ValueError("allocate 必须是可调用函数")
+
+    def allocate(self, mi):
+        return self.functions["allocate"](readonly(mi))
+
+    def _subject(self, e):
+        fn = self.functions.get("decide")
+        if isinstance(fn, dict):
+            candidates = fn.get("labels", {})
+            tags = [t for t in self.labels.get(e, ()) if t in candidates]
+            default = candidates[min(tags, key=lambda t: (self.width[t], t))] if tags else fn.get("default")
+            fn = fn.get("entities", {}).get(e, default)
+        return fn
+
+    def noisy_entities(self, count):
+        if not hasattr(self, "_noisy"):
+            self._noisy = tuple(e for e in range(1, count)
+                                if getattr(self._subject(e), "prng_use", False))
+        return self._noisy
+
+    def decide(self, e, tick, rows, orders, mi, gov, tax, draw, business):
+        fn = self._subject(e)
+        if fn is None:
+            return DecideDecl()
+        ledger = {g: dict(zip(k.STATE_NAMES, values)) for g, values in rows.items()}
+        own = dict(entity_id=e, ledger=ledger, orders=orders, **business, labels=self.labels.get(e, ()))
+        return fn(DecisionCtx(tick, readonly(own), readonly(mi), readonly(dict(gov, tax_ratio=tax)), draw))
+
+    def regulate(self, tick, mi, gov, tax):
+        fn = self.functions.get("regulate")
+        if fn is None:
+            return RegulateDecl(tax, gov)
+        return fn(DecisionCtx(tick, None, readonly(mi), readonly(dict(gov, tax_ratio=tax))))
+
+    def order_debts(self, debts):
+        fn = self.functions.get("order_debts")
+        if fn is None:
+            return None
+        view = {i: dict(outstanding=balance, cash=cash) for i, (balance, cash) in debts.items()}
+        result = fn(tuple(debts), readonly(view))
+        if not isinstance(result, (tuple, list)) or any(
+            not isinstance(pair, (tuple, list)) or len(pair) != 2
+            or any(type(value) is not int for value in pair) for pair in result
+        ):
+            raise ValueError("order_debts 必须返回 (债务 ID, 实付额) 序列")
+        return [tuple(pair) for pair in result]
+
+    def declare_bankruptcy(self, states):
+        fn = self.functions.get("declare_bankruptcy")
+        if fn is None:
+            return []
+        result = fn(readonly(states))
+        if not isinstance(result, (set, frozenset)) or any(type(e) is not int for e in result):
+            raise ValueError("declare_bankruptcy 必须返回企业 ID 集合")
+        return sorted(result)
+
+    def admit(self, fill):
+        return self.functions["admit"](readonly(fill))
+
+    def price(self, a, b):
+        return self.functions["price"](a, b)
+
+    def _rank(self, key, ids):
+        fn = self.functions.get(key)
+        if fn is None:
+            return sorted(ids)
+        result = fn(tuple(ids))
+        if not isinstance(result, (tuple, list)) or any(type(i) is not int for i in result):
+            raise ValueError(f"{key} 必须返回 ID 排列")
+        return result
+
+    def rank_goods(self, ids):
+        return self._rank("rank_goods", ids)
+
+    def rank_orders(self, ids):
+        return self._rank("rank_orders", ids)
+
+    def order_due(self, ids):
+        return self._rank("order_due", ids)

@@ -6,7 +6,7 @@ build-backend = "maturin"
 name = "ese-kernel"
 version = "0.2.0"
 requires-python = ">=3.8"
-description = "ESE v2 kernel: catalogue, four-state ledger, orders, clearing"
+description = "ESE kernel for economic simulation"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
