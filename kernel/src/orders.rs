@@ -7,7 +7,7 @@ use crate::{GoodsCatalogue, Ledger};
 //   成交单  履行中  撮合产出（发票），区间退化为一点；此时不动标的，只开票
 //
 // created_at 由内核在挂单或成交时写入。
-// deleted_at 是挂单过期时间（现金买单也是还款时间），成交单则为交付时间。
+// deleted_at 是挂单过期时间，成交单则为交付时间。
 //
 // 两种形态靠 status 区分，字段集完全一样；因此 Order 只有一个结构体，
 // 不拆成 enum 两个变体——拆了就要在每个读字段处 match，而状态机本来就只在
@@ -64,9 +64,36 @@ pub struct Order {
     pub price_max: i64,
     /// 记录建立 tick：挂出单记挂单 tick，新成交单记成交 tick（design §1.3）。
     pub created_at: u32,
+    pub duration: u32,
     /// 挂单过期或成交单交付的绝对 tick。
     pub deleted_at: u32,
     pub status: OrderStatus,
+}
+
+// 业务视图仅借用订单，公共字段由绑定按原名投影。
+macro_rules! order_view {
+    ($name:ident, $qty:ident, $lo:ident, $hi:ident) => {
+        pub(crate) struct $name<'a>(pub &'a Order);
+        impl $name<'_> {
+            pub fn $qty(&self) -> i64 {
+                self.0.qty
+            }
+            pub fn $lo(&self) -> i64 {
+                self.0.price_min
+            }
+            pub fn $hi(&self) -> i64 {
+                self.0.price_max
+            }
+        }
+    };
+}
+order_view!(GoodsOrderView, quantity, min_price, max_price);
+order_view!(LaborOrderView, headcount, min_wage, max_wage);
+order_view!(CashOrderView, principal, min_rate, max_rate);
+impl CashOrderView<'_> {
+    pub fn duration(&self) -> u32 {
+        self.0.duration
+    }
 }
 
 impl Order {
@@ -189,24 +216,24 @@ impl OrderBook {
     }
 
     /// 未结算成交单的剩余量之和（A3 右侧）。这是 A3 唯一的对账口径。
-    pub fn unsettled_remaining(&self) -> i64 {
+    pub fn unsettled_remaining(&self) -> i128 {
         self.orders
             .iter()
             .filter(|o| o.status == OrderStatus::Filled)
-            .map(|o| o.qty)
+            .map(|o| o.qty as i128)
             .sum()
     }
 
     /// 未结算成交单按 good 分组的剩余量（A3 逐物对账用）。
-    pub fn unsettled_remaining_by_good(&self) -> Vec<(u32, i64)> {
-        let mut v: Vec<(u32, i64)> = self
+    pub fn unsettled_remaining_by_good(&self) -> Vec<(u32, i128)> {
+        let mut v: Vec<(u32, i128)> = self
             .orders
             .iter()
             .filter(|o| o.status == OrderStatus::Filled)
-            .map(|o| (o.good_id, o.qty))
+            .map(|o| (o.good_id, o.qty as i128))
             .collect();
         v.sort_unstable_by_key(|&(g, _)| g);
-        let mut out: Vec<(u32, i64)> = Vec::new();
+        let mut out: Vec<(u32, i128)> = Vec::new();
         for (g, q) in v {
             match out.last_mut() {
                 Some(last) if last.0 == g => last.1 += q,
@@ -221,8 +248,14 @@ impl OrderBook {
     /// **挂出单只有一方**（design 1.3）：`Listing` 里两个 id 恰好一个非零，否则报错。
     /// 两方都有值的记录只可能是成交单，而成交单只能由撮合产出（`fill_pair`），不经这里。
     pub fn insert_open(&mut self, listing: Listing, created_at: u32) -> Result<u64, String> {
+        let duration = match (listing.good_id, listing.duration) {
+            (0, Some(n)) if n > 0 => n,
+            (0, _) => return Err("现金订单必须指定正 duration".into()),
+            (_, Some(_)) => return Err("只有现金订单可指定 duration".into()),
+            (1, None) => 0,
+            (g, None) => self.catalogue.delivery_duration(g)?,
+        };
         if listing.good_id >= 2 {
-            self.catalogue.delivery_duration(listing.good_id)?;
             if listing.price_min < 0 {
                 return Err("价格不能为负".into());
             }
@@ -260,6 +293,7 @@ impl OrderBook {
             price_min: listing.price_min,
             price_max: listing.price_max,
             created_at,
+            duration,
             deleted_at: listing.deleted_at,
             status: OrderStatus::Open,
         };
@@ -332,10 +366,33 @@ impl OrderBook {
     }
 
     // 允许已撤销或耗尽的单留在堆中，活跃挂单必须有唯一且匹配的索引。
-    pub(crate) fn validate_expiry(&self, tick: u32) -> Result<(), String> {
+    pub(crate) fn validate_snapshot(&self, tick: u32) -> Result<(), String> {
+        self.catalogue.validate()?;
+        if self
+            .orders
+            .windows(2)
+            .any(|p| p[0].order_id >= p[1].order_id)
+            || self.orders.iter().any(|o| {
+                o.order_id >= self.next_id
+                    || o.created_at >= tick
+                    || o.deleted_at < tick
+                    || match o.good_id {
+                        0 => o.duration == 0,
+                        1 => o.duration != 0,
+                        g => self.catalogue.delivery_duration(g) != Ok(o.duration),
+                    }
+                    || (o.status == OrderStatus::Filled
+                        && (o.good_id < 2
+                            || o.created_at.checked_add(o.duration) != Some(o.deleted_at)))
+                    || o.price_min > o.price_max
+                    || (o.good_id >= 2 && o.price_min < 0)
+            })
+        {
+            return Err("存档订单 ID、日期或价格无效".into());
+        }
         let mut active = std::collections::BTreeSet::new();
         for (i, &(until, id)) in self.expiry.iter().enumerate() {
-            if i > 0 && self.expiry[(i - 1) / 2] > (until, id) {
+            if id >= self.next_id || (i > 0 && self.expiry[(i - 1) / 2] > (until, id)) {
                 return Err("存档过期堆无序".into());
             }
             if let Some(o) = self.get(id) {
@@ -465,6 +522,7 @@ impl OrderBook {
             price_min: trade_price,
             price_max: trade_price, // 区间退化到一点
             created_at,
+            duration: deleted_at - created_at,
             deleted_at,
             status: OrderStatus::Filled,
         });
@@ -502,7 +560,11 @@ impl OrderBook {
                 ))
             }
         };
-        self.issue_delivery(seller_id, buyer_id, good_id, qty, price, tick)
+        if good_id < 2 {
+            return Err("仅一般商品可开票".into());
+        }
+        let due = tick.checked_add(a.duration).ok_or("结算 tick 溢出")?;
+        self.spawn_filled(seller_id, buyer_id, good_id, qty, price, tick, due)
     }
 
     pub(crate) fn issue_delivery(
@@ -626,14 +688,10 @@ impl OrderBook {
         if !ok {
             return Err("普通商品不支持违约".into());
         }
+        let o = &self.orders[p];
+        ledger.record_delivery(o.seller_id, o.buyer_id)?;
         let mut o = self.orders.remove(p);
         o.status = OrderStatus::Delivered;
-
-        ledger.bump_settled(o.seller_id);
-        if o.buyer_id != o.seller_id {
-            ledger.bump_settled(o.buyer_id);
-        }
-
         Ok(o)
     }
 
@@ -660,6 +718,7 @@ impl OrderBook {
 /// 交付时长属于商品目录，声明不能指定或覆盖成交时间。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Listing {
+    pub duration: Option<u32>,
     /// 处置的商品 id。
     pub good_id: u32,
     /// 卖方；`0` 表示这张是买方单（挂出单只填自己一方，design 1.3）。

@@ -11,7 +11,7 @@ def test_fully_funded_trade(make):
     assert r.ledger_of(4)[0]["hold"] == 50
     assert r.ledger_of(0)[0]["in_transit"] == 150
     assert r.ledger_of(0)[71]["in_transit"] == 10
-    assert r.due_at(1) == [2]
+    assert r.due_at(2) == [2]
     assert r.ledger_of(2) == {}
 
 
@@ -19,7 +19,7 @@ def test_reject_has_no_side_effects(make):
     r = make(admit=lambda f: False)
     out = r.step()
     assert out["proposed"] == 1 and not out["accepted"]
-    assert not r.due_at(1) and not r.ledger_of(0) and not r.ledger_of(2)
+    assert not r.due_at(2) and not r.ledger_of(0) and not r.ledger_of(2)
     assert r.ledger_of(3)[71]["hold"] == 20
     assert r.step()["proposed"] == 1
 
@@ -27,11 +27,11 @@ def test_reject_has_no_side_effects(make):
 def test_tax_uses_effective_policy_and_net_is_fixed(make):
     def decide(c):
         e = c.self_["entity_id"]
-        if c.t != 1 or e not in (3, 4):
+        if c.t != 2 or e not in (3, 4):
             return {}
         return DecideDecl([Listing(71, 10, 15, 15, 5, seller_id=3) if e == 3
                            else Listing(71, 10, 15, 15, 5, buyer_id=4)])
-    r = make(decide=decide, regulate=lambda c: RegulateDecl((1, 10) if not c.t else (0, 1)))
+    r = make(decide=decide, regulate=lambda c: RegulateDecl((1, 10) if c.t == 1 else (0, 1)))
     r.step()
     assert r.step()["accepted"][0]["tax"] == 15
     assert r.ledger_of(2)[0]["hold"] == 15
@@ -44,9 +44,9 @@ def test_tax_uses_effective_policy_and_net_is_fixed(make):
 def test_partial_fill_and_cancel(make, reverse):
     def decide(c):
         e = c.self_["entity_id"]
-        if c.t == 1 and e == 3:
+        if c.t == 2 and e == 3:
             return DecideDecl(cancels=[0])
-        if c.t:
+        if c.t > 1:
             return {}
         if e == 3:
             return DecideDecl([Listing(71, 10, 10, 10, 4, seller_id=e)])
@@ -65,7 +65,7 @@ def test_partial_fill_and_cancel(make, reverse):
 def test_multiple_fills_have_separate_tickets(make):
     def decide(c):
         e = c.self_["entity_id"]
-        if c.t or e<3:
+        if c.t != 1 or e<3:
             return {}
         if e == 3:
             return DecideDecl([Listing(71,10,10,10,5,seller_id=e)])

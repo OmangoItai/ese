@@ -143,7 +143,7 @@ impl LedgerView {
         self.ledger.total_in_transit(good_id)
     }
 
-    fn total_in_circulation(&self, good_id: u32) -> i64 {
+    fn total_in_circulation(&self, good_id: u32) -> i128 {
         self.ledger.total_in_circulation(good_id)
     }
 
@@ -151,8 +151,8 @@ impl LedgerView {
         self.ledger.settled_count(entity_id)
     }
 
-    fn bump_settled(&mut self, entity_id: u32) {
-        self.ledger.bump_settled(entity_id);
+    fn bump_settled(&mut self, entity_id: u32) -> PyResult<()> {
+        self.ledger.bump_settled(entity_id).map_err(super::invalid)
     }
 }
 

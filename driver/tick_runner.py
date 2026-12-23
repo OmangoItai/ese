@@ -19,29 +19,42 @@ else:
 MONEY = k.MONEY_GOOD_ID
 
 
+def build_world(world):
+    if "path" in world:
+        if set(world) != {"path"}:
+            raise ValueError("文件世界不能另行覆盖定义")
+        return k.WorldBuilder.load(str(world["path"]))
+    required = ("n_entities", "goods", "holdings", "bank_id", "government_id", "labels",
+                "household_count", "households", "enterprises", "recipes", "precision", "rate_precision", "pay_period", "tax_ratio", "initial_mi")
+    missing = set(required) - world.keys()
+    if missing:
+        raise ValueError(f"缺少世界数据 {sorted(missing)}")
+    extra = world.keys() - set(required)
+    if extra:
+        raise ValueError(f"未知世界数据 {sorted(extra)}")
+    builder = k.WorldBuilder(world["n_entities"])
+    for g, labels, duration in world["goods"]:
+        builder.add_good(g, labels, duration)
+    for e, g, q in world["holdings"]:
+        if g == MONEY:
+            builder.set_money(e, q)
+        else:
+            builder.set_holding(e, g, q)
+    builder.configure(*(world[key] for key in required[3:]))
+    return builder
+
+
 class TickRunner:
-    """世界的 workers 映射家庭 ID 到可就业人数，enterprises 登记企业 ID。
-    wage_per_tick 和 pay_period 由全世界共用。recipes 按 ID 给出
-    (每批投入, 每批产出, 耗时)，投入与产出均为商品 ID 到数量的映射。
-    loan_terms 显式给出 (出借人, 借款人, 本金, 应付额)。还款时间取现金买单的 deleted_at。
+    """enterprises 按 ID 给出 (可生产商品列表, 每人每 tick 工资)。
+    recipes 按配方 ID 给出 (投入, 产出, 每倍人数, 耗时)。households 按家庭 ID 给出 (人口, 整户存款)。
+    initial_mi 为按商品 ID 提供的已发布初始行情。金额和商品数量使用存储整数。
+    precision 和 rate_precision 分别是世界和利率的小数位数，pay_period 是发薪周期，tax_ratio 是初始税率分子分母。
     """
     def __init__(self, world, strategies, *, seed=0, version="1", log=None, check=False):
-        if "path" in world:
-            view = k.OrderBookView.from_world_file(str(world["path"]))
-        else:
-            view = k.OrderBookView(world["n_entities"], world["goods"])
-        view.set_authorities(world["bank_id"], world["government_id"])
-        for e, g, q in world.get("holdings", ()):
-            view.seed(e, g, q)
-        self.labels = world.get("labels", {})
+        builder = build_world(world)
+        self.labels = builder.labels()
         self.policy = Policies(strategies, self.labels)
-        # 这里只接受明确的逐 tick 固定工资，不把整周期报价自行折算。
-        business = (
-            list(world.get("enterprises", ())), world.get("workers", {}),
-            world.get("wage_per_tick"), world.get("pay_period"),
-            list(world.get("loan_terms", ())), world.get("recipes", {}),
-        )
-        self.engine = k.Engine(view, self.policy, seed, version, self.labels, check, business)
+        self.engine = k.Engine(builder, self.policy, seed, version)
         if log and not callable(self.policy.functions.get("kind")):
             raise ValueError("启用日志须提供 kind 函数")
         self.log = log
@@ -78,7 +91,7 @@ class TickRunner:
     def save(self, tick, path=None):
         if path is None:
             path = Path(f"ese-{tick}.json")
-        if tick < 0 or tick + 1 != self.tick:
+        if tick < 1 or tick + 1 != self.tick:
             raise ValueError("只保存当前 tick 末状态")
         Path(path).write_bytes(self.engine.snapshot().encode())
         return path

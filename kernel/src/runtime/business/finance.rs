@@ -10,6 +10,7 @@ impl Business {
         debtor: u32,
         due: u32,
         outstanding: i64,
+        wage: bool,
     ) -> KernelResult<()> {
         let id = self.next_debt;
         self.next_debt = id.checked_add(1).ok_or_else(|| invalid("债务 ID 溢出"))?;
@@ -20,6 +21,7 @@ impl Business {
                 debtor,
                 due,
                 outstanding,
+                wage,
             },
         );
         Ok(())
@@ -37,24 +39,40 @@ impl State {
         })
     }
 
-    pub(super) fn lend(&mut self, a: u32, b: u32, q: i64, due: u32) -> KernelResult<bool> {
-        if self.hold(a, 0) < q {
+    pub(in crate::runtime) fn loan_amount(&self, f: &super::Proposal) -> KernelResult<(u32, i64)> {
+        let duration = f
+            .duration
+            .filter(|&n| n > 0)
+            .ok_or("借款 duration 必须为正")?;
+        let due = self.tick.checked_add(duration).ok_or("还款时间溢出")?;
+        let unit = 10_i128.pow(self.business.definition.rate_precision);
+        // 本金已按世界精度存储。将整数部分与余数分开，避免再将本金乘以利率单位。
+        let interest = (i128::from(f.qty) * i128::from(f.price))
+            .checked_mul(i128::from(duration))
+            .ok_or("借贷本息溢出")?;
+        let whole = i128::from(f.qty)
+            .checked_add(interest.div_euclid(unit))
+            .ok_or("借贷本息溢出")?;
+        let rem = interest.rem_euclid(unit);
+        let up = rem > unit - rem || (rem == unit - rem && whole % 2 != 0);
+        let balance = whole
+            .checked_add(i128::from(up))
+            .and_then(|x| i64::try_from(x).ok())
+            .ok_or("借贷本息溢出")?;
+        if balance <= 0 {
+            return Err(invalid("借贷本息必须为正"));
+        }
+        Ok((due, balance))
+    }
+
+    pub(super) fn lend(&mut self, f: &super::Proposal) -> KernelResult<bool> {
+        if self.hold(f.seller_id, 0) < f.qty {
             return Ok(false);
         }
-        let mut terms = self
-            .business
-            .terms
-            .iter()
-            .filter(|&&(x, y, p, _)| (x, y, p) == (a, b, q));
-        let &(_, _, _, v) = terms
-            .next()
-            .ok_or_else(|| invalid("需显式提供借贷应付额"))?;
-        if terms.next().is_some() {
-            return Err(invalid("借贷约定不唯一"));
-        }
-        self.cash(a, b, q)?;
-        self.business.debt(a, b, due, v)?;
-
+        let (due, balance) = self.loan_amount(f)?;
+        self.cash(f.seller_id, f.buyer_id, f.qty)?;
+        self.business
+            .debt(f.seller_id, f.buyer_id, due, balance, false)?;
         Ok(true)
     }
 
@@ -99,6 +117,10 @@ impl State {
         if q == 0 {
             return Ok(());
         }
+        if d.wage {
+            let income = self.business.income.entry(d.creditor).or_default();
+            *income = income.checked_add(q as i128).ok_or("家庭收入溢出")?;
+        }
         self.cash(d.debtor, d.creditor, q)?;
         let d = self.business.debts.get_mut(&id).unwrap();
         d.outstanding -= q;
@@ -111,8 +133,10 @@ impl State {
     fn process_bankruptcy<P: Policy>(&mut self, policy: &P) -> Result<(), P::Error> {
         let b = &self.business;
         let states = b
+            .definition
             .enterprises
-            .difference(&b.bankrupt)
+            .keys()
+            .filter(|e| !b.bankrupt.contains(*e))
             .map(|&e| {
                 (
                     e,
@@ -127,7 +151,10 @@ impl State {
         let ids = policy.declare_bankruptcy(states)?;
         let mut seen = Set::new();
         for &e in &ids {
-            if !b.enterprises.contains(&e) || b.bankrupt.contains(&e) || !seen.insert(e) {
+            if !b.definition.enterprises.contains_key(&e)
+                || b.bankrupt.contains(&e)
+                || !seen.insert(e)
+            {
                 return Err(invalid("declare_bankruptcy 破产企业无效或重复").into());
             }
         }

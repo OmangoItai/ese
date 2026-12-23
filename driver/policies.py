@@ -27,7 +27,7 @@ class Policies:
                 self.width[tag] = self.width.get(tag, 0) + 1
         unknown = self.functions.keys() - {
             "decide", "regulate", "order_debts", "declare_bankruptcy", "admit", "order_due",
-            "allocate", "rank_orders", "price", "kind"}
+            "allocate", "rank_orders", "pricing", "lending", "kind"}
         if unknown:
             raise ValueError(f"未知策略入口 {unknown}")
 
@@ -47,19 +47,17 @@ class Policies:
             fn = fn.get("entities", {}).get(e, default)
         return fn
 
-    def noisy_entities(self, count):
-        if not hasattr(self, "_noisy"):
-            self._noisy = tuple(e for e in range(1, count)
-                                if getattr(self._subject(e), "prng_use", False))
-        return self._noisy
+    def _view(self, data):
+        e, rows, orders, business = data
+        ledger = {g: dict(zip(k.STATE_NAMES, values)) for g, values in rows.items()}
+        return readonly(dict(entity_id=e, ledger=ledger, orders=orders, **business,
+                             labels=self.labels.get(e, ())))
 
-    def decide(self, e, tick, rows, orders, mi, gov, tax, draw, business):
-        fn = self._subject(e)
+    def decide(self, tick, mi, gov, tax, data):
+        fn = self._subject(data[0])
         if fn is None:
             return DecideDecl()
-        ledger = {g: dict(zip(k.STATE_NAMES, values)) for g, values in rows.items()}
-        own = dict(entity_id=e, ledger=ledger, orders=orders, **business, labels=self.labels.get(e, ()))
-        return fn(DecisionCtx(tick, readonly(own), readonly(mi), readonly(dict(gov, tax_ratio=tax)), draw))
+        return fn(DecisionCtx(tick, self._view(data), readonly(mi), readonly(dict(gov, tax_ratio=tax))))
 
     def regulate(self, tick, mi, gov, tax):
         fn = self.functions.get("regulate")
@@ -92,8 +90,21 @@ class Policies:
     def admit(self, fill):
         return self.functions["admit"](readonly(fill))
 
-    def price(self, a, b):
-        return self.functions["price"](a, b)
+    def lending(self, buyer, seller):
+        if "lending" not in self.functions:
+            return (1, 2)
+        return self._ratio(self.functions["lending"](readonly(buyer), readonly(seller)))
+
+    def pricing(self, buyer, seller):
+        if "pricing" not in self.functions:
+            return (1, 2)
+        return self._ratio(self.functions["pricing"](self._view(buyer), self._view(seller)))
+
+    @staticmethod
+    def _ratio(value):
+        if not isinstance(value, (tuple, list)) or len(value) != 2 or any(type(x) is not int for x in value):
+            raise ValueError("定价比例必须是整数分子、分母")
+        return tuple(value)
 
     def rank_orders(self, goods):
         """rank_orders(ids, goods) 可按订单 ID 查询 good_id。"""

@@ -14,10 +14,9 @@ mod snapshot;
 mod summary;
 mod tick;
 use business::Business;
-pub(crate) use business::{BusinessConfig, BusinessView};
+pub(crate) use business::BusinessView;
 pub use policy::Declarations;
-pub(crate) use policy::{Decision, EnterpriseView, OrderView, Policy, Proposal};
-pub(crate) use snapshot::InitialState;
+pub(crate) use policy::{Decision, EnterpriseView, OrderView, Policy, Proposal, TickQueues};
 pub(crate) use summary::{Accepted, LogMove, TickReport};
 
 type KernelResult<T> = Result<T, String>;
@@ -35,8 +34,6 @@ pub(crate) struct Pending {
 pub(crate) struct State {
     version: u32,
     tick: u32,
-    bank: u32,
-    government: u32,
     ledger: Ledger,
     book: OrderBook,
     clearing: ClearingTable,
@@ -50,13 +47,21 @@ pub(crate) struct State {
     strategy_version: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     custom: bool,
-    labels: Map<u32, Vec<u32>>,
+    initial_hold: Vec<(u32, u32, i64)>,
     initial: Map<u32, i128>,
     #[serde(skip)]
     moves: Vec<LogMove>,
 }
 
 impl State {
+    // 货款的两个操作数都带定点精度，写回货币账格前除去一重缩放。
+    pub(super) fn gross(&self, qty: i64, price: i64) -> KernelResult<i64> {
+        let unit = 10_i128
+            .checked_pow(self.business.definition.precision)
+            .ok_or_else(|| invalid("精度溢出"))?;
+        let product = i128::from(qty) * i128::from(price);
+        i64::try_from(crate::fixed::round_even(product, unit)).map_err(|_| invalid("成交金额溢出"))
+    }
     pub(crate) fn tick(&self) -> u32 {
         self.tick
     }

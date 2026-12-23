@@ -79,16 +79,23 @@ def test_user_hook_reads_both_sizes(make):
     def decide(c):
         e = c.self_["entity_id"]
         if e == 3:
-            return DecideDecl([Listing(71, 10, 10, 20, 1, seller_id=e)])
+            return DecideDecl([Listing(71, 10, 10, 20, 2, seller_id=e)])
         if e == 4:
-            return DecideDecl([Listing(71, 5, 10, 20, 1, buyer_id=e)])
+            return DecideDecl([Listing(71, 5, 10, 20, 2, buyer_id=e)])
         return {}
 
-    def price(a, b):
+    def price(buyer, seller):
+        assert (buyer["entity_id"], seller["entity_id"]) == (4, 3)
+        assert set(buyer["ledger"]) == {0} and set(seller["ledger"]) == {71}
+        with pytest.raises(TypeError):
+            buyer["orders"][0]["quantity"] = 1
+        with pytest.raises(TypeError):
+            seller["ledger"][71]["hold"] = 1
+        a, b = seller["orders"][0]["quantity"], buyer["orders"][0]["quantity"]
         seen.append((a, b))
         return a, a + b
 
-    assert make(decide=decide, price=price).step()["accepted"][0]["price"] == 16
+    assert make(decide=decide, pricing=price).step()["accepted"][0]["price"] == 17
     assert seen == [(10, 5)]
 
 

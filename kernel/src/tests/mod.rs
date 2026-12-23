@@ -4,8 +4,25 @@ mod ledger;
 mod market;
 mod orders;
 mod world;
+pub(crate) fn definition() -> crate::world::Definition {
+    crate::world::Definition {
+        bank_id: 1,
+        government_id: 2,
+        labels: Default::default(),
+        household_count: 0,
+        households: Default::default(),
+        enterprises: Default::default(),
+        recipes: Default::default(),
+        precision: 0,
+        rate_precision: 6,
+        pay_period: 1,
+        initial_mi: Default::default(),
+        tax_ratio: (0, 1),
+    }
+}
 fn sample_world() -> World {
     let mut w = World::new(4);
+    w.configure(definition()).unwrap();
     w.catalogue_mut()
         .register_good(11, &[30, 10, 30], 0)
         .unwrap(); // 去重 + 排序
@@ -37,6 +54,7 @@ fn ask(seller: u32, good: u32, qty: i64, lo: i64, hi: i64, exp: u32) -> Listing 
         qty,
         price_min: lo,
         price_max: hi,
+        duration: (good == 0).then_some(1),
         deleted_at: exp,
     }
 }
@@ -49,6 +67,7 @@ fn bid(buyer: u32, good: u32, qty: i64, lo: i64, hi: i64, exp: u32) -> Listing {
         qty,
         price_min: lo,
         price_max: hi,
+        duration: (good == 0).then_some(1),
         deleted_at: exp,
     }
 }

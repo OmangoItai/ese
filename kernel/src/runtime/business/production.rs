@@ -1,5 +1,5 @@
 use super::{amount, invalid, Basket, Business, KernelResult, Set, State, Task};
-use crate::runtime::{Declarations, LogMove};
+use crate::runtime::{LogMove, TickQueues};
 use crate::{Cell, HOLD};
 
 impl Business {
@@ -30,7 +30,8 @@ impl State {
             } else {
                 &mut self.business.inputs
             };
-            *totals.entry(good_id).or_default() += qty as i128;
+            let total = totals.entry(good_id).or_default();
+            *total = total.checked_add(qty as i128).ok_or("生产累计溢出")?;
             self.moves.push(LogMove {
                 template: "production",
                 from: (!output).then_some(cell),
@@ -47,7 +48,7 @@ impl State {
             if t.due == self.tick {
                 self.inventory_change(
                     t.enterprise,
-                    self.business.recipes[&t.recipe].1.clone(),
+                    self.business.definition.recipes[&t.recipe].1.clone(),
                     t.batches,
                     true,
                 )?;
@@ -63,34 +64,43 @@ impl State {
         }
         Ok(())
     }
-    pub(in crate::runtime) fn produce(&mut self, d: &Declarations) -> KernelResult<()> {
-        for &(e, h, n) in &d.fires {
-            self.business.layoff(e, h, n)?;
-        }
-        for &(enterprise, recipe, batches, workers) in &d.starts {
-            if !self.business.enterprises.contains(&enterprise) || batches <= 0 || workers < 0 {
-                return Err(invalid("生产主体或批量无效"));
+    pub(in crate::runtime) fn produce(&mut self, queues: &mut TickQueues) -> KernelResult<()> {
+        for (enterprise, recipe, planned) in std::mem::take(&mut queues.production) {
+            let def = &self.business.definition;
+            let (allowed, _) = def.enterprises.get(&enterprise).ok_or("生产主体无效")?;
+            let (inputs, outputs, staff, duration) =
+                def.recipes.get(&recipe).ok_or("配方不存在")?;
+            if planned < 0 || outputs.keys().any(|g| !allowed.contains(g)) {
+                return Err(invalid("生产范围或计划倍数无效"));
             }
-            let (inputs, _, duration) = self
-                .business
-                .recipes
-                .get(&recipe)
-                .ok_or_else(|| invalid("配方不存在"))?;
-            let due = self
-                .tick
-                .checked_add(*duration)
-                .ok_or_else(|| invalid("完工时间溢出"))?;
-            if workers > self.business.employed(enterprise)? - self.business.assigned(enterprise) {
-                return Err(invalid("员工不足，须给出可执行批量"));
+            let mut batches = planned;
+            for (&g, &q) in inputs {
+                if q > 0 {
+                    batches = batches.min(self.hold(enterprise, g) / q);
+                }
             }
+            if *staff > 0 {
+                let free = self.business.employed(enterprise)? - self.business.assigned(enterprise);
+                batches = batches.min(free / staff);
+            }
+            if batches == 0 {
+                continue;
+            }
+            let workers = amount(*staff, batches)?;
+            let due = self.tick.checked_add(*duration).ok_or("完工时间溢出")?;
+            let immediate = (*duration == 0).then(|| outputs.clone());
             self.inventory_change(enterprise, inputs.clone(), batches, false)?;
-            self.business.tasks.push(Task {
-                enterprise,
-                recipe,
-                batches,
-                workers,
-                due,
-            });
+            if let Some(goods) = immediate {
+                self.inventory_change(enterprise, goods, batches, true)?;
+            } else {
+                self.business.tasks.push(Task {
+                    enterprise,
+                    recipe,
+                    batches,
+                    workers,
+                    due,
+                });
+            }
         }
         Ok(())
     }

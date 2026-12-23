@@ -23,7 +23,7 @@ def test_custom_only_reads_lagged_mi_and_preserves_order(make):
         return f["price"] != 10
 
     runner = make(allocate=allocate, admit=admit, decide=forbidden,
-                  rank_orders=forbidden, price=forbidden, duration=0)
+                  rank_orders=forbidden, pricing=forbidden, duration=0)
     first, second = runner.run(2)
     assert seen == [12, 10, 11]
     assert [x["price"] for x in first["accepted"]] == [12, 11]
@@ -52,7 +52,7 @@ def test_invalid_plan_aborts_before_admission(make, bad):
 def test_switch_releases_only_unfilled_remainder(make, tmp_path):
     def decide(c):
         e = c.self_["entity_id"]
-        if c.t or e not in (3, 4):
+        if c.t != 1 or e not in (3, 4):
             return {}
         side = {"seller_id": 3} if e == 3 else {"buyer_id": 4}
         return DecideDecl([Listing(71, 10 if e == 3 else 5, 10, 10, 8, **side),
@@ -84,16 +84,16 @@ def test_custom_insufficient_funds_restore_and_resume(make, tmp_path):
              **policies)
     r.run(2)
     assert not r.step()["accepted"]
-    path = r.save(2, tmp_path / "custom")
+    path = r.save(3, tmp_path / "custom")
     with pytest.raises(ValueError):
         TickRunner.load(path, {})
     loaded = TickRunner.load(path, policies)
-    assert loaded.save(2, tmp_path / "again").read_bytes() == path.read_bytes()
+    assert loaded.save(3, tmp_path / "again").read_bytes() == path.read_bytes()
     r.run(2)
     assert r.ledger_of(3)[0]["hold"] == 50
     assert r.ledger_of(4)[71]["hold"] == 5
     assert not r.ledger_of(2)
-    assert TickRunner.resume(path, 4, policies, check=True).engine.snapshot() == r.engine.snapshot()
+    assert TickRunner.resume(path, 5, policies, check=True).engine.snapshot() == r.engine.snapshot()
 
 
 def test_unmount_restores_market_matching(make):
@@ -105,3 +105,91 @@ def test_unmount_restores_market_matching(make):
     baseline = make()
     assert r.run(3) == baseline.run(3)
     assert r.engine.snapshot() == baseline.engine.snapshot()
+
+
+def test_custom_fills_use_queues_and_preserve_same_kind_order():
+    w = dict(n_entities=6, initial_mi={}, household_count=1, households={5: (1, 0)}, bank_id=1, government_id=2, labels={},
+             enterprises={4: ([], 7)}, goods=[(71, [], 2)], recipes={}, precision=0, rate_precision=6,
+             pay_period=2, tax_ratio=(0, 1), holdings=[(3, 71, 2), (4, 0, 30)])
+    calls, seen = [], []
+
+    def allocate(mi):
+        calls.append(dict(mi))
+        if len(calls) == 1:
+            return [Fill(3, 4, 71, 1, 5), Fill(5, 4, 1, 1, 0), Fill(3, 4, 71, 1, 6)]
+        return []
+
+    def admit(f):
+        seen.append((f["good_id"], f["price"]))
+        return True
+
+    r = TickRunner(w, dict(allocate=allocate, admit=admit, pricing=forbidden, rank_orders=forbidden))
+    assert len(r.step()["accepted"]) == 3
+    # 跨类别按队列执行；两个商品 Fill 仍保持方案内的相对顺序。
+    assert seen == [(1, 7), (71, 5), (71, 6)] and calls == [{}]
+    r.mount(dict(admit=admit), "market")
+    r.run(2)
+    assert r.ledger_of(4)[71]["hold"] == 2
+    assert r.ledger_of(5)[0]["hold"] == 7
+    r.engine.verify()
+
+
+def test_custom_invalid_last_job_prevents_all_admission(make):
+    r = make(allocate=lambda mi: [Fill(3, 4, 71, 1, 5), Fill(3, 4, 1, 1, 1)], admit=forbidden)
+    before = r.engine.snapshot()
+    with pytest.raises(ValueError, match=r"allocate\[1\]"):
+        r.step()
+    assert r.engine.snapshot() == before
+
+
+@pytest.mark.parametrize("term", [None, 0, -1, True, 1.5, 2**32, 2**32-1])
+def test_invalid_final_cash_precedes_admit(make, term):
+    r = make(allocate=lambda mi: [Fill(3, 4, 71, 1, 5), Fill(3, 4, 0, 1, 5, term)], admit=forbidden)
+    before = r.engine.snapshot()
+    with pytest.raises(ValueError, match=r"allocate\[1\]"):
+        r.step()
+    assert r.engine.snapshot() == before
+
+
+def test_custom_plan_next_tick_and_three_kinds():
+    import json
+    w = dict(n_entities=6, initial_mi={}, household_count=1, households={5: (2, 0)},
+             bank_id=1, government_id=2, labels={}, enterprises={4: ([72], 7)},
+             goods=[(71, [], 0), (72, [], 1)], recipes={8: ({71: 1}, {72: 2}, 1, 0)},
+             precision=0, rate_precision=2, pay_period=4, tax_ratio=(0, 1),
+             holdings=[(3, 71, 2), (3, 0, 30)])
+    events, plan = [], {}
+
+    def decide(c):
+        assert c.self_["entity_id"] == 4
+        events.append(("decide", c.t))
+        return dict(listings=[{}], cancels=[999], **plan.pop(c.t, {}))
+
+    def allocate(mi):
+        events.append("allocate")
+        if len(events) == 2:
+            plan[2] = dict(layoffs=1, production=[(8, 2)])
+            return [Fill(3, 4, 0, 30, 5, 3), Fill(5, 4, 1, 2, 0), Fill(3, 4, 71, 2, 5)]
+        return []
+
+    def admit(f):
+        events.append(f["good_id"])
+        return True
+
+    r = TickRunner(w, dict(allocate=allocate, decide=decide, admit=admit, pricing=forbidden,
+                           lending=forbidden, rank_orders=forbidden))
+    assert len(r.step()["accepted"]) == 3
+    assert r.ledger_of(4)[71]["hold"] == 2 and r.ledger_of(4)[0]["hold"] == 20
+    assert 72 not in r.ledger_of(4)
+    r.step()
+    assert events == [("decide", 1), "allocate", 0, 1, 71, ("decide", 2), "allocate"]
+    assert r.ledger_of(4)[71]["hold"] == 1 and r.ledger_of(4)[72]["hold"] == 2
+    saved = json.loads(r.engine.snapshot())
+    assert not saved["book"]["orders"]
+    assert saved["business"]["employment"] == {"4": {"5": 1}}
+    debt = saved["business"]["debts"]["0"]
+    assert (debt["due"], debt["outstanding"]) == (4, 34)
+    r.mount({}, "market")
+    r.run(2)
+    assert r.ledger_of(3)[0]["hold"] == 30
+    r.engine.verify()

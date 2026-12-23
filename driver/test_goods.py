@@ -28,6 +28,7 @@ def world(tmp_path):
     wb.set_holding(1, 3, 5)
     wb.set_holding(2, 2, 7)
     p = tmp_path / "w.bin"
+    wb.configure(1, 2, {}, 0, {}, {}, {}, 0, 6, 1, (0, 1), {})
     wb.write(str(p))
     return p
 
@@ -81,7 +82,8 @@ def test_money_id_rejected_in_catalogue(tmp_path):
 
 
 def test_sparse_good_ids_and_duplicate(tmp_path):
-    wb = ese_kernel.WorldBuilder(2)
+    wb = ese_kernel.WorldBuilder(3)
+    wb.configure(1, 2, {}, 0, {}, {}, {}, 0, 6, 1, (0, 1), {})
     wb.add_good(2, [1], 7)
     wb.add_good(11, [1], 0)
     with pytest.raises(ValueError):

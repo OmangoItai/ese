@@ -23,12 +23,17 @@ def test_late_callback_error_rolls_back_whole_tick(make, tmp_path):
     assert runner.engine.snapshot() == before
     assert not log.exists()
 
+    # 回滚不把旧队列项带入下一轮；新一轮两项各执行一次。
+    out = runner.step()
+    assert out["proposed"] == 2 and len(out["accepted"]) == 2
+    assert seen == [10, 12, 10, 12]
+
 
 def test_pricing_error_preserves_value_error_boundary(make):
     def price(a, b):
         raise RuntimeError("pricing failed")
 
-    runner = make(price=price)
+    runner = make(pricing=price)
     before = runner.engine.snapshot()
     with pytest.raises(ValueError, match="pricing failed"):
         runner.step()
@@ -40,11 +45,11 @@ def test_checkpoint_preserves_each_tick_and_log(make, tmp_path, custom):
     policy = {"allocate": lambda mi: [Fill(3, 4, 71, 1, 10)]} if custom else {}
     left = make(duration=2, log=tmp_path / "left", **policy)
     right = make(duration=2, log=tmp_path / "right", **policy)
-    for t in range(5):
+    for t in range(1, 6):
         assert left.step() == right.step()
         assert left.engine.snapshot() == right.engine.snapshot()
         assert left.log.read_bytes() == right.log.read_bytes()
-        if t == 1:
+        if t == 2:
             saved = right.save(t, tmp_path / "state")
             right = TickRunner.load(saved, right.policy.functions, log=right.log, check=True)
             assert right.engine.snapshot().encode() == saved.read_bytes()
@@ -58,14 +63,13 @@ def test_invalid_world_and_snapshot_fail_before_policy_lookup():
         def custom(self):
             pytest.fail("策略读取早于输入校验")
 
-    view = kernel.OrderBookView(5, [])
+    view = kernel.WorldBuilder(5)
     with pytest.raises(ValueError, match="初始世界"):
-        kernel.Engine(view, Unavailable(), 0, "1", {}, True, None)
+        kernel.Engine(view, Unavailable(), 0, "1")
     with pytest.raises(ValueError):
         kernel.Engine.restore("invalid", Unavailable(), "1", True)
-    view.set_authorities(1, 2)
     with pytest.raises(ValueError, match="企业"):
-        kernel.Engine(view, Unavailable(), 0, "1", {}, True, ([1], {}, None, None, [], {}))
+        view.configure(1, 2, {}, 0, {}, {1: ([], 0)}, {}, 0, 6, 1, (0, 1), {})
 
 
 def test_package_imports_resume_top_level_snapshot(make, tmp_path, monkeypatch):
@@ -79,7 +83,7 @@ def test_package_imports_resume_top_level_snapshot(make, tmp_path, monkeypatch):
     original = make(duration=2, log=log)
     start = original.engine.snapshot()
     original.step()
-    path = original.save(0, tmp_path / "state")
+    path = original.save(1, tmp_path / "state")
     loaded = PackageRunner.load(path, original.policy.functions, log=log)
     original.log = None
     assert original.run(3) == loaded.run(3)

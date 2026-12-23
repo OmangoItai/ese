@@ -6,11 +6,13 @@ from dataclasses import dataclass
 
 class Listing(dict):
     def __init__(self, good_id, qty, price_min, price_max, deleted_at, *,
-                 seller_id=None, buyer_id=None):
+                 seller_id=None, buyer_id=None, duration=None):
         if bool(seller_id) == bool(buyer_id):
             raise ValueError("挂单只填自己一方")
         super().__init__(good_id=good_id, qty=qty, price_min=price_min,
                          price_max=price_max, deleted_at=deleted_at)
+        if duration is not None:
+            self["duration"] = duration
         if seller_id:
             self["seller_id"] = seller_id
         else:
@@ -18,18 +20,20 @@ class Listing(dict):
 
 
 class Fill(dict):
-    """自定义分配的拟成交记录，价格为单价。"""
-    def __init__(self, seller_id, buyer_id, good_id, qty, price):
+    """自定义分配的拟成交记录，现金另填借款期限，价格为每轮利率。"""
+    def __init__(self, seller_id, buyer_id, good_id, qty, price, duration=None):
         super().__init__(seller_id=seller_id, buyer_id=buyer_id,
                          good_id=good_id, qty=qty, price=price)
+        if duration is not None:
+            self["duration"] = duration
 
 
 class DecideDecl(dict):
-    """layoffs 每项为 (家庭 ID, 人数)，production 为 (配方 ID, 实际批量, 占用总人数)。"""
+    """layoffs 为裁员人数，production 为 (配方 ID, 计划产线倍数)。"""
 
-    def __init__(self, listings=(), cancels=(), layoffs=(), production=()):
+    def __init__(self, listings=(), cancels=(), layoffs=0, production=()):
         super().__init__(listings=list(listings), cancels=list(cancels),
-                         layoffs=list(layoffs), production=list(production))
+                         layoffs=layoffs, production=list(production))
 
 
 class RegulateDecl(dict):
@@ -43,4 +47,3 @@ class DecisionCtx:
     self_: object
     mi: object
     gov: object
-    noise: int | None = None

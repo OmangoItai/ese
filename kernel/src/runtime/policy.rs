@@ -3,10 +3,8 @@ use crate::{Fill, Listing, Order};
 use serde::Serialize;
 #[derive(Clone, Debug, Default)]
 pub struct Declarations {
-    pub(crate) layoffs: Vec<(u32, i64)>,
-    pub(crate) production: Vec<(u32, i64, i64)>,
-    pub(crate) fires: Vec<(u32, u32, i64)>,
-    pub(crate) starts: Vec<(u32, u32, i64, i64)>,
+    pub(crate) layoffs: i64,
+    pub(crate) production: Vec<(u32, i64)>,
     /// 主体要挂的单（还没进订单表）。
     pub listings: Vec<Listing>,
     /// 主体要撤的挂出单。
@@ -20,6 +18,44 @@ pub struct Declarations {
     pub bank_id: u32,
     /// 政府策略要写的 t+1 生效参数（命名与取值由政府策略决定，内核不预设）。
     pub gov_next: Vec<(String, i64)>,
+}
+
+/// design §2.5 的五个轮内队列；只在单轮调度内存在，不进入存档。
+#[derive(Default)]
+pub(crate) struct TickQueues {
+    pub(crate) loans: Vec<Proposal>,
+    pub(crate) layoffs: Vec<(u32, i64)>,
+    pub(crate) goods: Vec<Proposal>,
+    pub(crate) employment: Vec<Proposal>,
+    pub(crate) production: Vec<(u32, u32, i64)>,
+}
+
+impl TickQueues {
+    pub(crate) fn enqueue_fills(&mut self, fills: impl IntoIterator<Item = Proposal>) {
+        for fill in fills {
+            match fill.good_id {
+                0 => self.loans.push(fill),
+                1 => self.employment.push(fill),
+                _ => self.goods.push(fill),
+            }
+        }
+    }
+
+    pub(crate) fn proposed_len(&self) -> usize {
+        self.loans.len() + self.goods.len() + self.employment.len()
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.loans.clear();
+        self.layoffs.clear();
+        self.goods.clear();
+        self.employment.clear();
+        self.production.clear();
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.proposed_len() == 0 && self.layoffs.is_empty() && self.production.is_empty()
+    }
 }
 
 // 市场撮合附带两张挂单；用户直接分配的记录没有挂单来源。
@@ -38,6 +74,8 @@ pub(crate) struct Proposal {
     pub(crate) good_id: u32,
     pub(crate) qty: i64,
     pub(crate) price: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) duration: Option<u32>,
 }
 
 impl From<Fill> for Proposal {
@@ -52,6 +90,7 @@ impl From<Fill> for Proposal {
             good_id: f.good_id,
             qty: f.qty,
             price: f.price,
+            duration: f.duration,
         }
     }
 }
@@ -71,10 +110,12 @@ impl Proposal {
             qty,
             price,
             source: None,
+            duration: None,
         }
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct OrderView<'a> {
     pub order: &'a Order,
     pub pending: Option<&'a Pending>,
@@ -82,13 +123,13 @@ pub(crate) struct OrderView<'a> {
 
 pub(crate) struct Decision<'a> {
     pub entity: u32,
+    pub custom: bool,
     pub tick: u32,
     pub rows: Map<u32, [i64; 3]>,
     pub orders: Vec<OrderView<'a>>,
     pub mi: &'a Map<u32, i64>,
     pub gov: &'a Map<String, i64>,
     pub tax: (i64, i64),
-    pub draw: Option<u64>,
     pub business: BusinessView<'a>,
 }
 
@@ -102,7 +143,6 @@ pub(crate) struct EnterpriseView<'a> {
 pub(crate) trait Policy {
     type Error: From<String>;
     fn custom(&self) -> Result<bool, Self::Error>;
-    fn noisy_entities(&self, n: u32) -> Result<Vec<u32>, Self::Error>;
     fn decide(&self, input: Decision<'_>) -> Result<Declarations, Self::Error>;
     fn regulate(
         &self,
@@ -124,11 +164,49 @@ pub(crate) trait Policy {
         states: Map<u32, EnterpriseView<'_>>,
     ) -> Result<Vec<u32>, Self::Error>;
     fn rank_orders(&self, goods: Map<u64, u32>) -> Result<Option<[Vec<u64>; 3]>, Self::Error>;
-    fn price(&self, a: i64, b: i64) -> Result<(i64, i64), String>;
+    fn lending(&self, buyer: &Order, seller: &Order) -> Result<(i64, i64), String>;
+    fn pricing(&self, buyer: Decision<'_>, seller: Decision<'_>) -> Result<(i64, i64), String>;
     fn allocate(
         &self,
         mi: &Map<u32, i64>,
-        validate: impl Fn(usize, &Proposal) -> Result<(), String>,
+        validate: impl Fn(usize, &mut Proposal) -> Result<(), String>,
     ) -> Result<Vec<Proposal>, Self::Error>;
     fn admit(&self, proposal: &Proposal) -> Result<bool, Self::Error>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proposal(good_id: u32, price: i64) -> Proposal {
+        Proposal::custom(3, 4, good_id, 1, price)
+    }
+
+    #[test]
+    fn five_queues_classify_and_preserve_declaration_order() {
+        let mut queues = TickQueues::default();
+        assert!(queues.is_empty());
+        queues.layoffs.extend([(4, 1), (5, 2)]);
+        queues.production.extend([(4, 8, 2), (4, 9, 1)]);
+        queues.enqueue_fills([
+            proposal(2, 20),
+            proposal(0, 10),
+            proposal(1, 30),
+            proposal(0, 11),
+            proposal(3, 21),
+            proposal(1, 31),
+        ]);
+
+        let prices = |fills: &[Proposal]| fills.iter().map(|f| f.price).collect::<Vec<_>>();
+        assert_eq!(prices(&queues.loans), [10, 11]);
+        assert_eq!(prices(&queues.goods), [20, 21]);
+        assert_eq!(prices(&queues.employment), [30, 31]);
+        assert_eq!(queues.layoffs, [(4, 1), (5, 2)]);
+        assert_eq!(queues.production, [(4, 8, 2), (4, 9, 1)]);
+        assert_eq!(queues.proposed_len(), 6);
+
+        queues.clear();
+        assert!(queues.is_empty());
+        assert_eq!(queues.proposed_len(), 0);
+    }
 }

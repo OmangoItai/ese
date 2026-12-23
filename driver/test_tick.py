@@ -12,8 +12,8 @@ def test_nine_stages(make):
         seen.append(("decide", e))
         with pytest.raises(TypeError):
             c.gov["x"] = 3
-        assert c.gov.get("x") == (None if not c.t else 2)
-        if e not in (3, 4) or c.t:
+        assert c.gov.get("x") == (None if c.t == 1 else 2)
+        if e not in (3, 4) or c.t > 1:
             return {}
         return DecideDecl([Listing(71, 3, 15, 15, 2, seller_id=3) if e == 3
                            else Listing(71, 3, 15, 15, 2, buyer_id=4)])
@@ -23,7 +23,7 @@ def test_nine_stages(make):
             return value
         return fn
     r = make(0, decide=decide, order_due=due, regulate=mark("rules", RegulateDecl(gov_next={"x":2})),
-             price=mark("price",(0,1)), admit=mark("admit",True))
+             pricing=mark("price",(0,1)), admit=mark("admit",True))
     assert r.step()["cleared_now"] == [2]
     assert seen == [("due", ()), *(("decide", e) for e in range(1,6)), "rules",
                     "price", "admit", ("due", (2,))]
@@ -69,18 +69,18 @@ def test_invalid_due_permutation(make):
     r = make(order_due=lambda ids: [99,99])
     with pytest.raises(ValueError):
         r.step()
-    assert r.tick == 0
+    assert r.tick == 1
 
 
 def test_expiry_before_decision(make):
     def fn(c):
         if c.self_["entity_id"] != 3:
             return {}
-        if c.t:
+        if c.t > 1:
             assert c.self_["ledger"][71]["hold"] == 20
             assert not c.self_["orders"]
             return {}
-        return DecideDecl([Listing(71,5,1,2,1,seller_id=3)])
+        return DecideDecl([Listing(71,5,1,2,2,seller_id=3)])
     r = make(decide=fn)
     r.step()
     assert r.step()["expired"] == 1
@@ -90,7 +90,7 @@ def test_listing_never_reserves_stock(make):
     def fn(c):
         if c.self_["entity_id"] != 3:
             return {}
-        return DecideDecl([Listing(71,q,1,2,1,seller_id=3) for q in (2,22,1)])
+        return DecideDecl([Listing(71,q,1,2,2,seller_id=3) for q in (2,22,1)])
     r = make(decide=fn)
     assert r.step()["skipped"] == 0
     assert r.ledger_of(3)[71]["hold"] == 20
@@ -106,7 +106,7 @@ def test_all_cancellations_before_new_listings(make):
         if c.self_["entity_id"] != 3:
             return {}
         listing = Listing(71,10,1,2,4,seller_id=3)
-        return DecideDecl([listing], [0] if c.t else [])
+        return DecideDecl([listing], [0] if c.t > 1 else [])
     r = make(decide=decide)
     r.step()
     assert r.step()["skipped"] == 0

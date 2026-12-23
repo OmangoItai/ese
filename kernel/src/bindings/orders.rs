@@ -27,22 +27,6 @@ pub struct OrderBookView {
     government_id: u32,
 }
 
-impl OrderBookView {
-    pub(super) fn initial_state(
-        &self,
-        labels: std::collections::BTreeMap<u32, Vec<u32>>,
-    ) -> PyResult<crate::runtime::InitialState<'_>> {
-        crate::runtime::InitialState::new(
-            &self.ledger,
-            &self.book,
-            self.bank_id,
-            self.government_id,
-            labels,
-        )
-        .map_err(super::invalid)
-    }
-}
-
 #[pymethods]
 impl OrderBookView {
     #[new]
@@ -156,7 +140,7 @@ impl OrderBookView {
     ///
     /// 卖方只给 `seller_id`、买方只给 `buyer_id`；`side` 参数只用来决定填哪一栏。
     /// 挂单不需要事先认识对手——对手是撮合配出来的。
-    #[pyo3(signature = (id, side, good_id, qty, price_min, price_max, tick, deleted_at))]
+    #[pyo3(signature = (id, side, good_id, qty, price_min, price_max, tick, deleted_at, duration=None))]
     #[allow(clippy::too_many_arguments)]
     fn list(
         &mut self,
@@ -168,6 +152,7 @@ impl OrderBookView {
         price_max: i64,
         tick: u32,
         deleted_at: u32,
+        duration: Option<u32>,
     ) -> PyResult<u64> {
         if id == 0 || id >= self.ledger.n_entities() {
             return Err(PyValueError::new_err("挂单实体无效"));
@@ -183,6 +168,7 @@ impl OrderBookView {
             }
         };
         let listing = Listing {
+            duration,
             good_id,
             seller_id,
             buyer_id,
@@ -248,6 +234,9 @@ impl OrderBookView {
             d.set_item("good_id", good_id)?;
             d.set_item("qty", f.qty)?;
             d.set_item("price", f.price)?;
+            if let Some(n) = f.duration {
+                d.set_item("duration", n)?;
+            }
             fills.push(d);
         }
         Ok((fills, out.remaining))
@@ -281,6 +270,9 @@ impl OrderBookView {
                 d.set_item("good_id", g)?;
                 d.set_item("qty", f.qty)?;
                 d.set_item("price", f.price)?;
+                if let Some(n) = f.duration {
+                    d.set_item("duration", n)?;
+                }
                 fills.push(d);
             }
             res.push((g, fills));
@@ -376,11 +368,11 @@ impl OrderBookView {
     }
 
     /// 未结算成交单剩余量（A3 右侧）。
-    fn unsettled_remaining(&self) -> i64 {
+    fn unsettled_remaining(&self) -> i128 {
         self.book.unsettled_remaining()
     }
 
-    fn unsettled_remaining_by_good(&self) -> Vec<(u32, i64)> {
+    fn unsettled_remaining_by_good(&self) -> Vec<(u32, i128)> {
         self.book.unsettled_remaining_by_good()
     }
 
@@ -483,14 +475,47 @@ impl OrderBookView {
     }
 }
 pub(super) fn order_to_dict<'py>(py: Python<'py>, o: &Order) -> PyResult<&'py PyDict> {
+    project_order(py, o, false)
+}
+
+pub(super) fn project_order<'py>(
+    py: Python<'py>,
+    o: &Order,
+    business: bool,
+) -> PyResult<&'py PyDict> {
+    use crate::orders::{CashOrderView, GoodsOrderView, LaborOrderView};
     let d = PyDict::new(py);
     d.set_item("order_id", o.order_id)?;
     d.set_item("seller_id", o.seller_id)?;
     d.set_item("buyer_id", o.buyer_id)?;
     d.set_item("good_id", o.good_id)?;
-    d.set_item("qty", o.qty)?;
-    d.set_item("price_min", o.price_min)?;
-    d.set_item("price_max", o.price_max)?;
+    match (business, o.good_id) {
+        (false, _) => {
+            d.set_item("duration", o.duration)?;
+            d.set_item("qty", o.qty)?;
+            d.set_item("price_min", o.price_min)?;
+            d.set_item("price_max", o.price_max)?;
+        }
+        (true, 0) => {
+            let v = CashOrderView(o);
+            d.set_item("duration", v.duration())?;
+            d.set_item("principal", v.principal())?;
+            d.set_item("min_rate", v.min_rate())?;
+            d.set_item("max_rate", v.max_rate())?;
+        }
+        (true, 1) => {
+            let v = LaborOrderView(o);
+            d.set_item("headcount", v.headcount())?;
+            d.set_item("min_wage", v.min_wage())?;
+            d.set_item("max_wage", v.max_wage())?;
+        }
+        (true, _) => {
+            let v = GoodsOrderView(o);
+            d.set_item("quantity", v.quantity())?;
+            d.set_item("min_price", v.min_price())?;
+            d.set_item("max_price", v.max_price())?;
+        }
+    }
     d.set_item("created_at", o.created_at)?;
     d.set_item("deleted_at", o.deleted_at)?;
     d.set_item("status", o.status.name())?;

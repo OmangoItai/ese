@@ -16,7 +16,10 @@ impl PriceHook {
     }
     pub(crate) fn price(&self, a: &Order, b: &Order) -> i64 {
         let (lo, hi) = Order::intersection(a, b);
-        (lo as i128 + (hi as i128 - lo as i128) * self.0 as i128 / self.1 as i128) as i64
+        let (n, d) = (i128::from(self.0), i128::from(self.1));
+        // 两端均已按 p 或 r 缩放，凸组合仍在原 i64 区间内。
+        let value = crate::fixed::round_even(i128::from(lo) * (d - n) + i128::from(hi) * n, d);
+        i64::try_from(value).expect("区间内价格")
     }
 }
 
@@ -37,6 +40,8 @@ pub struct Fill {
     pub good_id: u32,
     pub qty: i64,
     pub price: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<u32>,
 }
 
 // 单商品调试接口。运行时对全部挂单统一排序，见 runtime/allocation.rs。
@@ -136,7 +141,7 @@ pub fn match_good_into(
         .filter_map(|id| book.get(id))
         .filter(|o| tick < o.deleted_at)
         .collect();
-    let result = match_ranked(orders, None, |a, b| Ok(hook.price(a, b)))?;
+    let result = match_ranked(orders, |_| None, |a, b| Ok(hook.price(a, b)))?;
     for fill in &result.fills {
         book.reserve_fill(reserves, fill);
     }
@@ -146,7 +151,7 @@ pub fn match_good_into(
 /// 只遍历一次已校验的序列。索引只查先前挂单中同物的对手，不决定遍历次序。
 pub(crate) fn match_ranked(
     orders: Vec<&Order>,
-    wage: Option<i64>,
+    wage: impl Fn(u32) -> Option<i64>,
     mut price_for: impl FnMut(&Order, &Order) -> Result<i64, String>,
 ) -> Result<MatchOutcome, String> {
     use std::collections::{BTreeMap, VecDeque};
@@ -163,10 +168,22 @@ pub(crate) fn match_ranked(
                 let i = opposite[pos];
                 let a = orders[i];
                 let (seller_id, buyer_id, _) = OrderBook::pair_of(a, b).ok_or("挂单方向无效")?;
+                let (ask, bid) = if selling { (b, a) } else { (a, b) };
                 let price = match good_id {
-                    0 => 0,
+                    0 => {
+                        let available = if selling { left[j] } else { left[i] };
+                        if available < bid.qty
+                            || bid.duration > ask.duration
+                            || !Order::intervals_overlap(ask, bid)
+                        {
+                            pos += 1;
+                            continue;
+                        }
+                        result.hook_calls += 1;
+                        price_for(bid, ask)?
+                    }
                     1 => {
-                        let w = wage.ok_or("未提供固定工资")?;
+                        let w = wage(buyer_id).ok_or("未提供固定工资")?;
                         let (lo, hi) = Order::intersection(a, b);
                         if w < lo || w > hi {
                             pos += 1;
@@ -189,8 +206,8 @@ pub(crate) fn match_ranked(
                 if left[i] == 0 {
                     opposite.remove(pos);
                 }
-                let (ask, bid) = if selling { (b, a) } else { (a, b) };
                 result.fills.push(Fill {
+                    duration: (good_id == 0).then_some(bid.duration),
                     seller_id,
                     buyer_id,
                     ask_order: ask.order_id,

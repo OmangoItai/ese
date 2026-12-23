@@ -58,6 +58,21 @@ impl GoodsCatalogue {
         Ok(())
     }
 
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        let mut expected = Self::new();
+        for (&good, labels) in &self.labels_by_good {
+            expected.register_good(good, labels, self.delivery_duration(good)?)?;
+        }
+        if self.n_goods != expected.n_goods
+            || self.labels_by_good != expected.labels_by_good
+            || self.goods_by_label != expected.goods_by_label
+            || self.delivery_durations != expected.delivery_durations
+        {
+            return Err("存档商品目录索引不一致".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn good_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.delivery_durations.keys().copied()
     }

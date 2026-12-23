@@ -15,6 +15,7 @@ pub const SINK_ENTITY_ID: u32 = 0;
 mod bindings;
 mod catalogue;
 mod clearing;
+mod fixed;
 mod ledger;
 mod market;
 mod ordering;
@@ -31,7 +32,7 @@ pub use market::{
 };
 pub use orders::{Listing, Order, OrderBook, OrderStatus};
 pub use runtime::Declarations;
-pub use world::{decode_world, encode_world, World, WORLD_VERSION};
+pub use world::{decode_world, encode_world, Definition, World, WORLD_VERSION};
 
 pub use bindings::{GoodView, LedgerView, OrderBookView, WorldBuilder};
 

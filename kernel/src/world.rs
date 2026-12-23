@@ -1,8 +1,100 @@
 use crate::{GoodsCatalogue, Ledger, MONEY_GOOD_ID, SINK_ENTITY_ID};
 /// 世界文件版本。与内核同版本读写；旧 `ESEWRLD1` / 旧 `.bin` 一律不兼容，报错。
-pub const WORLD_VERSION: u32 = 4;
+pub const WORLD_VERSION: u32 = 8;
 const WORLD_MAGIC: &[u8; 8] = b"ESEWRLD2";
-// ---------- 世界（goods 目录 + 账本 + 实体 id 水位） ----------
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap as Map;
+
+pub(crate) type Basket = Map<u32, i64>;
+pub(crate) type Enterprise = (Vec<u32>, i64);
+// 每倍投入、每倍产出、每倍人数、生产耗时。
+pub(crate) type Recipe = (Basket, Basket, i64, u32);
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Definition {
+    pub bank_id: u32,
+    pub government_id: u32,
+    pub labels: Map<u32, Vec<u32>>,
+    pub household_count: u32,
+    pub households: Map<u32, (i64, i64)>,
+    pub enterprises: Map<u32, Enterprise>,
+    pub recipes: Map<u32, Recipe>,
+    pub precision: u32,
+    pub rate_precision: u32,
+    pub pay_period: u32,
+    pub initial_mi: Basket,
+    pub tax_ratio: (i64, i64),
+}
+
+impl Definition {
+    pub fn validate(&self, n: u32, cat: &GoodsCatalogue) -> Result<(), String> {
+        let valid = |e| (1..n).contains(&e);
+        if !valid(self.bank_id) || !valid(self.government_id) || self.bank_id == self.government_id
+        {
+            return Err("银行与政府 ID 无效".into());
+        }
+        if self.labels.keys().any(|&e| !valid(e)) {
+            return Err("主体标签引用无效".into());
+        }
+        if self.pay_period == 0
+            || 10_i128.checked_pow(self.rate_precision).is_none()
+            || 10_i128.checked_pow(self.precision).is_none()
+            || self.tax_ratio.1 <= 0
+            || !(0..=self.tax_ratio.1).contains(&self.tax_ratio.0)
+        {
+            return Err("发薪周期、定点精度或初始税率无效".into());
+        }
+        if self
+            .initial_mi
+            .iter()
+            .any(|(&g, &price)| !cat.is_registered(g) || price < 0)
+        {
+            return Err("初始行情 initial_mi 商品引用或价格无效".into());
+        }
+        for (inputs, outputs, workers, _) in self.recipes.values() {
+            if *workers < 0 {
+                return Err("配方每倍所需人数不能为负".into());
+            }
+            if outputs.is_empty()
+                || inputs
+                    .iter()
+                    .chain(outputs)
+                    .any(|(&g, &q)| !cat.is_registered(g) || q <= 0)
+            {
+                return Err("配方商品引用或数量无效".into());
+            }
+        }
+        for (&e, (goods, wage)) in &self.enterprises {
+            if !valid(e)
+                || e == self.bank_id
+                || e == self.government_id
+                || *wage < 0
+                || goods
+                    .iter()
+                    .any(|g| !self.recipes.values().any(|r| r.1.contains_key(g)))
+            {
+                return Err(format!("企业 {e} 的 ID、工资或生产范围无效"));
+            }
+        }
+        if self.household_count as usize != self.households.len() {
+            return Err("户数与家庭 ID 数不一致".into());
+        }
+        for (&h, &(capacity, money)) in &self.households {
+            if !valid(h)
+                || h == self.bank_id
+                || h == self.government_id
+                || self.enterprises.contains_key(&h)
+                || money < 0
+                || capacity < 0
+            {
+                return Err(format!("家庭 {h} 的 ID、人口或存款无效"));
+            }
+        }
+        Ok(())
+    }
+}
+
 //
 // 库存不再是独立表：库存(e) 就是账本 (e, ·, hold) 的视图（design 1.2）。
 #[derive(Clone, Debug)]
@@ -10,6 +102,7 @@ pub struct World {
     pub catalogue: GoodsCatalogue,
     pub ledger: Ledger,
     n_entities: u32,
+    definition: Option<Definition>,
 }
 
 impl World {
@@ -18,8 +111,36 @@ impl World {
             catalogue: GoodsCatalogue::new(),
             ledger: Ledger::new(n_entities, SINK_ENTITY_ID),
             n_entities,
+            definition: None,
         }
     }
+    pub fn configure(&mut self, definition: Definition) -> Result<(), String> {
+        definition.validate(self.n_entities, &self.catalogue)?;
+        if self.definition.is_some() {
+            return Err("世界已配置".into());
+        }
+        for &h in definition.households.keys() {
+            if self.ledger.states_of(h, MONEY_GOOD_ID)[0] != 0 {
+                return Err(format!("家庭 {h} 重复登记存款"));
+            }
+        }
+        for (&h, &(_, money)) in &definition.households {
+            self.seed_money(h, money)?;
+        }
+        self.definition = Some(definition);
+        Ok(())
+    }
+
+    pub fn definition(&self) -> Result<&Definition, String> {
+        let def = self.definition.as_ref().ok_or("初始世界缺少定义")?;
+        for (&h, &(_, money)) in &def.households {
+            if self.ledger.states_of(h, MONEY_GOOD_ID)[0] != money {
+                return Err(format!("家庭 {h} 初始存款与账本不符"));
+            }
+        }
+        Ok(def)
+    }
+
     pub fn n_entities(&self) -> u32 {
         self.n_entities
     }
@@ -63,6 +184,13 @@ impl World {
         if entity_id == SINK_ENTITY_ID {
             return Err("sink 不能作为持有方".into());
         }
+        if self
+            .definition
+            .as_ref()
+            .is_some_and(|d| d.households.contains_key(&entity_id))
+        {
+            return Err("家庭存款已登记".into());
+        }
         if amount < 0 {
             return Err(format!("初始货币必须 >= 0，收到 {}", amount));
         }
@@ -80,6 +208,7 @@ impl World {
 //   [n_goods 段] good_id u32, delivery_duration u32, n_labels u32, labels u32 * n_labels |
 //   [账本段] n_rows u32, 每行: entity_id u32, n_items u32, (good_id u32, 三态 i64 * 3) * n_items
 //
+//   [定义段] 其余字节为 Definition 的 UTF-8 JSON。
 // 加载即重建两向索引，与逐条 register_good 等价。
 
 fn put_u32(out: &mut Vec<u8>, v: u32) {
@@ -115,7 +244,12 @@ impl<'a> Cursor<'a> {
     }
 }
 
-pub fn encode_world(w: &World) -> Vec<u8> {
+pub fn encode_world(w: &World) -> Result<Vec<u8>, String> {
+    let definition = w.definition()?;
+    definition.validate(w.n_entities, &w.catalogue)?;
+    if w.ledger.n_entities() != w.n_entities {
+        return Err("世界主体数与账本不一致".into());
+    }
     let mut out = Vec::new();
     out.extend_from_slice(WORLD_MAGIC);
     put_u32(&mut out, WORLD_VERSION);
@@ -158,7 +292,8 @@ pub fn encode_world(w: &World) -> Vec<u8> {
             }
         }
     }
-    out
+    serde_json::to_writer(&mut out, definition).map_err(|e| e.to_string())?;
+    Ok(out)
 }
 
 pub fn decode_world(bytes: &[u8]) -> Result<World, String> {
@@ -187,7 +322,7 @@ pub fn decode_world(bytes: &[u8]) -> Result<World, String> {
         let g = c.u32()?;
         let delivery_duration = c.u32()?;
         let n_labels = c.u32()?;
-        let mut labels = Vec::with_capacity(n_labels as usize);
+        let mut labels = Vec::new();
         for _ in 0..n_labels {
             labels.push(c.u32()?);
         }
@@ -236,8 +371,11 @@ pub fn decode_world(bytes: &[u8]) -> Result<World, String> {
                 .map_err(|err| format!("world 账本非法: {}", err))?;
         }
     }
-    if c.p != bytes.len() - 8 {
-        return Err("world file 尾部有多余字节".into());
-    }
+    let definition: Definition =
+        serde_json::from_slice(&c.b[c.p..]).map_err(|e| format!("世界定义无效 {e}"))?;
+    definition.validate(w.n_entities, &w.catalogue)?;
+    // 文件账本已经包含整户存款。
+    w.definition = Some(definition);
+    w.definition()?;
     Ok(w)
 }

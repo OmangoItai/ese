@@ -7,11 +7,11 @@ import pytest
 def test_unfunded_or_rejected_keeps_both_orders(make, goods, cash, allow):
     hooks = []
     r = make(holdings=[(3,71,goods),(4,0,cash),(1,71,100),(1,0,200)],
-             admit=lambda f: allow, price=lambda a,b: hooks.append((a,b)) or (1,2))
+             admit=lambda f: allow, pricing=lambda a,b: hooks.append((a["entity_id"], b["entity_id"])) or (1,2))
     before = json.loads(r.engine.snapshot())
     assert not r.step()["accepted"]
     after = json.loads(r.engine.snapshot())
-    assert hooks == [(10,10)]
+    assert hooks == [(4, 3)]
     assert after["ledger"] == before["ledger"]
     assert not after["pending"] and not after["mi"]
     assert [o["qty"] for o in after["book"]["orders"]] == [10,10]

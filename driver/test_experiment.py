@@ -2,7 +2,8 @@ from ese_driver import run, experiment
 
 
 def config(make):
-    return dict(world=dict(n_entities=6, goods=[(71, [], 1)], bank_id=1,
+    return dict(world=dict(initial_mi={}, household_count=0, households={}, enterprises={}, recipes={}, precision=0, rate_precision=6, pay_period=1,
+                           tax_ratio=(0, 1), labels={}, n_entities=6, goods=[(71, [], 1)], bank_id=1,
                            government_id=2, holdings=[(3,71,20),(4,0,200)]),
                 strategies=make().policy.functions, ticks=4)
 

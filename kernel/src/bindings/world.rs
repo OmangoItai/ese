@@ -1,6 +1,8 @@
+use crate::world::{Definition, Enterprise, Recipe};
 use crate::{encode_world, World, SINK_ENTITY_ID, USER_GOOD_ID_START};
 use pyo3::exceptions::{PyIOError, PyValueError};
 use pyo3::prelude::*;
+use std::collections::BTreeMap as Map;
 use std::fs;
 // ---------- PyO3：世界文件构造器 ----------
 //
@@ -10,7 +12,7 @@ use std::fs;
 /// 世界文件构造器。只做「登记 + 编码」，不做任何经济语义。
 #[pyclass(name = "WorldBuilder")]
 pub struct WorldBuilder {
-    world: World,
+    pub(super) world: World,
 }
 
 #[pymethods]
@@ -83,9 +85,59 @@ impl WorldBuilder {
             .map_err(PyValueError::new_err)
     }
 
-    /// 编码并写出世界文件，返回其 sha256（供报告 / 对照用）。
+    #[allow(clippy::too_many_arguments)]
+    fn configure(
+        &mut self,
+        bank_id: u32,
+        government_id: u32,
+        labels: Map<u32, Vec<u32>>,
+        household_count: u32,
+        households: Map<u32, (i64, i64)>,
+        enterprises: Map<u32, Enterprise>,
+        recipes: Map<u32, Recipe>,
+        precision: u32,
+        rate_precision: u32,
+        pay_period: u32,
+        tax_ratio: (i64, i64),
+        initial_mi: Map<u32, i64>,
+    ) -> PyResult<()> {
+        let def = Definition {
+            bank_id,
+            government_id,
+            labels,
+            household_count,
+            households,
+            enterprises,
+            recipes,
+            precision,
+            rate_precision,
+            pay_period,
+            tax_ratio,
+            initial_mi,
+        };
+        self.world.configure(def).map_err(super::invalid)
+    }
+
+    #[staticmethod]
+    fn load(path: &str) -> PyResult<Self> {
+        let bytes = fs::read(path).map_err(|e| PyIOError::new_err(e.to_string()))?;
+        Ok(Self {
+            world: crate::decode_world(&bytes).map_err(super::invalid)?,
+        })
+    }
+
+    fn labels(&self) -> PyResult<Map<u32, Vec<u32>>> {
+        Ok(self
+            .world
+            .definition()
+            .map_err(super::invalid)?
+            .labels
+            .clone())
+    }
+
+    /// 编码并写出世界文件，返回文件指纹。
     fn write(&self, path: &str) -> PyResult<String> {
-        let bytes = encode_world(&self.world);
+        let bytes = encode_world(&self.world).map_err(super::invalid)?;
         fs::write(path, &bytes).map_err(|e| PyIOError::new_err(e.to_string()))?;
         Ok(world_fingerprint(&bytes))
     }

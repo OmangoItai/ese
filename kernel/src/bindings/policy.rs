@@ -1,4 +1,4 @@
-use super::{invalid, order_to_dict, parse_decide, parse_gov_decl, record};
+use super::{invalid, orders::project_order, parse_decide, parse_gov_decl, record};
 use crate::runtime::{BusinessView, Decision, EnterpriseView, Policy, Proposal};
 use crate::Declarations;
 use pyo3::{
@@ -22,11 +22,30 @@ impl From<PyErr> for CallbackError {
 
 fn own<'py>(py: Python<'py>, view: BusinessView<'_>) -> PyResult<&'py PyDict> {
     let d = PyDict::new(py);
+    if let Some((goods, wage)) = view.enterprise {
+        d.set_item("production_goods", goods)?;
+        d.set_item("wage_per_tick", wage)?;
+    }
+    if let Some(income) = view.income {
+        d.set_item("income", income)?;
+    }
     d.set_item("debts", record(py, &view.debts)?)?;
     d.set_item("employment", view.employment)?;
     d.set_item("production", record(py, &view.production)?)?;
     d.set_item("payroll", record(py, &view.payroll)?)?;
     Ok(d)
+}
+
+fn subject(py: Python<'_>, input: Decision<'_>) -> PyResult<PyObject> {
+    let mut orders = Vec::new();
+    for view in input.orders {
+        let item = project_order(py, view.order, true)?;
+        if let Some(p) = view.pending {
+            item.set_item("pending", record(py, p)?)?;
+        }
+        orders.push(item);
+    }
+    Ok((input.entity, input.rows, orders, own(py, input.business)?).into_py(py))
 }
 
 impl Policy for PythonPolicy<'_> {
@@ -35,34 +54,20 @@ impl Policy for PythonPolicy<'_> {
     fn custom(&self) -> Result<bool, Self::Error> {
         Ok(self.0.getattr("custom")?.extract()?)
     }
-    fn noisy_entities(&self, n: u32) -> Result<Vec<u32>, Self::Error> {
-        Ok(self.0.call_method1("noisy_entities", (n,))?.extract()?)
-    }
     fn decide(&self, input: Decision<'_>) -> Result<Declarations, Self::Error> {
-        let py = self.0.py();
-        let mut orders = Vec::new();
-        for view in input.orders {
-            let item = order_to_dict(py, view.order)?;
-            if let Some(p) = view.pending {
-                item.set_item("pending", record(py, p)?)?;
-            }
-            orders.push(item);
-        }
+        let tick = input.tick;
+        let custom = input.custom;
         let ret = self.0.call_method1(
             "decide",
             (
-                input.entity,
-                input.tick,
-                input.rows,
-                orders,
+                tick,
                 input.mi.clone(),
                 input.gov.clone(),
                 input.tax,
-                input.draw,
-                own(py, input.business)?,
+                subject(self.0.py(), input)?,
             ),
         )?;
-        Ok(parse_decide(ret, input.tick)?)
+        Ok(parse_decide(ret, tick, custom)?)
     }
     fn regulate(
         &self,
@@ -112,16 +117,28 @@ impl Policy for PythonPolicy<'_> {
             self.0.call_method1("rank_orders", (goods,))?.extract()?;
         Ok(ranked.map(|(cash, labour, goods)| [cash, labour, goods]))
     }
-    fn price(&self, a: i64, b: i64) -> Result<(i64, i64), String> {
+    fn lending(&self, buyer: &crate::Order, seller: &crate::Order) -> Result<(i64, i64), String> {
+        let view = |o| project_order(self.0.py(), o, true).map_err(|e| e.to_string());
         self.0
-            .call_method1("price", (a, b))
+            .call_method1("lending", (view(buyer)?, view(seller)?))
+            .and_then(|r| r.extract())
+            .map_err(|e| e.to_string())
+    }
+    fn pricing(&self, buyer: Decision<'_>, seller: Decision<'_>) -> Result<(i64, i64), String> {
+        let py = self.0.py();
+        let args = (
+            subject(py, buyer).map_err(|e| e.to_string())?,
+            subject(py, seller).map_err(|e| e.to_string())?,
+        );
+        self.0
+            .call_method1("pricing", args)
             .and_then(|r| r.extract())
             .map_err(|e| e.to_string())
     }
     fn allocate(
         &self,
         mi: &Map<u32, i64>,
-        validate: impl Fn(usize, &Proposal) -> Result<(), String>,
+        validate: impl Fn(usize, &mut Proposal) -> Result<(), String>,
     ) -> Result<Vec<Proposal>, Self::Error> {
         let result = self.0.call_method1("allocate", (mi.clone(),))?;
         let rows = result
@@ -133,9 +150,6 @@ impl Policy for PythonPolicy<'_> {
             .map(|(i, row)| {
                 let bad = || invalid(format!("allocate[{i}] 拟成交字段或取值非法"));
                 let d = row.downcast::<PyDict>().map_err(|_| bad())?;
-                if d.len() != 5 {
-                    return Err(bad());
-                }
                 let field = |key: &str| -> PyResult<i64> {
                     let value = d.get_item(key)?.ok_or_else(bad)?;
                     if !value.is_exact_instance_of::<pyo3::types::PyLong>() {
@@ -150,8 +164,14 @@ impl Policy for PythonPolicy<'_> {
                 let qty = field("qty")?;
                 let price = field("price")?;
 
-                let proposal = Proposal::custom(seller_id, buyer_id, good_id, qty, price);
-                validate(i, &proposal).map_err(invalid)?;
+                let mut proposal = Proposal::custom(seller_id, buyer_id, good_id, qty, price);
+                if d.len() != if good_id == 0 { 6 } else { 5 } {
+                    return Err(bad());
+                }
+                if good_id == 0 {
+                    proposal.duration = Some(id("duration")?);
+                }
+                validate(i, &mut proposal).map_err(invalid)?;
                 Ok(proposal)
             })
             .collect::<PyResult<Vec<_>>>()

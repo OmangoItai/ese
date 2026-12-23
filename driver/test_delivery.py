@@ -18,18 +18,18 @@ def test_both_sides_settle_once(make, duration):
 def test_wait_then_cancel_preserves_invoice(make):
     def decide(c):
         e = c.self_["entity_id"]
-        if e == 3 and not c.t:
+        if e == 3 and c.t == 1:
             return DecideDecl([Listing(71, 8, 1, 3, 7, seller_id=e)])
-        if e == 4 and c.t == 2:
+        if e == 4 and c.t == 3:
             return DecideDecl([Listing(71, 5, 2, 2, 7, buyer_id=e)])
-        if e == 3 and c.t == 3:
+        if e == 3 and c.t == 4:
             return DecideDecl(cancels=[0])
         return {}
     r = make(2, decide=decide)
     r.run(3)
     a, b = json.loads(r.engine.snapshot())["book"]["orders"]
-    assert (a["qty"], a["created_at"], a["deleted_at"], a["price_min"], a["price_max"]) == (3, 0, 7, 1, 3)
-    assert (b["created_at"], b["deleted_at"]) == (2, 4)
+    assert (a["qty"], a["created_at"], a["deleted_at"], a["price_min"], a["price_max"]) == (3, 1, 7, 1, 3)
+    assert (b["created_at"], b["deleted_at"]) == (3, 5)
     r.step()
-    assert r.due_at(4) == [2]
+    assert r.due_at(5) == [2]
     assert r.step()["cleared_past"] == [2]

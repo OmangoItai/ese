@@ -38,10 +38,12 @@ impl State {
         let actual = totals(&self.ledger);
         let mut expected = self.initial.clone();
         for (&g, &v) in &self.business.inputs {
-            *expected.entry(g).or_default() -= v;
+            let total = expected.entry(g).or_default();
+            *total = total.checked_sub(v).ok_or("A2 累计溢出")?;
         }
         for (&g, &v) in &self.business.outputs {
-            *expected.entry(g).or_default() += v;
+            let total = expected.entry(g).or_default();
+            *total = total.checked_add(v).ok_or("A2 累计溢出")?;
         }
         expected.retain(|_, v| *v != 0);
         if actual != expected {
@@ -72,6 +74,8 @@ impl State {
                 .get(&id)
                 .ok_or_else(|| invalid(format!("A3 缺少在途记录 {id}")))?;
             if o.deleted_at != t
+                || !(1..self.ledger.n_entities()).contains(&o.seller_id)
+                || !(1..self.ledger.n_entities()).contains(&o.buyer_id)
                 || o.good_id < 2
                 || o.price_min != o.price_max
                 || o.qty <= 0
@@ -80,7 +84,7 @@ impl State {
                     != Some(t)
                 || o.status != OrderStatus::Filled
                 || p.goods != o.qty
-                || p.net as i128 + p.tax as i128 != o.price_min as i128 * o.qty as i128
+                || p.net as i128 + p.tax as i128 != self.gross(o.qty, o.price_min)? as i128
                 || p.goods < 0
                 || p.net < 0
                 || p.tax < 0
@@ -112,12 +116,10 @@ mod tests {
         let mut state = State {
             version: WORLD_VERSION,
             tick: 0,
-            bank: 1,
-            government: 2,
             ledger: Ledger::new(3, 0),
             book: OrderBook::new(GoodsCatalogue::new()),
             clearing: ClearingTable::new(),
-            business: Default::default(),
+            business: super::super::Business::new(crate::tests::definition()),
             pending: Map::new(),
             tax: (0, 1),
             gov: Map::new(),
@@ -126,7 +128,7 @@ mod tests {
             mi: Map::new(),
             strategy_version: String::new(),
             custom: false,
-            labels: Map::new(),
+            initial_hold: vec![],
             initial: Map::from([(0, 1)]),
             moves: vec![],
         };

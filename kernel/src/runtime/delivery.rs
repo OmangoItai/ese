@@ -18,10 +18,7 @@ impl State {
             let o = self.book.take_filled(id)?;
             self.transfer(Ledger::t3_settle(o.buyer_id, o.good_id, p.goods))?;
             self.transfer(Ledger::t3_settle(o.seller_id, 0, p.net))?;
-            self.ledger.bump_settled(o.seller_id);
-            if o.buyer_id != o.seller_id {
-                self.ledger.bump_settled(o.buyer_id);
-            }
+            self.ledger.record_delivery(o.seller_id, o.buyer_id)?;
             self.clearing.remove(self.tick, id);
         }
         Ok(order)
@@ -47,8 +44,13 @@ impl State {
             .deleted_at;
         self.transfer(Ledger::t2_fill(f.seller_id, f.good_id, f.qty))?;
         self.transfer(Ledger::t2_fill(f.buyer_id, 0, gross))?;
-        let tax = (gross as i128 * self.tax.0 as i128 / self.tax.1 as i128) as i64;
-        self.transfer(Ledger::t4_tax(self.government, tax))?;
+        let tax = i64::try_from(crate::fixed::tax(
+            i128::from(f.qty) * i128::from(f.price),
+            10_i128.pow(self.business.definition.precision),
+            self.tax,
+        ))
+        .map_err(|_| invalid("税额溢出"))?;
+        self.transfer(Ledger::t4_tax(self.business.definition.government_id, tax))?;
         self.clearing.insert(due, id);
         self.pending.insert(
             id,

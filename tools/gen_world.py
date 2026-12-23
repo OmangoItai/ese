@@ -35,6 +35,9 @@ def build(n_entities, n_goods, seed):
         g = (e % n_goods) + 2
         qty = 10 * ((e * 7 + seed) % 5 + 1)
         wb.set_holding(e, g, qty)
+    # 开发模板显式给出各商品初始报价，内核不补价。
+    initial_mi = {g: 1 for g in range(2, n_goods + 2)}
+    wb.configure(1, 2, {}, 0, {}, {}, {}, 0, 6, 1, (0, 1), initial_mi)
     return wb
 
 
@@ -46,8 +49,8 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args()
 
-    if a.n < 2:
-        sys.exit("n_entities 至少为 2（0 留给 sink）")
+    if a.n < 3 or a.goods < 1:
+        sys.exit("至少需要 sink、银行、政府和一种商品")
     wb = build(a.n, a.goods, a.seed)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     fp = wb.write(a.out)

@@ -1,4 +1,4 @@
-use super::{invalid, policy::PythonPolicy, record, OrderBookView};
+use super::{invalid, policy::PythonPolicy, record, WorldBuilder};
 use crate::{
     runtime::{Accepted, LogMove, Policy, State, TickReport},
     STATE_NAMES,
@@ -7,7 +7,6 @@ use pyo3::{
     prelude::*,
     types::{PyDict, PyList},
 };
-use std::collections::BTreeMap as Map;
 
 #[pyclass]
 pub(super) struct Engine {
@@ -16,29 +15,21 @@ pub(super) struct Engine {
 }
 #[pymethods]
 impl Engine {
-    // 兼容已有 Engine 构造签名。
-    #[allow(clippy::too_many_arguments)]
     #[new]
     fn new(
         py: Python,
-        view: &OrderBookView,
+        builder: &WorldBuilder,
         policy: PyObject,
         seed: u64,
         version: String,
-        labels: Map<u32, Vec<u32>>,
-        full: bool,
-        business: &PyAny,
     ) -> PyResult<Self> {
-        let initial = view.initial_state(labels)?;
         let state = State::new(
-            initial,
+            &builder.world,
             seed,
             version,
             &PythonPolicy(policy.as_ref(py)),
-            business.extract()?,
         )
         .map_err(|e| e.0)?;
-        let _ = full; // 保留旧调用签名，自动断言由构建模式决定。
         Ok(Self { state, policy })
     }
     fn mount(&mut self, py: Python, policy: PyObject, version: String) -> PyResult<PyObject> {

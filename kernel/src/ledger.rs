@@ -102,6 +102,21 @@ impl Ledger {
         self.rows.len() as u32
     }
 
+    pub(crate) fn validate_layout(&self) -> Result<(), String> {
+        if self.sink != crate::SINK_ENTITY_ID
+            || self.settled_count.len() != self.rows.len()
+            || self.rows.iter().any(|row| {
+                row.iter().any(Slot::is_empty)
+                    || row
+                        .windows(2)
+                        .any(|pair| pair[0].good_id >= pair[1].good_id)
+            })
+        {
+            return Err("存档账本行或交付计数无效".into());
+        }
+        Ok(())
+    }
+
     pub fn move_count(&self) -> u64 {
         self.move_count
     }
@@ -113,10 +128,25 @@ impl Ledger {
             .unwrap_or(0)
     }
 
-    pub fn bump_settled(&mut self, entity_id: u32) {
-        if let Some(x) = self.settled_count.get_mut(entity_id as usize) {
-            *x += 1;
-        }
+    fn next_settled(&self, id: u32) -> Result<u64, String> {
+        self.settled_count
+            .get(id as usize)
+            .ok_or("结算主体越界")?
+            .checked_add(1)
+            .ok_or_else(|| "交付计数溢出".into())
+    }
+
+    pub fn bump_settled(&mut self, entity_id: u32) -> Result<(), String> {
+        self.settled_count[entity_id as usize] = self.next_settled(entity_id)?;
+        Ok(())
+    }
+
+    pub(crate) fn record_delivery(&mut self, seller: u32, buyer: u32) -> Result<(), String> {
+        let a = self.next_settled(seller)?;
+        let b = self.next_settled(buyer)?;
+        self.settled_count[seller as usize] = a;
+        self.settled_count[buyer as usize] = b;
+        Ok(())
     }
 
     // ---- 读 ----
@@ -171,12 +201,15 @@ impl Ledger {
     }
 
     /// 成本 O(实体数)，本步只在验收里用；A2 全表检查在第 6 步接。
-    pub fn total_in_circulation(&self, good_id: u32) -> i64 {
+    pub fn total_in_circulation(&self, good_id: u32) -> i128 {
         self.rows
             .iter()
             .map(
                 |row| match row.binary_search_by_key(&good_id, |s| s.good_id) {
-                    Ok(pos) => row[pos].bal[HOLD as usize] + row[pos].bal[IN_TRANSIT as usize],
+                    Ok(pos) => {
+                        row[pos].bal[HOLD as usize] as i128
+                            + row[pos].bal[IN_TRANSIT as usize] as i128
+                    }
                     Err(_) => 0,
                 },
             )
@@ -361,6 +394,10 @@ impl Ledger {
         #[cfg(debug_assertions)]
         let before_sum = before_from as i128 + before_to as i128;
 
+        let move_count = self.move_count.checked_add(1).ok_or_else(|| MoveError {
+            kind: m.kind,
+            detail: "搬运计数溢出".into(),
+        })?;
         // ---- 写两格 ----
         self.write_raw(m.from, -m.qty);
         self.write_raw(m.to, m.qty);
@@ -407,7 +444,7 @@ impl Ledger {
             }
         }
 
-        self.move_count += 1;
+        self.move_count = move_count;
         Ok(())
     }
 

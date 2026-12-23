@@ -146,7 +146,7 @@ def test_no_key_surface_on_order_book(b):
     oid = sell(b, 1, 11, 10, 100, 200)
     assert set(b.get(oid)) == {
         "order_id", "seller_id", "buyer_id", "good_id", "qty",
-        "price_min", "price_max", "created_at", "deleted_at",
+        "price_min", "price_max", "duration", "created_at", "deleted_at",
         "status",
     }
     assert not hasattr(b, "key") and not hasattr(b, "keys")
@@ -167,7 +167,7 @@ def test_rank_orders_rejects_invalid_before_pricing(make, bad):
     def forbidden(*args):
         pytest.fail("完整校验排序后才能定价和准入")
 
-    r = make(rank_orders=lambda ids, goods: bad, price=forbidden, admit=forbidden)
+    r = make(rank_orders=lambda ids, goods: bad, pricing=forbidden, admit=forbidden)
     before = r.engine.snapshot()
     with pytest.raises(ValueError, match="rank_orders"):
         r.step()
@@ -178,18 +178,19 @@ def test_rank_orders_called_once_across_all_categories():
     from tick_runner import TickRunner, DecideDecl, Listing
     calls, proposed = [], []
     world = dict(n_entities=7, bank_id=1, government_id=2, goods=[(5, [], 0), (2, [], 0)],
-                 enterprises=[4], workers={6: 1}, wage_per_tick=5, pay_period=1)
+                 enterprises={4: ([], 5)}, initial_mi={}, household_count=1, households={6: (1, 0)}, labels={}, holdings=[], recipes={},
+                 precision=0, rate_precision=6, tax_ratio=(0, 1), pay_period=1)
 
     def decide(c):
         e = c.self_["entity_id"]
-        if c.t:
+        if c.t > 1:
             return {}
         if e == 3:
-            return DecideDecl([Listing(g, 1, 0, 0, 1, seller_id=e) for g in (2, 5, 5, 0)])
+            return DecideDecl([Listing(g, 1, 0, 0, 2, seller_id=e, duration=1 if g == 0 else None) for g in (2, 5, 5, 0)])
         if e == 4:
-            return DecideDecl([Listing(g, 1, 0, 5, 1, buyer_id=e) for g in (2, 5, 5, 0, 1)])
+            return DecideDecl([Listing(g, 1, 0, 5, 2, buyer_id=e, duration=1 if g == 0 else None) for g in (2, 5, 5, 0, 1)])
         if e == 6:
-            return DecideDecl([Listing(1, 1, 5, 5, 1, seller_id=e)])
+            return DecideDecl([Listing(1, 1, 5, 5, 2, seller_id=e)])
         return {}
 
     def rank(ids, goods):
@@ -206,7 +207,7 @@ def test_rank_orders_called_once_across_all_categories():
         return False
 
     r = TickRunner(world, dict(decide=decide, rank_orders=rank, admit=admit,
-                               price=lambda a, b: (1, 2)))
+                               pricing=lambda a, b: (1, 2)))
     r.run(2)
     assert calls == [tuple(range(10)), ()]
     assert proposed == [(0, 3, 7), (1, 9, 8), (5, 2, 6), (2, 0, 4), (5, 1, 5)]

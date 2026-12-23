@@ -1,95 +1,84 @@
 use super::checks::totals;
-use super::{invalid, Business, BusinessConfig, KernelResult, LogMove, Map, Policy, State};
-use crate::{ClearingTable, Ledger, OrderBook, WORLD_VERSION};
-
-pub(crate) struct InitialState<'a> {
-    ledger: &'a Ledger,
-    book: &'a OrderBook,
-    bank_id: u32,
-    government_id: u32,
-    labels: Map<u32, Vec<u32>>,
-}
-
-impl<'a> InitialState<'a> {
-    pub(crate) fn new(
-        ledger: &'a Ledger,
-        book: &'a OrderBook,
-        bank_id: u32,
-        government_id: u32,
-        labels: Map<u32, Vec<u32>>,
-    ) -> KernelResult<Self> {
-        let n = ledger.n_entities();
-        if bank_id == 0
-            || government_id == 0
-            || bank_id >= n
-            || government_id >= n
-            || !book.is_empty()
-            || labels.keys().any(|&e| e == 0 || e >= n)
-        {
-            return Err(invalid("初始世界或机构 ID 无效"));
-        }
-        Ok(Self {
-            ledger,
-            book,
-            bank_id,
-            government_id,
-            labels,
-        })
-    }
-}
-
+use super::{invalid, Business, KernelResult, LogMove, Map, Policy, State};
+use crate::{ClearingTable, OrderBook, World, WORLD_VERSION};
 impl State {
     pub(crate) fn new<P: Policy>(
-        view: InitialState<'_>,
+        world: &World,
         seed: u64,
         version: String,
         policy: &P,
-        business: BusinessConfig,
     ) -> Result<Self, P::Error> {
-        let n = view.ledger.n_entities();
-        let state = State {
+        let def = world.definition()?;
+        let mut state = State {
             version: WORLD_VERSION,
-            tick: 0,
-            bank: view.bank_id,
-            government: view.government_id,
-            ledger: view.ledger.clone(),
-            book: view.book.clone(),
+            tick: 1,
+            ledger: world.ledger.clone(),
+            book: OrderBook::new(world.catalogue.clone()),
             clearing: ClearingTable::new(),
-            business: Business::new(
-                business,
-                n,
-                view.bank_id,
-                view.government_id,
-                view.book.catalogue(),
-            )?,
+            business: Business::new(def.clone()),
             pending: Map::new(),
-            tax: (0, 1),
+            tax: def.tax_ratio,
             gov: Map::new(),
             seed,
             seq: 0,
-            mi: Map::new(),
+            // TODO(design §3.2): gi 的发布、加噪及存档规则待定。
+            mi: def.initial_mi.clone(),
             strategy_version: version,
-            custom: policy.custom()?,
-            labels: view.labels,
-            initial: totals(view.ledger),
+            custom: false,
+            initial_hold: world.ledger.slots().map(|(e, g, b)| (e, g, b[0])).collect(),
+            initial: totals(&world.ledger),
             moves: vec![],
         };
 
         state.validate()?;
+        state.custom = policy.custom()?;
         Ok(state)
     }
     fn validate(&self) -> KernelResult<()> {
-        if self.tax.1 <= 0
-            || self.tax.0 < 0
-            || self.tax.0 > self.tax.1
-            || self.bank == 0
-            || self.government == 0
-            || self.bank == self.government
-            || self.bank.max(self.government) >= self.ledger.n_entities()
+        if self.tick == 0
+            || (self.tick == 1 && self.mi != self.business.definition.initial_mi)
+            || self
+                .mi
+                .iter()
+                .any(|(&g, &p)| !self.book.catalogue().is_registered(g) || p < 0)
         {
-            return Err(invalid("机构或税率无效"));
+            return Err(invalid("轮次或行情无效"));
         }
-        self.book.validate_expiry(self.tick)?;
+        if self.tax.1 <= 0 || self.tax.0 < 0 || self.tax.0 > self.tax.1 {
+            return Err(invalid("税率无效"));
+        }
+        self.ledger.validate_layout()?;
+        self.book.validate_snapshot(self.tick)?;
+        self.business
+            .definition
+            .validate(self.ledger.n_entities(), self.book.catalogue())?;
+        let mut initial = Map::<u32, i128>::new();
+        let mut last = None;
+        for &(e, g, q) in &self.initial_hold {
+            if e == 0
+                || e >= self.ledger.n_entities()
+                || q <= 0
+                || (g != 0 && !self.book.catalogue().is_registered(g))
+                || last.is_some_and(|prev| prev >= (e, g))
+            {
+                return Err(invalid("初始持有量无效"));
+            }
+            *initial.entry(g).or_default() += q as i128;
+            last = Some((e, g));
+        }
+        for (&h, &(_, money)) in &self.business.definition.households {
+            let cash = self
+                .initial_hold
+                .binary_search_by_key(&(h, 0), |&(e, g, _)| (e, g))
+                .map(|i| self.initial_hold[i].2)
+                .unwrap_or(0);
+            if cash != money {
+                return Err(invalid("家庭初始存款与初始持有量不符"));
+            }
+        }
+        if initial != self.initial {
+            return Err(invalid("初始持有量与初始总量不符"));
+        }
         self.validate_business()?;
         self.verify()
     }
@@ -102,16 +91,16 @@ impl State {
         policy: &P,
     ) -> Result<Self, P::Error> {
         let state: State = serde_json::from_str(data).map_err(invalid)?;
-        if state.custom != policy.custom()?
-            || (state.custom && !state.book.open_orders().is_empty())
-        {
-            return Err(invalid("存档与策略分配模式不一致").into());
-        }
         if state.version != WORLD_VERSION || version != state.strategy_version {
             return Err(invalid("世界或策略版本不一致").into());
         }
 
         state.validate()?;
+        if state.custom != policy.custom()?
+            || (state.custom && !state.book.open_orders().is_empty())
+        {
+            return Err(invalid("存档与策略分配模式不一致").into());
+        }
         Ok(state)
     }
 

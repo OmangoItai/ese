@@ -4,23 +4,37 @@ impl State {
     pub(in crate::runtime) fn validate_business(&self) -> KernelResult<()> {
         let b = &self.business;
         let n = self.ledger.n_entities();
-        let valid = |e: u32| e > 0 && e < n && e != self.bank;
-        if !b.bankrupt.is_subset(&b.enterprises)
-            || b.enterprises
-                .iter()
-                .chain(b.workers.keys())
-                .any(|&e| !valid(e) || e == self.government)
-            || b.period == Some(0)
-            || b.wage.is_some() != b.period.is_some()
-            || b.wage.is_some_and(|w| w < 0)
+        let period = b.definition.pay_period;
+        let last_payday = self.tick.saturating_sub(1) / period * period;
+        let valid = |e: u32| e > 0 && e < n && e != self.business.definition.bank_id;
+        if b.bankrupt
+            .iter()
+            .any(|id| !b.definition.enterprises.contains_key(id))
             || b.debts.iter().any(|(&id, d)| {
-                id >= b.next_debt || !valid(d.debtor) || !valid(d.creditor) || d.outstanding <= 0
+                id >= b.next_debt
+                    || !valid(d.debtor)
+                    || !valid(d.creditor)
+                    || d.due == 0
+                    || d.outstanding <= 0
+                    || (d.wage
+                        && (!b.household(d.creditor)
+                            || !b.definition.enterprises.contains_key(&d.debtor)
+                            || d.due >= self.tick
+                            || d.due % period != 0))
             })
+            || b.income
+                .iter()
+                .any(|(&h, &v)| !valid(h) || !b.household(h) || v < 0)
+            || b.payroll
+                .windows(2)
+                .any(|w| (w[0].enterprise, w[0].household) >= (w[1].enterprise, w[1].household))
             || b.payroll.iter().any(|p| {
-                !b.enterprises.contains(&p.enterprise)
-                    || !b.workers.contains_key(&p.household)
-                    || p.earned <= 0
-                    || p.due < self.tick
+                !b.definition.enterprises.contains_key(&p.enterprise)
+                    || !valid(p.household)
+                    || !b.household(p.household)
+                    || p.earned < 0
+                    || p.last < last_payday
+                    || p.last >= self.tick
             })
             || b.inputs
                 .iter()
@@ -31,13 +45,20 @@ impl State {
         }
         let mut used = Map::<u32, i128>::new();
         for (&e, m) in &b.employment {
-            if !b.enterprises.contains(&e) || b.wage.is_none() {
+            if !b.definition.enterprises.contains_key(&e) {
                 return Err(invalid("雇佣主体无效"));
             }
             for (&h, &q) in m {
                 let total = used.entry(h).or_default();
                 *total += q as i128;
-                if q <= 0 || *total > b.workers.get(&h).copied().unwrap_or(0) as i128 {
+                if !valid(h)
+                    || !b.household(h)
+                    || q <= 0
+                    || *total > i128::from(b.definition.households[&h].0)
+                    || b.payroll
+                        .binary_search_by_key(&(e, h), |p| (p.enterprise, p.household))
+                        .is_err()
+                {
                     return Err(invalid("就业人数无效"));
                 }
             }
@@ -47,14 +68,26 @@ impl State {
             if t.due < self.tick
                 || t.batches <= 0
                 || t.workers < 0
-                || !b.enterprises.contains(&t.enterprise)
-                || !b.recipes.contains_key(&t.recipe)
+                || !b.definition.enterprises.contains_key(&t.enterprise)
+                || !b.definition.recipes.contains_key(&t.recipe)
             {
                 return Err(invalid("在制任务无效"));
             }
+            let (_, outputs, staff, duration) = &b.definition.recipes[&t.recipe];
+            if staff.checked_mul(t.batches) != Some(t.workers)
+                || *duration == 0
+                || t.due
+                    .checked_sub(*duration)
+                    .map_or(true, |start| start == 0 || start >= self.tick)
+                || outputs
+                    .keys()
+                    .any(|g| !b.definition.enterprises[&t.enterprise].0.contains(g))
+            {
+                return Err(invalid("在制任务配方或用工无效"));
+            }
             *assigned.entry(t.enterprise).or_default() += t.workers as i128;
         }
-        for &e in &b.enterprises {
+        for &e in b.definition.enterprises.keys() {
             let count = b.employed(e)? as i128;
             let required = assigned.get(&e).copied().unwrap_or(0);
             if count < required || (b.bankrupt.contains(&e) && count != required) {
@@ -70,11 +103,11 @@ impl State {
                 || (o.seller_id != 0 && o.buyer_id != 0)
                 || (o.good_id == 1
                     && if o.seller_id != 0 {
-                        !b.workers.contains_key(&e)
+                        !b.household(e)
                     } else {
-                        !b.enterprises.contains(&e)
+                        !b.definition.enterprises.contains_key(&e)
                     })
-                || (o.good_id == 0 && e == self.bank)
+                || (o.good_id == 0 && e == self.business.definition.bank_id)
                 || (o.good_id >= 2 && !self.book.catalogue().is_registered(o.good_id))
             {
                 return Err(invalid("存档挂单无效"));

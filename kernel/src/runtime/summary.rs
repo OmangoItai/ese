@@ -54,9 +54,11 @@ impl State {
         self.mi.clear();
         for (g, (sum, n)) in stats {
             let noise = self.draw()?;
-            let mean = (sum / n) as i64;
+            let offset = i128::from(noise % 3) - 1;
+            let total = sum.checked_add(offset * n).ok_or("行情累计溢出")?;
+            let noisy = crate::fixed::round_even(total, n).max(0);
             self.mi
-                .insert(g, mean.saturating_add((noise % 3) as i64 - 1).max(0));
+                .insert(g, i64::try_from(noisy).map_err(|_| invalid("行情溢出"))?);
         }
         Ok(())
     }

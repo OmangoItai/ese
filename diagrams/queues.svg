@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" font-family="Microsoft YaHei, sans-serif" viewBox="0 0 1200 720">
+<rect x="0" y="0" width="1200" height="720" fill="#F6F9FC"/>
+<rect x="0" y="0" width="1200" height="8" fill="#00766B"/>
+<text x="52" y="57.95" font-size="17" fill="#00766B" font-weight="700" text-anchor="start">ESE   /   KERNEL     +     DESIGN  §3.1</text>
+<text x="50" y="118.3" font-size="38" fill="#142D46" font-weight="700" text-anchor="start">五队列  /  执行依赖</text>
+<text x="1090" y="95.35" font-size="21" fill="#536D83" font-weight="700" text-anchor="middle">02 / 02</text>
+<rect x="52" y="210" width="194" height="60" fill="#00766B"/>
+<text x="149" y="247.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">借贷</text>
+<text x="149" y="307.3" font-size="18" fill="#536D83" font-weight="400" text-anchor="middle">本金划转、建债</text>
+<rect x="52" y="424" width="194" height="60" fill="#00766B"/>
+<text x="149" y="461.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">裁员</text>
+<text x="149" y="521.3" font-size="18" fill="#536D83" font-weight="400" text-anchor="middle">释放可就业人数</text>
+<rect x="347" y="210" width="194" height="60" fill="#2454AB"/>
+<text x="444" y="247.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">商品</text>
+<text x="444" y="307.3" font-size="18" fill="#536D83" font-weight="400" text-anchor="middle">扣款、扣货、计税</text>
+<rect x="347" y="424" width="194" height="60" fill="#2454AB"/>
+<text x="444" y="461.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">雇佣</text>
+<text x="444" y="521.3" font-size="18" fill="#536D83" font-weight="400" text-anchor="middle">更新雇佣关系</text>
+<path d="M246 240L343 240" stroke="#536D83" stroke-width="3"/>
+<path d="M343 240L333 234" stroke="#536D83" stroke-width="3"/>
+<path d="M343 240L333 246" stroke="#536D83" stroke-width="3"/>
+<path d="M295 240L295 441" stroke="#536D83" stroke-width="3"/>
+<path d="M295 441L343 441" stroke="#536D83" stroke-width="3"/>
+<path d="M343 441L333 435" stroke="#536D83" stroke-width="3"/>
+<path d="M343 441L333 447" stroke="#536D83" stroke-width="3"/>
+<path d="M246 467L343 467" stroke="#536D83" stroke-width="3"/>
+<path d="M343 467L333 461" stroke="#536D83" stroke-width="3"/>
+<path d="M343 467L333 473" stroke="#536D83" stroke-width="3"/>
+<rect x="638" y="210" width="214" height="60" fill="#D9E8F9"/>
+<text x="745" y="247.7" font-size="22" fill="#2454AB" font-weight="700" text-anchor="middle">当轮交付</text>
+<text x="745" y="306.95" font-size="17" fill="#536D83" font-weight="400" text-anchor="middle">仅运输时长为 0 的商品</text>
+<path d="M541 240L634 240" stroke="#536D83" stroke-width="3"/>
+<path d="M634 240L624 234" stroke="#536D83" stroke-width="3"/>
+<path d="M634 240L624 246" stroke="#536D83" stroke-width="3"/>
+<rect x="952" y="317" width="194" height="60" fill="#142D46"/>
+<text x="1049" y="354.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">生产</text>
+<text x="1049" y="414.3" font-size="18" fill="#536D83" font-weight="400" text-anchor="middle">按可用资源开工</text>
+<path d="M852 240L900 240" stroke="#536D83" stroke-width="3"/>
+<path d="M900 240L900 332" stroke="#536D83" stroke-width="3"/>
+<path d="M900 332L948 332" stroke="#536D83" stroke-width="3"/>
+<path d="M948 332L938 326" stroke="#536D83" stroke-width="3"/>
+<path d="M948 332L938 338" stroke="#536D83" stroke-width="3"/>
+<path d="M541 454L900 454" stroke="#536D83" stroke-width="3"/>
+<path d="M900 454L900 362" stroke="#536D83" stroke-width="3"/>
+<path d="M900 362L948 362" stroke="#536D83" stroke-width="3"/>
+<path d="M948 362L938 356" stroke="#536D83" stroke-width="3"/>
+<path d="M948 362L938 368" stroke="#536D83" stroke-width="3"/>
+<text x="52" y="177.3" font-size="18" fill="#536D83" font-weight="700" text-anchor="start">P3.3</text>
+<text x="347" y="177.3" font-size="18" fill="#536D83" font-weight="700" text-anchor="start">P3.3</text>
+<text x="638" y="177.3" font-size="18" fill="#536D83" font-weight="700" text-anchor="start">P3.4</text>
+<text x="952" y="177.3" font-size="18" fill="#536D83" font-weight="700" text-anchor="start">P3.5</text>
+<rect x="50" y="577" width="1096" height="2" fill="#D6E1EA"/>
+<text x="52" y="628" font-size="20" fill="#142D46" font-weight="700" text-anchor="start">实色框为五个固定队列。浅色框为交付环节，沿用 clearing[tick]。</text>
+<text x="52" y="673" font-size="20" fill="#536D83" font-weight="400" text-anchor="start">箭头表示执行依赖。雇佣不检查企业现金。新员工和已交付原料当轮可用于生产。</text>
+</svg>

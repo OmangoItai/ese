@@ -64,7 +64,7 @@ def test_field_set_matches_design(b):
     oid = sell(b)
     assert set(b.get(oid)) == {
         "order_id", "seller_id", "buyer_id", "good_id", "qty",
-        "price_min", "price_max", "created_at", "deleted_at",
+        "price_min", "price_max", "duration", "created_at", "deleted_at",
         "status",
     }, "字段集必须与 design 1.3 完全一致，不增不减"
 

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" font-family="Microsoft YaHei, sans-serif" viewBox="0 0 1200 900">
+<rect x="0" y="0" width="1200" height="900" fill="#F6F9FC"/>
+<rect x="0" y="0" width="1200" height="8" fill="#00766B"/>
+<text x="52" y="57.95" font-size="17" fill="#00766B" font-weight="700" text-anchor="start">ESE   /   KERNEL     +     DESIGN  §3.1</text>
+<text x="50" y="118.3" font-size="38" fill="#142D46" font-weight="700" text-anchor="start">默认市场  /  单轮执行顺序</text>
+<text x="1090" y="95.35" font-size="21" fill="#536D83" font-weight="700" text-anchor="middle">01 / 02</text>
+<text x="52" y="208" font-size="20" fill="#536D83" font-weight="700" text-anchor="start">P1.1   到期处理</text>
+<text x="52" y="338" font-size="20" fill="#536D83" font-weight="700" text-anchor="start">P1.2   清算</text>
+<text x="52" y="468" font-size="20" fill="#536D83" font-weight="700" text-anchor="start">P2      决策</text>
+<text x="52" y="598" font-size="20" fill="#536D83" font-weight="700" text-anchor="start">P3      分配与执行</text>
+<text x="52" y="728" font-size="20" fill="#536D83" font-weight="700" text-anchor="start">收尾</text>
+<rect x="270" y="171" width="400" height="60" fill="#00766B"/>
+<text x="470" y="208.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">过期撤单</text>
+<rect x="730" y="171" width="400" height="60" fill="#00766B"/>
+<text x="930" y="208.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">到期完工</text>
+<rect x="270" y="431" width="400" height="60" fill="#00766B"/>
+<text x="470" y="468.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">P2.1   各主体并行决策</text>
+<rect x="730" y="431" width="400" height="60" fill="#00766B"/>
+<text x="930" y="468.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">P2.2   政府制定政策</text>
+<path d="M470 231L470 297" stroke="#536D83" stroke-width="3"/>
+<path d="M470 297L464 287" stroke="#536D83" stroke-width="3"/>
+<path d="M470 297L476 287" stroke="#536D83" stroke-width="3"/>
+<path d="M470 361L470 427" stroke="#536D83" stroke-width="3"/>
+<path d="M470 427L464 417" stroke="#536D83" stroke-width="3"/>
+<path d="M470 427L476 417" stroke="#536D83" stroke-width="3"/>
+<path d="M930 231L930 297" stroke="#536D83" stroke-width="3"/>
+<path d="M930 297L924 287" stroke="#536D83" stroke-width="3"/>
+<path d="M930 297L936 287" stroke="#536D83" stroke-width="3"/>
+<path d="M930 361L930 427" stroke="#536D83" stroke-width="3"/>
+<path d="M930 427L924 417" stroke="#536D83" stroke-width="3"/>
+<path d="M930 427L936 417" stroke="#536D83" stroke-width="3"/>
+<rect x="270" y="301" width="860" height="60" fill="#142D46"/>
+<text x="700" y="338.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">旧单交付   →   工资入债   →   偿债   →   违约判定   →   破产裁决</text>
+<path d="M470 491L470 525" stroke="#536D83" stroke-width="3"/>
+<path d="M470 525L350 525" stroke="#536D83" stroke-width="3"/>
+<path d="M350 525L350 557" stroke="#536D83" stroke-width="3"/>
+<path d="M350 557L344 547" stroke="#536D83" stroke-width="3"/>
+<path d="M350 557L356 547" stroke="#536D83" stroke-width="3"/>
+<path d="M930 491L930 525" stroke="#536D83" stroke-width="3"/>
+<path d="M930 525L350 525" stroke="#536D83" stroke-width="3"/>
+<path d="M350 525L350 557" stroke="#536D83" stroke-width="3"/>
+<path d="M350 557L344 547" stroke="#536D83" stroke-width="3"/>
+<path d="M350 557L356 547" stroke="#536D83" stroke-width="3"/>
+<rect x="270" y="561" width="160" height="60" fill="#2454AB"/>
+<text x="350" y="598.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">P3.1 挂单</text>
+<path d="M430 591L466 591" stroke="#536D83" stroke-width="3"/>
+<path d="M466 591L456 585" stroke="#536D83" stroke-width="3"/>
+<path d="M466 591L456 597" stroke="#536D83" stroke-width="3"/>
+<rect x="470" y="561" width="160" height="60" fill="#2454AB"/>
+<text x="550" y="598.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">P3.2 分配</text>
+<path d="M630 591L666 591" stroke="#536D83" stroke-width="3"/>
+<path d="M666 591L656 585" stroke="#536D83" stroke-width="3"/>
+<path d="M666 591L656 597" stroke="#536D83" stroke-width="3"/>
+<rect x="670" y="561" width="460" height="60" fill="#142D46"/>
+<text x="900" y="598.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">P3.3–P3.5   五队列执行与当轮交付</text>
+<path d="M900 621L900 687" stroke="#536D83" stroke-width="3"/>
+<path d="M900 687L894 677" stroke="#536D83" stroke-width="3"/>
+<path d="M900 687L906 677" stroke="#536D83" stroke-width="3"/>
+<rect x="670" y="691" width="460" height="60" fill="#2454AB"/>
+<text x="900" y="728.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">P3.6   发布政策</text>
+<path d="M670 721L634 721" stroke="#536D83" stroke-width="3"/>
+<path d="M634 721L644 727" stroke="#536D83" stroke-width="3"/>
+<path d="M634 721L644 715" stroke="#536D83" stroke-width="3"/>
+<rect x="470" y="691" width="160" height="60" fill="#142D46"/>
+<text x="550" y="728.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">守恒检查</text>
+<path d="M470 721L434 721" stroke="#536D83" stroke-width="3"/>
+<path d="M434 721L444 727" stroke="#536D83" stroke-width="3"/>
+<path d="M434 721L444 715" stroke="#536D83" stroke-width="3"/>
+<rect x="270" y="691" width="160" height="60" fill="#142D46"/>
+<text x="350" y="728.7" font-size="22" fill="#FFFFFF" font-weight="700" text-anchor="middle">生成行情</text>
+<rect x="50" y="803" width="1080" height="2" fill="#D6E1EA"/>
+<text x="52" y="854" font-size="20" fill="#536D83" font-weight="400" text-anchor="start">绿色分支并行执行，汇合后继续。发薪日才将工资入债，新政策从下一轮生效。</text>
+</svg>

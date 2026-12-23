@@ -14,7 +14,8 @@ use pyo3::types::PyDict;
 
 /// 挂单声明只给商品、量、价区间、挂单截止及自身一方 ID；不接受结算时间。
 /// 方向由 `seller_id` 与 `buyer_id` 哪一栏非零决定。
-const LISTING_KEYS: [&str; 7] = [
+const LISTING_KEYS: [&str; 8] = [
+    "duration",
     "good_id",
     "qty",
     "price_min",
@@ -150,6 +151,7 @@ fn decl_listing(it: &PyDict, idx: usize, tick: u32) -> PyResult<Listing> {
         ))
     })?;
     Ok(Listing {
+        duration: one_of("duration")?,
         good_id,
         seller_id,
         buyer_id,
@@ -202,7 +204,7 @@ fn decl_dict<'a>(
 ///
 /// 买卖混在一份里：每条挂单自己带 `seller_id` 或 `buyer_id`，内核看哪一栏非零定方向，
 /// 不需要「这个函数是买还是卖」这类上下文（design 3.1）。
-pub(super) fn parse_decide(decl: &PyAny, tick: u32) -> PyResult<Declarations> {
+pub(super) fn parse_decide(decl: &PyAny, tick: u32, custom: bool) -> PyResult<Declarations> {
     const KEYS: [&str; 4] = ["listings", "cancels", "layoffs", "production"];
     let d = decl_dict(decl, tick, "报单策略（decide）", &KEYS)?;
     let mut ds = Declarations::default();
@@ -211,6 +213,9 @@ pub(super) fn parse_decide(decl: &PyAny, tick: u32) -> PyResult<Declarations> {
     }
     if let Some(v) = d.get_item("production")? {
         ds.production = v.extract()?;
+    }
+    if custom {
+        return Ok(ds);
     }
     if let Some(v) = decl_get(d, "listings", tick)? {
         let items: Vec<&PyAny> = v

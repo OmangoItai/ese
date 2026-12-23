@@ -8,7 +8,8 @@ impl State {
             self.book.remove_open(id)?;
         }
         for l in ds.listings {
-            self.business.validate_listing(self.bank, &l)?;
+            self.business
+                .validate_listing(self.business.definition.bank_id, &l)?;
             self.book.insert_open(l, self.tick)?;
         }
         Ok(0)
@@ -27,15 +28,37 @@ impl State {
             let bad = || format!("allocate[{i}] 拟成交字段或取值非法");
             if !(1..n).contains(&seller_id)
                 || !(1..n).contains(&buyer_id)
-                || good_id < 2
                 || self.business.bankrupt.contains(&seller_id)
                 || self.business.bankrupt.contains(&buyer_id)
                 || qty <= 0
                 || price < 0
-                || qty.checked_mul(price).is_none()
             {
                 return Err(bad());
             }
+            if good_id == 0 {
+                let bank = self.business.definition.bank_id;
+                if buyer_id == bank || seller_id == bank {
+                    return Err(bad());
+                }
+                self.loan_amount(proposal)
+                    .map_err(|e| format!("allocate[{i}] {e}"))?;
+                return Ok(());
+            }
+            if good_id == 1 {
+                if !self.business.household(seller_id) {
+                    return Err(bad());
+                }
+                let (_, wage) = self
+                    .business
+                    .definition
+                    .enterprises
+                    .get(&buyer_id)
+                    .ok_or_else(bad)?;
+                proposal.price = *wage;
+                return Ok(());
+            }
+            self.gross(qty, price)
+                .map_err(|e| format!("allocate[{i}] {e}"))?;
             let duration = self.book.catalogue().delivery_duration(good_id)?;
             self.tick.checked_add(duration).ok_or_else(bad)?;
             Ok(())
@@ -46,10 +69,22 @@ impl State {
         let goods = open.iter().map(|o| (o.order_id, o.good_id)).collect();
         let ranked = policy.rank_orders(goods)?;
         let orders = ranked_candidates(open, ranked)?;
-        let result = match_ranked(orders, self.business.wage, |a, b| {
-            let (n, d) = policy.price(a.qty, b.qty)?;
-            Ok(PriceHook::new((n, d))?.price(a, b))
-        })?;
+        let views = self.order_views();
+        let subject = |e| self.subject(e, views.get(&e).cloned().unwrap_or_default());
+        let result = match_ranked(
+            orders,
+            |e| self.business.definition.enterprises.get(&e).map(|t| t.1),
+            |a, b| {
+                let buyer = a.buyer_id.max(b.buyer_id);
+                let seller = a.seller_id.max(b.seller_id);
+                let (n, d) = if a.good_id == 0 {
+                    policy.lending(a, b)?
+                } else {
+                    policy.pricing(subject(buyer), subject(seller))?
+                };
+                Ok(PriceHook::new((n, d))?.price(a, b))
+            },
+        )?;
         Ok(result.fills.into_iter().map(Proposal::from).collect())
     }
 }
@@ -101,6 +136,7 @@ mod tests {
             qty: 1,
             price_min: 1,
             price_max: 1,
+            duration: 0,
             created_at: 0,
             deleted_at: 8,
             status: OrderStatus::Open,
@@ -115,7 +151,7 @@ mod tests {
         let groups = [vec![101], vec![], vec![301, 302, 303, 304]];
         for ranking in [None, Some(groups)] {
             let seq = ranked_candidates(orders.iter().collect(), ranking).unwrap();
-            let result = match_ranked(seq, None, |_, _| Ok(1)).unwrap();
+            let result = match_ranked(seq, |_| None, |_, _| Ok(1)).unwrap();
             let pairs: Vec<_> = result
                 .fills
                 .iter()

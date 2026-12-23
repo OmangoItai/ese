@@ -60,6 +60,7 @@ fn interval_overlap_is_closed() {
         qty: 1,
         price_min: 100,
         price_max: 200,
+        duration: 0,
         created_at: 0,
         deleted_at: 0,
         status: OrderStatus::Open,
@@ -278,7 +279,7 @@ fn unsettled_remaining_matches_filled_orders() {
     b.fill_pair(o1, counterpart, 4, 150, 0).unwrap();
     b.fill_pair(o1, counterpart, 2, 150, 0).unwrap();
     assert_eq!(b.unsettled_remaining(), 6, "只算履行中的");
-    assert_eq!(b.unsettled_remaining_by_good(), vec![(11u32, 6i64)]);
+    assert_eq!(b.unsettled_remaining_by_good(), vec![(11u32, 6i128)]);
 }
 
 #[test]

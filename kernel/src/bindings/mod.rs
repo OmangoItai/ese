@@ -10,7 +10,7 @@ mod views;
 mod world;
 
 use declarations::{parse_decide, parse_gov_decl};
-use orders::order_to_dict;
+
 pub use orders::OrderBookView;
 pub use views::{GoodView, LedgerView};
 pub use world::WorldBuilder;

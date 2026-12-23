@@ -2,11 +2,20 @@
 from hashlib import sha256
 import json
 
-from ese_kernel import STATE_NAMES
+from ese_kernel import STATE_NAMES, WORLD_VERSION
 
 
 def labels(snapshot):
-    return json.loads(snapshot)["labels"]
+    state = json.loads(snapshot)
+    if not isinstance(state, dict) or state.get("version") != WORLD_VERSION:
+        raise ValueError("存档世界版本不一致")
+    try:
+        value = state["business"]["definition"]["labels"]
+    except (KeyError, TypeError) as error:
+        raise ValueError("存档缺少世界定义或主体标签") from error
+    if not isinstance(value, dict) or any(not isinstance(tags, list) for tags in value.values()):
+        raise ValueError("存档主体标签无效")
+    return value
 
 
 def digest(snapshot):
