@@ -12,11 +12,14 @@
 | 4 | `CONTRACT.md` + `contract.yaml` | 实现契约与机器可读规则 |
 | 5 | `SPEC.md` | 用户可见面 |
 | 6 | `ACCEPTANCE.md` | 验收判据 |
-| 按需 | `loader.md` | 初始世界的构建、导出和加载 |
+| 按需 | [loader.md](loader.md) | Loader 目标架构、构建、导出和加载 |
+| 按需 | [loader-schema.md](loader-schema.md) | Python 接口、数据结构、模板和产业契约 |
+| 按需 | [loader-numerics.md](loader-numerics.md) | 分布、家庭生成、随机流和定点转换 |
+| 按需 | [loader-acceptance.md](loader-acceptance.md) | Loader M0–M3 交付门槛与验证矩阵 |
 | 按需 | `design-rationale.md` | 仅追问设计理由时读 |
 
 冲突次序：`design.md` > `CONTRACT.md` + `contract.yaml` > 其余；已定规则直接查设计正文。
-正式文档只有以上 9 份；设计规则在 `design.md` 中独立完整，不依赖历史版本或论证文件补全。
+上表列出正式文档。内核规则在 `design.md` 中独立完整。涉及 Loader 时从 `loader.md` 进入，按任务选读分篇。
 未被要求时不新建、恢复或读取其他设计文档；其他契约尚未同步时，不用它们反向修改设计。
 
 ## 1 项目位置
@@ -31,7 +34,7 @@ headup.png 项目梗图
 
 ## 2 施工起点
 
-- 先查 [PLAN 当前待办](PLAN.md#当前待办)。折叠区内的批次和测试数只对应历史版本。
+- 先查 [PLAN 当前待办](PLAN.md#当前待办)。区分已定任务和待确认规则。原批次及折叠区的勾选和测试数只对应当时版本。
 - 设计讨论只依据设计与用户确认，不用代码现状反推设计；未获授权不看、不改代码。
 - 获准施工后再核对实现与设计，动代码前实测起点；测试基线不在本文件重复保存。
 
@@ -43,6 +46,7 @@ headup.png 项目梗图
 ```bash
 uv sync                                      # 首次或依赖变化
 uv sync --reinstall-package ese-kernel        # Rust 改动后
+uv run python tools/run_gates.py              # 每批门禁
 uv run pytest driver/ -q                   # Python 验收
 cargo test --manifest-path kernel/Cargo.toml  # Rust 单测
 ```
