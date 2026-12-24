@@ -2,6 +2,8 @@
 import json
 import pytest
 import ese_kernel as k
+from ese_driver import kernel
+from test_allocation import direct
 from tick_runner import DecideDecl, Listing, RegulateDecl, TickRunner, build_world
 
 
@@ -79,7 +81,7 @@ def test_fixed_point_wide_product_and_audit(custom):
 
     p = dict(admit=lambda f: True, pricing=lambda b, s: (1, 2))
     if custom:
-        p["allocate"] = lambda mi: [Fill(3, 4, 71, qty, price)]
+        p["allocate"] = direct(Fill(3, 4, 71, qty, price))
     else:
         p["decide"] = decide
     r = TickRunner(w, p)
@@ -107,7 +109,7 @@ def test_counter_overflow_rolls_back(make, counter):
 
 def test_fixed_point_overflow_rejected_before_admission():
     from tick_runner import Fill
-    p = dict(allocate=lambda mi: [Fill(3, 4, 71, 2**62, 300)],
+    p = dict(allocate=direct(Fill(3, 4, 71, 2**62, 300)),
              admit=lambda f: pytest.fail("金额溢出未被拦截"))
     r = TickRunner(dict(definition(), precision=2), p)
     before = r.engine.snapshot()
@@ -120,7 +122,7 @@ def test_fixed_point_overflow_rejected_before_admission():
 def test_round_gross_and_tax_independently(price, gross, tax):
     from tick_runner import Fill
     r = TickRunner(dict(definition(), precision=2, tax_ratio=(1, 2)),
-                   dict(allocate=lambda mi: [Fill(3, 4, 71, 1, price)], admit=lambda f: True))
+                   dict(allocate=direct(Fill(3, 4, 71, 1, price)), admit=lambda f: True))
     assert r.step()["accepted"][0]["tax"] == tax
     assert r.ledger_of(4)[0]["hold"] == 20 - gross
     r.engine.verify()
@@ -149,9 +151,9 @@ def test_initial_market_is_published_once(tmp_path, custom):
             seen.append((c.t, dict(c.mi)))
         return {}
 
-    def allocate(mi):
-        seen.append((len(seen) + 1, dict(mi)))
-        return []
+    def allocate(plan):
+        seen.append((kernel.tick, dict(kernel.mi)))
+        return plan, 1
 
     policy = dict(allocate=allocate) if custom else dict(decide=decide)
     r = TickRunner(dict(path=path), policy)

@@ -345,7 +345,7 @@ QuantityDef { good_id: u32, qty: i64 }
 PriceDef { good_id: u32, price: i64 }
 ```
 
-`WorldDefinition` 必须包含 [design.md §1.1](design.md#11-启动前必备数据用户提供) 的完整数据，不得包含名称、模板路径、分布表达式或 Python 对象。
+`WorldDefinition` 必须包含 [design-world.md §1.1](../design/design-world.md#11-启动前必备数据用户提供) 的完整数据，不得包含名称、模板路径、分布表达式或 Python 对象。
 
 此层全部数值已经是存储整数。`population` 和 `workers` 不缩放，其余数量、金额、工资和价格使用 `p`。`holdings.qty` 必须为正，零值记录不得出现；`good_id=0` 表示现金，普通库存使用 `good_id≥2`。
 
@@ -449,6 +449,8 @@ Planner 在展开前完成 ID 规划，Expander 不得改变顺序。所有计�
 新建世界修改户数可以移动企业最终 ID，内部引用必须在编号后统一解析。加载后按主体登记表判断类别，禁止用连续 ID 区间反推类型。批量追加必须同步扩展账本、户数、主体登记和索引。
 
 ### 3.3 名称与名册
+
+Loader 分别维护主体标签和商品标签的文本与 `label_id` 双向映射，编号沿用 §3.2。重新加载世界后，可从配套名册的对应类别恢复映射。仅有 `.bin` 时不推断标签文本。
 
 Loader 不自动命名。模板别名和产业键不自动成为主体名称。名称只在 Loader 侧解析，禁止进入内核对象、世界文件或运行存档。
 

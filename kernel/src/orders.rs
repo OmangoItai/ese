@@ -243,11 +243,12 @@ impl OrderBook {
         out
     }
 
-    /// 挂出一张单：注入 order_id 与 created_at，不预填结算日（design §1.3）。
-    ///
-    /// **挂出单只有一方**（design 1.3）：`Listing` 里两个 id 恰好一个非零，否则报错。
-    /// 两方都有值的记录只可能是成交单，而成交单只能由撮合产出（`fill_pair`），不经这里。
-    pub fn insert_open(&mut self, listing: Listing, created_at: u32) -> Result<u64, String> {
+    /// 按预定登记轮次校验挂单，不占用订单 ID。
+    pub(crate) fn listing_duration(
+        &self,
+        listing: &Listing,
+        created_at: u32,
+    ) -> Result<u32, String> {
         let duration = match (listing.good_id, listing.duration) {
             (0, Some(n)) if n > 0 => n,
             (0, _) => return Err("现金订单必须指定正 duration".into()),
@@ -282,6 +283,12 @@ impl OrderBook {
                 listing.seller_id, listing.buyer_id
             ));
         }
+        Ok(duration)
+    }
+
+    /// 仅在实际登记时分配 ID。
+    pub fn insert_open(&mut self, listing: Listing, created_at: u32) -> Result<u64, String> {
+        let duration = self.listing_duration(&listing, created_at)?;
         let order_id = self.next_id;
         self.next_id = self.next_id.checked_add(1).ok_or("订单 ID 溢出")?;
         let o = Order {

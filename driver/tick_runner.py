@@ -4,16 +4,19 @@ from __future__ import annotations
 from pathlib import Path
 
 import ese_kernel as k
+from ese_kernel import kernel
 
 if __package__:
     from .declarations import DecideDecl, DecisionCtx, Fill, Listing, RegulateDecl
     from .move_log import append_moves
     from .policies import Policies, readonly
+    from .scopes import decide
     from .snapshot_reader import labels as snapshot_labels
 else:
     from declarations import DecideDecl, DecisionCtx, Fill, Listing, RegulateDecl
     from move_log import append_moves
     from policies import Policies, readonly
+    from scopes import decide
     from snapshot_reader import labels as snapshot_labels
 
 MONEY = k.MONEY_GOOD_ID
@@ -53,14 +56,14 @@ class TickRunner:
     def __init__(self, world, strategies, *, seed=0, version="1", log=None, check=False):
         builder = build_world(world)
         self.labels = builder.labels()
-        self.policy = Policies(strategies, self.labels)
+        self.policy = Policies(strategies)
         self.engine = k.Engine(builder, self.policy, seed, version)
         if log and not callable(self.policy.functions.get("kind")):
             raise ValueError("启用日志须提供 kind 函数")
         self.log = log
 
     def mount(self, strategies, version):
-        policy = Policies(strategies, self.labels)
+        policy = Policies(strategies)
         if self.log and not callable(policy.functions.get("kind")):
             raise ValueError("启用日志须提供 kind 函数")
         self.engine.mount(policy, version)
@@ -101,7 +104,7 @@ class TickRunner:
         self = cls.__new__(cls)
         data = Path(path).read_text(encoding="utf8")
         self.labels = snapshot_labels(data)
-        self.policy = Policies(strategies, self.labels)
+        self.policy = Policies(strategies)
         self.engine = k.Engine.restore(data, self.policy, version, check)
         if log and not callable(self.policy.functions.get("kind")):
             raise ValueError("启用日志须提供 kind 函数")

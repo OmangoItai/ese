@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from ese_kernel import kernel
 
 
 class Listing(dict):
@@ -41,9 +42,19 @@ class RegulateDecl(dict):
         super().__init__(tax_ratio=tax_ratio, gov_next=dict(gov_next or {}))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DecisionCtx:
-    t: int
+    """旧策略的公开字段转发到当前入口，不携带另一份行情或政策。"""
     self_: object
-    mi: object
-    gov: object
+
+    @property
+    def t(self):
+        return kernel.tick
+
+    @property
+    def mi(self):
+        return kernel.mi
+
+    @property
+    def gov(self):
+        return kernel.gov

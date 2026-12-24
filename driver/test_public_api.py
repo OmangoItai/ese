@@ -9,9 +9,10 @@ def test_mounted_strategy_priority_and_replacement(make):
             seen[c.self_["entity_id"]] = label
             return {}
         return decide
-    r = make(decide=dict(default=choose("all"),labels={1:choose("wide"),2:choose("narrow")}))
+    r = make(priority={1: 20, 2: 10},
+             decide=dict(default=choose("all"), labels={1:choose("wide"), 2:choose("narrow")}))
     r.step()
-    assert seen[3] == "narrow" and seen[4] == "wide"
+    assert seen[3] == "wide" and seen[4] == "wide" and seen[5] == "all"
     r.mount(dict(decide=dict(entities={3:choose("self")}, labels={2:choose("narrow")})), "2")
     r.step()
     assert seen[3] == "self" and r.tick == 3

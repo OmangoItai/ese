@@ -1,8 +1,7 @@
-"""施工第 1 步验收：商品目录 + 库存表 + 标签查询（ACCEPTANCE §3 商品部分）。
+"""商品目录、库存与标签查询测试。
 
-跑法：uv run pytest driver/test_goods.py -q
-依赖：先 `python tools/gen_world.py`（或本测试内自建临时世界）。
-判据来源：design 1.2、CONTRACT §1、ACCEPTANCE §3「商品是目录项 / 库存语义 / 标签查询」。
+参见 docs/design/design-world.md §1.2–1.3、design-state.md §2.3 和 docs/ACCEPTANCE.md 第 1 节。
+运行命令为 uv run pytest driver/test_goods.py -q。
 """
 from __future__ import annotations
 

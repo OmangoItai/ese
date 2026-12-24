@@ -1,6 +1,6 @@
 use super::{invalid, policy::PythonPolicy, record, WorldBuilder};
 use crate::{
-    runtime::{Accepted, LogMove, Policy, State, TickReport},
+    runtime::{Accepted, LogMove, State, TickReport},
     STATE_NAMES,
 };
 use pyo3::{
@@ -27,14 +27,16 @@ impl Engine {
             &builder.world,
             seed,
             version,
-            &PythonPolicy(policy.as_ref(py)),
+            &PythonPolicy::new(policy.as_ref(py)),
         )
         .map_err(|e| e.0)?;
         Ok(Self { state, policy })
     }
     fn mount(&mut self, py: Python, policy: PyObject, version: String) -> PyResult<PyObject> {
-        let custom = PythonPolicy(policy.as_ref(py)).custom().map_err(|e| e.0)?;
-        let moves = self.state.mount(custom, version).map_err(invalid)?;
+        let moves = self
+            .state
+            .mount(&PythonPolicy::new(policy.as_ref(py)), version)
+            .map_err(|e| e.0)?;
         self.policy = policy;
         Ok(encode_moves(py, moves))
     }
@@ -49,8 +51,8 @@ impl Engine {
         version: String,
         full: bool,
     ) -> PyResult<Self> {
-        let state =
-            State::restore(data, &version, &PythonPolicy(policy.as_ref(py))).map_err(|e| e.0)?;
+        let state = State::restore(data, &version, &PythonPolicy::new(policy.as_ref(py)))
+            .map_err(|e| e.0)?;
         let _ = full; // 保留旧调用签名，自动断言由构建模式决定。
         Ok(Self { state, policy })
     }
@@ -72,7 +74,7 @@ impl Engine {
     }
     fn run_tick(&mut self, py: Python) -> PyResult<PyObject> {
         let mut next = self.state.clone();
-        let policy = PythonPolicy(self.policy.as_ref(py));
+        let policy = PythonPolicy::for_tick(self.policy.as_ref(py), &next)?;
         let report = next.advance(&policy).map_err(|e| e.0)?;
         let result = encode_report(py, report)?;
         self.state = next;

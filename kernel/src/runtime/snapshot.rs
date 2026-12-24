@@ -15,6 +15,10 @@ impl State {
             ledger: world.ledger.clone(),
             book: OrderBook::new(world.catalogue.clone()),
             clearing: ClearingTable::new(),
+            schedule: Default::default(),
+            scopes: Default::default(),
+            next_decision: Default::default(),
+            next_allocation: 1,
             business: Business::new(def.clone()),
             pending: Map::new(),
             tax: def.tax_ratio,
@@ -32,6 +36,7 @@ impl State {
 
         state.validate()?;
         state.custom = policy.custom()?;
+        state.install_scopes(state.configured_scopes(policy, state.custom)?);
         Ok(state)
     }
     fn validate(&self) -> KernelResult<()> {
@@ -90,7 +95,7 @@ impl State {
         version: &str,
         policy: &P,
     ) -> Result<Self, P::Error> {
-        let state: State = serde_json::from_str(data).map_err(invalid)?;
+        let mut state: State = serde_json::from_str(data).map_err(invalid)?;
         if state.version != WORLD_VERSION || version != state.strategy_version {
             return Err(invalid("世界或策略版本不一致").into());
         }
@@ -101,17 +106,26 @@ impl State {
         {
             return Err(invalid("存档与策略分配模式不一致").into());
         }
+        state.install_scopes(state.configured_scopes(policy, state.custom)?);
         Ok(state)
     }
 
-    pub(crate) fn mount(&mut self, custom: bool, version: String) -> KernelResult<Vec<LogMove>> {
+    pub(crate) fn mount<P: Policy>(
+        &mut self,
+        policy: &P,
+        version: String,
+    ) -> Result<Vec<LogMove>, P::Error> {
+        let custom = policy.custom()?;
+        let scopes = self.configured_scopes(policy, custom)?;
         if custom && !self.custom {
             let mut next = self.clone();
             next.book.discard_open();
+            next.schedule.discard_requests();
             next.check_tick()?;
             *self = next;
         }
         self.custom = custom;
+        self.install_scopes(scopes);
         self.strategy_version = version;
         Ok(std::mem::take(&mut self.moves))
     }

@@ -1,6 +1,6 @@
 # ESE Loader 交付与验收
 
-本文只记录 Loader 的阶段门槛和特有验证项。架构见 [loader.md](loader.md)，字段契约见 [loader-schema.md](loader-schema.md)，数值向量见 [loader-numerics.md](loader-numerics.md)。全局内核验收仍以 [ACCEPTANCE.md](ACCEPTANCE.md) 为准。
+本文只记录 Loader 的阶段门槛和特有验证项。架构见 [loader.md](loader.md)，字段契约见 [loader-schema.md](loader-schema.md)，数值向量见 [loader-numerics.md](loader-numerics.md)。全局内核验收仍以 [ACCEPTANCE.md](../ACCEPTANCE.md) 为准。
 
 ## 7. 交付与验证
 
@@ -13,7 +13,7 @@
 | M2：模板与编辑 | 模板版本和继承、名册、离线追加与另存 | 原 ID 和已交付世界不变，名称不影响世界字节 |
 | M3：产业与预览 | 产业生成、检查、模板基准和独立预览 | 缺口口径可核对，预览不影响正式结果 |
 
-每个阶段可以独立交付使用，但不得把未完成阶段写成已实现。施工状态和实测数字只记录在 [PLAN.md](PLAN.md)。
+每个阶段可以独立交付使用，但不得把未完成阶段写成已实现。施工状态和实测数字只记录在 [PLAN.md](../PLAN.md)。
 
 ### 7.2 验证矩阵
 

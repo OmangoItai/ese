@@ -1,10 +1,9 @@
-use super::{invalid, Policy, State, TickQueues, TickReport};
+use super::{invalid, Policy, State, TickReport};
 
 impl State {
     /// 在本轮副本上依次执行，返回前不发布到调用方的状态。
     pub(crate) fn advance<P: Policy>(&mut self, policy: &P) -> Result<TickReport, P::Error> {
         let tick = self.tick;
-        let mut queues = TickQueues::default();
         // P1 先交付旧单，再偿债和裁决破产。
         let expired = if self.custom {
             0
@@ -15,15 +14,12 @@ impl State {
         let cleared_past = self.clear(policy)?;
         self.service(policy)?;
 
-        // P2 汇齐决策后再执行生产，本轮政策留到交付完成后生效。
-        let d = self.decide(policy, &mut queues)?;
-        self.execute_layoffs(&mut queues)?;
-        self.produce(&mut queues)?;
+        // P2 只收集决策，政府和各主体均读取清算后的状态。
+        if !self.custom {
+            self.decide(policy)?;
+        }
         let next = policy.regulate(
             tick,
-            &self.mi,
-            &self.gov,
-            self.tax,
             self.business.definition.bank_id,
             self.business.definition.government_id,
         )?;
@@ -32,15 +28,24 @@ impl State {
         }
 
         // P3 两种分配路径共用逐笔执行与当轮交付。
-        let (skipped, fills) = if !self.custom {
-            (self.list(d)?, self.allocate(policy)?)
+        // 中央计划到期时先查改含当轮在内的排程，再统一取出，避免当轮指令丢失。
+        if self.custom {
+            self.central_plan(policy)?;
+        }
+        let (mut queues, requests) = self.schedule.take(tick);
+        let skipped = if self.custom {
+            0
         } else {
-            (0, self.custom_fills(policy)?)
+            let skipped = self.list(requests)?;
+            queues.enqueue_fills(self.allocate(policy)?);
+            skipped
         };
-        queues.enqueue_fills(fills);
         let proposed = queues.proposed_len();
         let (stats, accepted) = self.commit(policy, &mut queues)?;
         let cleared_now = self.clear(policy)?;
+        // P3.5 可用当轮雇员与已交付原料，产出不再参与本轮交易。
+        self.produce(&mut queues)?;
+        // P3.6 下一轮才按新政策交易。
         self.tax = next.tax_ratio;
         self.gov = next.gov_next.into_iter().collect();
         self.check_tick()?;

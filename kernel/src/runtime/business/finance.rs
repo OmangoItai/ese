@@ -39,12 +39,16 @@ impl State {
         })
     }
 
-    pub(in crate::runtime) fn loan_amount(&self, f: &super::Proposal) -> KernelResult<(u32, i64)> {
+    pub(in crate::runtime) fn loan_amount(
+        &self,
+        f: &super::Proposal,
+        tick: u32,
+    ) -> KernelResult<(u32, i64)> {
         let duration = f
             .duration
             .filter(|&n| n > 0)
             .ok_or("借款 duration 必须为正")?;
-        let due = self.tick.checked_add(duration).ok_or("还款时间溢出")?;
+        let due = tick.checked_add(duration).ok_or("还款时间溢出")?;
         let unit = 10_i128.pow(self.business.definition.rate_precision);
         // 本金已按世界精度存储。将整数部分与余数分开，避免再将本金乘以利率单位。
         let interest = (i128::from(f.qty) * i128::from(f.price))
@@ -69,7 +73,7 @@ impl State {
         if self.hold(f.seller_id, 0) < f.qty {
             return Ok(false);
         }
-        let (due, balance) = self.loan_amount(f)?;
+        let (due, balance) = self.loan_amount(f, self.tick)?;
         self.cash(f.seller_id, f.buyer_id, f.qty)?;
         self.business
             .debt(f.seller_id, f.buyer_id, due, balance, false)?;

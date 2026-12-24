@@ -1,16 +1,8 @@
-"""第 4 批验收：撮合候选集 + 三硬条件（design 2.3 前半）。
+"""当前内核撮合实现的回归测试。
 
-跑法：uv run pytest driver/test_matching.py -q
-
-判据来源：design 2.3「撮合的硬条件，先于排序，排序不能越过」+ design 1.3「两侧字段填法」
-    + CONTRACT §3 + ACCEPTANCE §4 + PLAN 第 4 批。
-
-挂出单只填自己一方，另一方留 0：
-    卖方挂  list(id, "sell", good, qty, lo, hi, ...)   落表 (id, 0)
-    买方挂  list(id, "buy",  good, qty, lo, hi, ...)   落表 (0, id)
-配对条件只有：同一 good，一方 seller_id != 0、另一方 buyer_id != 0。
-
-声明入口（A 段声明对象）在第 9 批才建；本批直接用挂出单代表它。
+覆盖挂单方向、候选集、报价交集、排序和部分成交。
+目标设计由用户的 market 策略配对，见 docs/design/design-market.md §4.1。
+运行命令为 uv run pytest driver/test_matching.py -q。
 """
 from __future__ import annotations
 

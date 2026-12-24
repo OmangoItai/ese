@@ -10,13 +10,19 @@ mod delivery;
 mod execution;
 mod policy;
 mod random;
+mod schedule;
 mod snapshot;
 mod summary;
 mod tick;
 use business::Business;
 pub(crate) use business::BusinessView;
 pub use policy::Declarations;
-pub(crate) use policy::{Decision, EnterpriseView, OrderView, Policy, Proposal, TickQueues};
+pub(crate) use policy::{
+    Decision, DecisionResult, DecisionScope, EnterpriseView, OrderView, Policy, Proposal,
+    Submission, TickQueues,
+};
+pub(crate) use schedule::plan::{Edit, Instruction, Plan, Queue};
+use schedule::{plan::Authority, Requests, Schedule};
 pub(crate) use summary::{Accepted, LogMove, TickReport};
 
 type KernelResult<T> = Result<T, String>;
@@ -37,6 +43,17 @@ pub(crate) struct State {
     ledger: Ledger,
     book: OrderBook,
     clearing: ClearingTable,
+    // 排程和下次调用轮次随整轮副本提交，存档由 13f 接入。
+    #[serde(skip)]
+    schedule: Schedule,
+    // 挂载和恢复时按本世界的主体标签生成。轮初副本共享只读名单。
+    #[serde(skip)]
+    scopes: std::sync::Arc<[DecisionScope]>,
+    // 按挂载后的作用域位置索引，不能用函数编号或当轮最小成员代替。
+    #[serde(skip)]
+    next_decision: std::sync::Arc<[u32]>,
+    #[serde(skip)]
+    next_allocation: u32,
     business: Business,
     pending: Map<u64, Pending>,
     tax: (i64, i64),
@@ -64,6 +81,9 @@ impl State {
     }
     pub(crate) fn tick(&self) -> u32 {
         self.tick
+    }
+    pub(crate) fn public_rules(&self) -> (&Map<u32, i64>, &Map<String, i64>, (i64, i64)) {
+        (&self.mi, &self.gov, self.tax)
     }
     pub(crate) fn balances(&self, e: u32) -> Vec<(u32, [i64; 3])> {
         self.ledger.entries(e)

@@ -1,11 +1,14 @@
-use super::{Declarations, KernelResult, Policy, Proposal, State};
+use super::{KernelResult, Policy, Proposal, Requests, State};
 use crate::market::{match_ranked, PriceHook};
 use crate::Order;
 
 impl State {
-    pub(super) fn list(&mut self, ds: Declarations) -> KernelResult<usize> {
-        for id in ds.cancels {
-            self.book.remove_open(id)?;
+    pub(super) fn list(&mut self, ds: Requests) -> KernelResult<usize> {
+        for (entity, id) in ds.cancels {
+            // 预定撤单前可能已全部成交或过期，届时没有余量可撤。
+            if self.owns_listing(entity, id) {
+                self.book.remove_open(id)?;
+            }
         }
         for l in ds.listings {
             self.business
@@ -14,55 +17,51 @@ impl State {
         }
         Ok(0)
     }
-    pub(super) fn custom_fills<P: Policy>(&self, policy: &P) -> Result<Vec<Proposal>, P::Error> {
+    pub(super) fn validate_direct(&self, proposal: &mut Proposal, tick: u32) -> KernelResult<()> {
         let n = self.ledger.n_entities();
-        policy.allocate(&self.mi, |i, proposal| {
-            let Proposal {
-                seller_id,
-                buyer_id,
-                good_id,
-                qty,
-                price,
-                ..
-            } = *proposal;
-            let bad = || format!("allocate[{i}] 拟成交字段或取值非法");
-            if !(1..n).contains(&seller_id)
-                || !(1..n).contains(&buyer_id)
-                || self.business.bankrupt.contains(&seller_id)
-                || self.business.bankrupt.contains(&buyer_id)
-                || qty <= 0
-                || price < 0
-            {
+        let Proposal {
+            seller_id,
+            buyer_id,
+            good_id,
+            qty,
+            price,
+            ..
+        } = *proposal;
+        let bad = || "拟成交字段或取值非法".to_string();
+        if !(1..n).contains(&seller_id)
+            || !(1..n).contains(&buyer_id)
+            || self.business.bankrupt.contains(&seller_id)
+            || self.business.bankrupt.contains(&buyer_id)
+            || qty <= 0
+            || price < 0
+        {
+            return Err(bad());
+        }
+        if good_id == 0 {
+            let bank = self.business.definition.bank_id;
+            if buyer_id == bank || seller_id == bank {
                 return Err(bad());
             }
-            if good_id == 0 {
-                let bank = self.business.definition.bank_id;
-                if buyer_id == bank || seller_id == bank {
-                    return Err(bad());
-                }
-                self.loan_amount(proposal)
-                    .map_err(|e| format!("allocate[{i}] {e}"))?;
-                return Ok(());
+            self.loan_amount(proposal, tick)?;
+            return Ok(());
+        }
+        if good_id == 1 {
+            if !self.business.household(seller_id) {
+                return Err(bad());
             }
-            if good_id == 1 {
-                if !self.business.household(seller_id) {
-                    return Err(bad());
-                }
-                let (_, wage) = self
-                    .business
-                    .definition
-                    .enterprises
-                    .get(&buyer_id)
-                    .ok_or_else(bad)?;
-                proposal.price = *wage;
-                return Ok(());
-            }
-            self.gross(qty, price)
-                .map_err(|e| format!("allocate[{i}] {e}"))?;
-            let duration = self.book.catalogue().delivery_duration(good_id)?;
-            self.tick.checked_add(duration).ok_or_else(bad)?;
-            Ok(())
-        })
+            let (_, wage) = self
+                .business
+                .definition
+                .enterprises
+                .get(&buyer_id)
+                .ok_or_else(bad)?;
+            proposal.price = *wage;
+            return Ok(());
+        }
+        self.gross(qty, price)?;
+        let duration = self.book.catalogue().delivery_duration(good_id)?;
+        tick.checked_add(duration).ok_or_else(bad)?;
+        Ok(())
     }
     pub(super) fn allocate<P: Policy>(&self, policy: &P) -> Result<Vec<Proposal>, P::Error> {
         let open = self.book.open_orders();

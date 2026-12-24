@@ -61,7 +61,7 @@ fn decl_get<'a>(decl: &'a PyDict, key: &str, _tick: u32) -> PyResult<Option<&'a 
 /// 声明给 `seller_id` 就是卖方单，给 `buyer_id` 就是买方单，两个都给或都不给都报错。
 /// 所以声明里既没有 `side`，也不需要「这个函数是买还是卖」这类上下文——
 /// 主体在一次 `decide` 里把买卖混在一起给，内核逐条看哪一栏非零。
-fn decl_listing(it: &PyDict, idx: usize, tick: u32) -> PyResult<Listing> {
+pub(super) fn decl_listing(it: &PyDict, idx: usize, tick: u32) -> PyResult<Listing> {
     // 先查有没有多余键：写了 side 这类键说明「以为方向能自己指定」，必须报错。
     for (k, _) in it.iter() {
         let k: String = k.extract().map_err(|_| {
@@ -204,7 +204,7 @@ fn decl_dict<'a>(
 ///
 /// 买卖混在一份里：每条挂单自己带 `seller_id` 或 `buyer_id`，内核看哪一栏非零定方向，
 /// 不需要「这个函数是买还是卖」这类上下文（design 3.1）。
-pub(super) fn parse_decide(decl: &PyAny, tick: u32, custom: bool) -> PyResult<Declarations> {
+pub(super) fn parse_decide(decl: &PyAny, tick: u32) -> PyResult<Declarations> {
     const KEYS: [&str; 4] = ["listings", "cancels", "layoffs", "production"];
     let d = decl_dict(decl, tick, "报单策略（decide）", &KEYS)?;
     let mut ds = Declarations::default();
@@ -213,9 +213,6 @@ pub(super) fn parse_decide(decl: &PyAny, tick: u32, custom: bool) -> PyResult<De
     }
     if let Some(v) = d.get_item("production")? {
         ds.production = v.extract()?;
-    }
-    if custom {
-        return Ok(ds);
     }
     if let Some(v) = decl_get(d, "listings", tick)? {
         let items: Vec<&PyAny> = v

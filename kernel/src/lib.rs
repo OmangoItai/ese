@@ -6,7 +6,7 @@
 #![allow(non_local_definitions)]
 
 use pyo3::prelude::*;
-// ---------- 地基常量（contract.yaml: ground） ----------
+// ---------- 商品与主体保留 ID（docs/design/design.md §0.2） ----------
 // 货币 good_id = 0；劳动力为 1，用户商品 id 从 2 起；sink 是实体，entity_id = 0（维度不同，不冲突）。
 pub const MONEY_GOOD_ID: u32 = 0;
 pub const USER_GOOD_ID_START: u32 = 2;

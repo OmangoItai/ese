@@ -1,6 +1,7 @@
 """内核整轮提交与 Python 回调的兼容性。"""
 import pytest
 
+from test_allocation import direct
 from tick_runner import Fill, TickRunner
 
 
@@ -14,7 +15,7 @@ def test_late_callback_error_rolls_back_whole_tick(make, tmp_path):
         return True
 
     log = tmp_path / "moves.jsonl"
-    runner = make(allocate=lambda mi: [Fill(3, 4, 71, 2, p) for p in (10, 12)],
+    runner = make(allocate=direct(Fill(3, 4, 71, 2, 10), Fill(3, 4, 71, 2, 12)),
                   admit=admit, log=log)
     before = runner.engine.snapshot()
     with pytest.raises(RuntimeError, match="second proposal"):
@@ -42,7 +43,7 @@ def test_pricing_error_preserves_value_error_boundary(make):
 
 @pytest.mark.parametrize("custom", [False, True])
 def test_checkpoint_preserves_each_tick_and_log(make, tmp_path, custom):
-    policy = {"allocate": lambda mi: [Fill(3, 4, 71, 1, 10)]} if custom else {}
+    policy = {"allocate": direct(Fill(3, 4, 71, 1, 10))} if custom else {}
     left = make(duration=2, log=tmp_path / "left", **policy)
     right = make(duration=2, log=tmp_path / "right", **policy)
     for t in range(1, 6):

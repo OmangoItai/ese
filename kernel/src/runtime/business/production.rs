@@ -3,6 +3,21 @@ use crate::runtime::{LogMove, TickQueues};
 use crate::{Cell, HOLD};
 
 impl Business {
+    pub(in crate::runtime) fn planned_recipe(
+        &self,
+        enterprise: u32,
+        recipe: u32,
+        planned: i64,
+    ) -> KernelResult<&crate::world::Recipe> {
+        let def = &self.definition;
+        let (allowed, _) = def.enterprises.get(&enterprise).ok_or("生产主体无效")?;
+        let spec = def.recipes.get(&recipe).ok_or("配方不存在")?;
+        if planned < 0 || spec.1.keys().any(|g| !allowed.contains(g)) {
+            return Err(invalid("生产范围或计划倍数无效"));
+        }
+        Ok(spec)
+    }
+
     pub(super) fn assigned(&self, e: u32) -> i64 {
         self.tasks
             .iter()
@@ -66,13 +81,8 @@ impl State {
     }
     pub(in crate::runtime) fn produce(&mut self, queues: &mut TickQueues) -> KernelResult<()> {
         for (enterprise, recipe, planned) in std::mem::take(&mut queues.production) {
-            let def = &self.business.definition;
-            let (allowed, _) = def.enterprises.get(&enterprise).ok_or("生产主体无效")?;
             let (inputs, outputs, staff, duration) =
-                def.recipes.get(&recipe).ok_or("配方不存在")?;
-            if planned < 0 || outputs.keys().any(|g| !allowed.contains(g)) {
-                return Err(invalid("生产范围或计划倍数无效"));
-            }
+                self.business.planned_recipe(enterprise, recipe, planned)?;
             let mut batches = planned;
             for (&g, &q) in inputs {
                 if q > 0 {

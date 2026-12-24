@@ -20,8 +20,8 @@ pub struct Declarations {
     pub gov_next: Vec<(String, i64)>,
 }
 
-/// design §2.5 的五个轮内队列；只在单轮调度内存在，不进入存档。
-#[derive(Default)]
+/// design §2.5 同一执行轮次的五个 FIFO 队列。
+#[derive(Clone, Default)]
 pub(crate) struct TickQueues {
     pub(crate) loans: Vec<Proposal>,
     pub(crate) layoffs: Vec<(u32, i64)>,
@@ -121,15 +121,28 @@ pub(crate) struct OrderView<'a> {
     pub pending: Option<&'a Pending>,
 }
 
+pub(crate) struct DecisionScope {
+    /// 挂载项在当前策略配置中的位置，不参与调度排序。
+    pub slot: usize,
+    pub members: Vec<u32>,
+}
+
+pub(crate) struct Submission {
+    pub edits: Vec<super::Edit>,
+    pub interval: u32,
+}
+
+pub(crate) enum DecisionResult {
+    Declarations(Vec<(u32, Declarations)>),
+    Plan(Submission),
+}
+
 pub(crate) struct Decision<'a> {
     pub entity: u32,
-    pub custom: bool,
+    pub labels: &'a [u32],
     pub tick: u32,
     pub rows: Map<u32, [i64; 3]>,
     pub orders: Vec<OrderView<'a>>,
-    pub mi: &'a Map<u32, i64>,
-    pub gov: &'a Map<String, i64>,
-    pub tax: (i64, i64),
     pub business: BusinessView<'a>,
 }
 
@@ -143,16 +156,18 @@ pub(crate) struct EnterpriseView<'a> {
 pub(crate) trait Policy {
     type Error: From<String>;
     fn custom(&self) -> Result<bool, Self::Error>;
-    fn decide(&self, input: Decision<'_>) -> Result<Declarations, Self::Error>;
-    fn regulate(
+    fn decision_scopes(
         &self,
-        tick: u32,
-        mi: &Map<u32, i64>,
-        gov: &Map<String, i64>,
-        tax: (i64, i64),
-        bank: u32,
-        government: u32,
-    ) -> Result<Declarations, Self::Error>;
+        count: u32,
+        labels: &Map<u32, Vec<u32>>,
+    ) -> Result<Vec<DecisionScope>, Self::Error>;
+    fn decide(
+        &self,
+        slot: usize,
+        subjects: Vec<Decision<'_>>,
+        plan: super::Plan,
+    ) -> Result<DecisionResult, Self::Error>;
+    fn regulate(&self, tick: u32, bank: u32, government: u32) -> Result<Declarations, Self::Error>;
     fn order_due(&self, ids: &[u64]) -> Result<Vec<u64>, Self::Error>;
     // 债务 ID -> (未偿余额, 债务人可用现金)。None 表示未挂载策略。
     fn order_debts(
@@ -166,11 +181,7 @@ pub(crate) trait Policy {
     fn rank_orders(&self, goods: Map<u64, u32>) -> Result<Option<[Vec<u64>; 3]>, Self::Error>;
     fn lending(&self, buyer: &Order, seller: &Order) -> Result<(i64, i64), String>;
     fn pricing(&self, buyer: Decision<'_>, seller: Decision<'_>) -> Result<(i64, i64), String>;
-    fn allocate(
-        &self,
-        mi: &Map<u32, i64>,
-        validate: impl Fn(usize, &mut Proposal) -> Result<(), String>,
-    ) -> Result<Vec<Proposal>, Self::Error>;
+    fn allocate(&self, plan: super::Plan) -> Result<Submission, Self::Error>;
     fn admit(&self, proposal: &Proposal) -> Result<bool, Self::Error>;
 }
 

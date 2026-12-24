@@ -1,13 +1,55 @@
+use super::plan::PlanHandle;
 use super::{invalid, orders::project_order, parse_decide, parse_gov_decl, record};
-use crate::runtime::{BusinessView, Decision, EnterpriseView, Policy, Proposal};
+use crate::runtime::{
+    BusinessView, Decision, DecisionResult, DecisionScope, Edit, EnterpriseView, Plan, Policy,
+    Proposal, Submission,
+};
 use crate::Declarations;
 use pyo3::{
     prelude::*,
-    types::{PyDict, PyList},
+    types::{PyDict, PyLong},
 };
 use std::collections::BTreeMap as Map;
 
-pub(super) struct PythonPolicy<'py>(pub &'py PyAny);
+use super::channels::{Binding, Channels};
+use std::sync::Arc;
+
+pub(super) struct PythonPolicy<'py>(&'py PyAny, Option<Arc<Channels>>);
+
+impl<'py> PythonPolicy<'py> {
+    pub(super) fn new(policy: &'py PyAny) -> Self {
+        Self(policy, None)
+    }
+
+    pub(super) fn for_tick(policy: &'py PyAny, state: &crate::runtime::State) -> PyResult<Self> {
+        Ok(Self(
+            policy,
+            Some(Arc::new(Channels::new(policy.py(), state)?)),
+        ))
+    }
+
+    fn call(
+        &self,
+        entry: &'static str,
+        args: impl IntoPy<Py<pyo3::types::PyTuple>>,
+    ) -> PyResult<&'py PyAny> {
+        let channels = self.1.as_ref().expect("回调只在整轮执行时调用");
+        let _binding = Binding::enter(entry, Arc::clone(channels));
+        self.0.call_method1(entry, args)
+    }
+}
+
+fn submission(interval: &PyAny, edits: Vec<Edit>) -> PyResult<Submission> {
+    let bad = || invalid("next_tick 必须是正 u32 整数");
+    if !interval.is_exact_instance_of::<PyLong>() {
+        return Err(bad());
+    }
+    Ok(Submission {
+        edits,
+        interval: interval.extract().map_err(|_| bad())?,
+    })
+}
+
 pub(super) struct CallbackError(pub PyErr);
 impl From<String> for CallbackError {
     fn from(message: String) -> Self {
@@ -45,7 +87,9 @@ fn subject(py: Python<'_>, input: Decision<'_>) -> PyResult<PyObject> {
         }
         orders.push(item);
     }
-    Ok((input.entity, input.rows, orders, own(py, input.business)?).into_py(py))
+    let business = own(py, input.business)?;
+    business.set_item("labels", input.labels)?;
+    Ok((input.entity, input.rows, orders, business).into_py(py))
 }
 
 impl Policy for PythonPolicy<'_> {
@@ -54,46 +98,71 @@ impl Policy for PythonPolicy<'_> {
     fn custom(&self) -> Result<bool, Self::Error> {
         Ok(self.0.getattr("custom")?.extract()?)
     }
-    fn decide(&self, input: Decision<'_>) -> Result<Declarations, Self::Error> {
-        let tick = input.tick;
-        let custom = input.custom;
-        let ret = self.0.call_method1(
-            "decide",
-            (
-                tick,
-                input.mi.clone(),
-                input.gov.clone(),
-                input.tax,
-                subject(self.0.py(), input)?,
-            ),
-        )?;
-        Ok(parse_decide(ret, tick, custom)?)
-    }
-    fn regulate(
+    fn decision_scopes(
         &self,
-        tick: u32,
-        mi: &Map<u32, i64>,
-        gov: &Map<String, i64>,
-        tax: (i64, i64),
-        bank: u32,
-        government: u32,
-    ) -> Result<Declarations, Self::Error> {
-        let ret = self
+        count: u32,
+        labels: &Map<u32, Vec<u32>>,
+    ) -> Result<Vec<DecisionScope>, Self::Error> {
+        let scopes: Vec<(usize, Vec<u32>)> = self
             .0
-            .call_method1("regulate", (tick, mi.clone(), gov.clone(), tax))?;
+            .call_method1("decision_scopes", (count, labels.to_object(self.0.py())))?
+            .extract()?;
+        Ok(scopes
+            .into_iter()
+            .map(|(slot, members)| DecisionScope { slot, members })
+            .collect())
+    }
+    fn decide(
+        &self,
+        slot: usize,
+        inputs: Vec<Decision<'_>>,
+        plan: Plan,
+    ) -> Result<DecisionResult, Self::Error> {
+        let first = inputs.first().ok_or_else(|| invalid("决策作用域为空"))?;
+        let tick = first.tick;
+        let subjects = inputs
+            .into_iter()
+            .map(|input| subject(self.0.py(), input))
+            .collect::<PyResult<Vec<_>>>()?;
+        let py = self.0.py();
+        let handle = Py::new(py, PlanHandle::new(plan, self.1.as_ref().unwrap()))?;
+        let response = self.call("decide", (slot, subjects, handle.as_ref(py)));
+        // 即使回调抛错，也要让策略保存的引用失效并释放排程底表。
+        let edits = handle.borrow_mut(py).finish();
+        let ret = response?;
+        if !ret.is_instance_of::<PyDict>() {
+            return Ok(DecisionResult::Plan(submission(ret, edits)?));
+        }
+        if !edits.is_empty() {
+            return Err(invalid("修改计划后必须返回本次 plan").into());
+        }
+        let declarations = ret
+            .downcast::<PyDict>()
+            .map_err(|_| invalid("once 决策须返回 {entity_id: DecideDecl}"))?;
+        let mut result = Vec::with_capacity(declarations.len());
+        for (key, value) in declarations.iter() {
+            if !key.is_exact_instance_of::<pyo3::types::PyLong>() {
+                return Err(invalid("决策主体 ID 必须是整数").into());
+            }
+            let entity = key
+                .extract::<u32>()
+                .map_err(|_| invalid("决策主体 ID 超出范围"))?;
+            result.push((entity, parse_decide(value, tick)?));
+        }
+        Ok(DecisionResult::Declarations(result))
+    }
+    fn regulate(&self, tick: u32, bank: u32, government: u32) -> Result<Declarations, Self::Error> {
+        let ret = self.call("regulate", ())?;
         Ok(parse_gov_decl(ret, tick, bank, government)?)
     }
     fn order_due(&self, ids: &[u64]) -> Result<Vec<u64>, Self::Error> {
-        Ok(self
-            .0
-            .call_method1("order_due", (ids.to_vec(),))?
-            .extract()?)
+        Ok(self.call("order_due", (ids.to_vec(),))?.extract()?)
     }
     fn order_debts(
         &self,
         debts: Map<u64, (i64, i64)>,
     ) -> Result<Option<Vec<(u64, i64)>>, Self::Error> {
-        Ok(self.0.call_method1("order_debts", (debts,))?.extract()?)
+        Ok(self.call("order_debts", (debts,))?.extract()?)
     }
     fn declare_bankruptcy(
         &self,
@@ -107,20 +176,16 @@ impl Policy for PythonPolicy<'_> {
             d.set_item("inventory", state.inventory)?;
             dict.set_item(e, d)?;
         }
-        Ok(self
-            .0
-            .call_method1("declare_bankruptcy", (dict,))?
-            .extract()?)
+        Ok(self.call("declare_bankruptcy", (dict,))?.extract()?)
     }
     fn rank_orders(&self, goods: Map<u64, u32>) -> Result<Option<[Vec<u64>; 3]>, Self::Error> {
         let ranked: Option<(Vec<u64>, Vec<u64>, Vec<u64>)> =
-            self.0.call_method1("rank_orders", (goods,))?.extract()?;
+            self.call("rank_orders", (goods,))?.extract()?;
         Ok(ranked.map(|(cash, labour, goods)| [cash, labour, goods]))
     }
     fn lending(&self, buyer: &crate::Order, seller: &crate::Order) -> Result<(i64, i64), String> {
         let view = |o| project_order(self.0.py(), o, true).map_err(|e| e.to_string());
-        self.0
-            .call_method1("lending", (view(buyer)?, view(seller)?))
+        self.call("lending", (view(buyer)?, view(seller)?))
             .and_then(|r| r.extract())
             .map_err(|e| e.to_string())
     }
@@ -130,57 +195,20 @@ impl Policy for PythonPolicy<'_> {
             subject(py, buyer).map_err(|e| e.to_string())?,
             subject(py, seller).map_err(|e| e.to_string())?,
         );
-        self.0
-            .call_method1("pricing", args)
+        self.call("pricing", args)
             .and_then(|r| r.extract())
             .map_err(|e| e.to_string())
     }
-    fn allocate(
-        &self,
-        mi: &Map<u32, i64>,
-        validate: impl Fn(usize, &mut Proposal) -> Result<(), String>,
-    ) -> Result<Vec<Proposal>, Self::Error> {
-        let result = self.0.call_method1("allocate", (mi.clone(),))?;
-        let rows = result
-            .downcast::<PyList>()
-            .map_err(|_| invalid("allocate 必须返回 list[Fill]"))?;
-
-        rows.iter()
-            .enumerate()
-            .map(|(i, row)| {
-                let bad = || invalid(format!("allocate[{i}] 拟成交字段或取值非法"));
-                let d = row.downcast::<PyDict>().map_err(|_| bad())?;
-                let field = |key: &str| -> PyResult<i64> {
-                    let value = d.get_item(key)?.ok_or_else(bad)?;
-                    if !value.is_exact_instance_of::<pyo3::types::PyLong>() {
-                        return Err(bad());
-                    }
-                    value.extract().map_err(|_| bad())
-                };
-                let id = |key| u32::try_from(field(key)?).map_err(|_| bad());
-                let seller_id = id("seller_id")?;
-                let buyer_id = id("buyer_id")?;
-                let good_id = id("good_id")?;
-                let qty = field("qty")?;
-                let price = field("price")?;
-
-                let mut proposal = Proposal::custom(seller_id, buyer_id, good_id, qty, price);
-                if d.len() != if good_id == 0 { 6 } else { 5 } {
-                    return Err(bad());
-                }
-                if good_id == 0 {
-                    proposal.duration = Some(id("duration")?);
-                }
-                validate(i, &mut proposal).map_err(invalid)?;
-                Ok(proposal)
-            })
-            .collect::<PyResult<Vec<_>>>()
-            .map_err(Into::into)
+    fn allocate(&self, plan: Plan) -> Result<Submission, Self::Error> {
+        let py = self.0.py();
+        let handle = Py::new(py, PlanHandle::new(plan, self.1.as_ref().unwrap()))?;
+        let response = self.call("allocate", (handle.as_ref(py),));
+        let edits = handle.borrow_mut(py).finish();
+        Ok(submission(response?, edits)?)
     }
     fn admit(&self, proposal: &Proposal) -> Result<bool, Self::Error> {
         Ok(self
-            .0
-            .call_method1("admit", (record(self.0.py(), proposal)?,))?
+            .call("admit", (record(self.0.py(), proposal)?,))?
             .extract()?)
     }
 }

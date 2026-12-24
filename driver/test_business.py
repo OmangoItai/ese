@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 import pytest
 from ese_driver import run, replay, ledger
+from test_allocation import direct
 from tick_runner import TickRunner, Listing, DecideDecl, Fill
 
 
@@ -313,10 +314,10 @@ def test_bankruptcy_save_switch_completion_and_replay(tmp_path):
     assert end["outputs"] == {"3": 3} and not end["employment"] and not end["tasks"]
     assert sum(d["outstanding"] for d in end["debts"].values()) == 20
     assert r.ledger_of(4)[3]["hold"] == 3 and r.ledger_of(8)[3]["hold"] == 1
-    copy.mount(dict(allocate=lambda mi: []), "2")
+    copy.mount(dict(allocate=direct()), "2")
     copy.run(5)
     assert state(copy)["business"] == end
-    copy.mount(dict(allocate=lambda mi: [Fill(4, 8, 3, 1, 0)], admit=lambda f: True), "3")
+    copy.mount(dict(allocate=direct(Fill(4, 8, 3, 1, 0)), admit=lambda f: True), "3")
     with pytest.raises(ValueError, match="allocate"):
         copy.step()
     copy.mount(policies, "1")
@@ -328,15 +329,41 @@ def test_bankruptcy_save_switch_completion_and_replay(tmp_path):
     assert report["state_hash"][-1] == sha256(r.engine.snapshot().encode()).hexdigest()
 
 
-def test_hires_unavailable_to_same_tick_production():
+@pytest.mark.parametrize("delay", [0, 2])
+def test_production_uses_new_hires_and_only_delivered_inputs(delay):
     def decide(c):
         if c.self_["entity_id"] == 4:
-            return DecideDecl([bid(4, 1, 1, 5)], production=[(8, 1)])
-        return orders({6: [ask(6, 1, 1, 5)]})(c)
-    r = runner(world(holdings=[(4, 2, 2)]), decide)
+            return DecideDecl([bid(4, 1, 1, 5), bid(4, 2, 2, 1), ask(4, 3, 1, 1)],
+                              production=[(8, 1)])
+        return orders({6: [ask(6, 1, 1, 5)], 8: [ask(8, 2, 2, 1), bid(8, 3, 1, 1)]})(c)
+
+    w = world(goods=[(2, [], delay), (3, [], 0)], holdings=[(4, 0, 2), (8, 2, 2), (8, 0, 1)],
+              recipes={8: ({2: 2}, {3: 3}, 1, 0)})
+    r = runner(w, decide)
+    result = r.step()
+    assert result["proposed"] == 3 and len(result["accepted"]) == 2
+    assert state(r)["business"]["employment"] == {"4": {"6": 1}}
+    assert len(result["cleared_now"]) == int(delay == 0)
+    assert r.ledger_of(4).get(3, {}).get("hold", 0) == (0 if delay else 3)
+    assert 3 not in r.ledger_of(8)
+    r.engine.verify()
+
+
+def test_rejected_loan_does_not_block_rehiring_without_cash():
+    def decide(c):
+        e = c.self_["entity_id"]
+        if c.t == 1:
+            return orders({4: [bid(4, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c)
+        if e == 4:
+            return DecideDecl(layoffs=1)
+        return DecideDecl({3: [ask(3, 0, 8, 0)], 5: [bid(5, 0, 8, 0), bid(5, 1, 1, 5)],
+                           7: [ask(7, 1, 1, 5)]}.get(e, []))
+
+    r = runner(world(holdings=[(3, 0, 8)]), decide, admit=lambda f: f["good_id"] != 0)
     r.step()
-    assert r.ledger_of(4)[2]["hold"] == 2
-    assert state(r)["business"]["employment"] and not state(r)["business"]["tasks"]
+    out = r.step()
+    assert out["proposed"] == 2 and len(out["accepted"]) == 1
+    assert not r.ledger_of(5) and state(r)["business"]["employment"] == {"5": {"7": 1}}
 
 
 def test_rejected_loan_keeps_principal_and_listings():
@@ -438,7 +465,7 @@ def test_policy_switch_does_not_drop_old_employment_or_debt():
     r = runner(w, orders({3: [ask(3, 0, 8, 125000)], 4: [bid(4, 0, 8, 125000, 3, duration=2), bid(4, 1, 1, 5)],
                           6: [ask(6, 1, 1, 5)]}))
     r.step()
-    r.mount(dict(allocate=lambda mi: []), "2")
+    r.mount(dict(allocate=direct()), "2")
     r.run(2)
     assert state(r)["business"]["employment"] == {"4": {"6": 1}}
     assert r.ledger_of(6)[0]["hold"] == 5
@@ -448,9 +475,9 @@ def test_policy_switch_does_not_drop_old_employment_or_debt():
 
 def test_missing_cash_duration_or_invalid_employment(make):
     for g in (0, 1):
-        r = make(allocate=lambda mi: [Fill(3, 4, g, 1, 1)],
+        r = make(allocate=direct(Fill(3, 4, g, 1, 1)),
                  admit=lambda f: pytest.fail("非法方案不能进入准入"))
-        with pytest.raises(ValueError, match="allocate"):
+        with pytest.raises(ValueError, match="duration|allocate.*拟成交"):
             r.step()
 
 

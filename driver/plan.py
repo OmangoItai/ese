@@ -1,0 +1,105 @@
+"""主体计划的业务字段筛选。内核持有底表和增量，Python 不持有可写排程。"""
+from collections.abc import Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+
+
+_TRADE = {"seller_id", "buyer_id", "good_id", "qty", "price"}
+_ORDER = {"seller_id", "buyer_id", "good_id", "qty", "price_min", "price_max", "deleted_at"}
+_FIELDS = {
+    "production": {"entity_id", "recipe", "batches"},
+    "layoffs": {"entity_id", "count"},
+    "goods": _TRADE,
+    "employment": _TRADE,
+    "loans": _TRADE | {"duration"},
+    "goods_orders": _ORDER,
+    "labor_orders": _ORDER,
+    "loan_orders": _ORDER | {"duration"},
+    "cancels": {"entity_id", "order_id"},
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    """仅在当前 decide 或 allocate 中有效。返回 (原 plan, 下次调用间隔)。"""
+    _handle: object
+
+    def __getattr__(self, name):
+        if name not in _FIELDS:
+            raise AttributeError(name)
+        return _Queue(self._handle, name)
+
+
+@dataclass(frozen=True, slots=True)
+class _Queue:
+    _handle: object
+    name: str
+
+    def ticks(self):
+        """域内仍有指令的绝对轮次，按升序返回。"""
+        return tuple(self._handle.ticks(self.name))
+
+    def __getitem__(self, tick):
+        if type(tick) is not int or not 1 <= tick < 2**32:
+            raise ValueError("执行轮次须为正 u32")
+        self._handle.check(self.name, tick)
+        return _Batch(self._handle, self.name, tick)
+
+
+@dataclass(frozen=True, slots=True)
+class _Batch:
+    _handle: object
+    name: str
+    tick: int
+
+    def _check(self, fields):
+        if not isinstance(fields, Mapping) or not fields.keys() <= _FIELDS[self.name]:
+            raise ValueError(f"{self.name} 的计划字段无效")
+        for field, value in fields.items():
+            if type(value) is not int:
+                raise ValueError(f"计划字段 {field} 必须是整数")
+            if field in ("entity_id", "seller_id", "buyer_id"):
+                if not 0 < value < 2**32:
+                    raise ValueError(f"计划字段 {field} 必须是正 u32")
+                self._handle.check_entity(value)
+
+    def _selected(self, where):
+        self._check(where)
+        for pos, row in enumerate(self._handle.rows(self.name, self.tick)):
+            if self.name.endswith("_orders"):
+                # 保持与声明相同的单边挂单形状，未登记的请求没有订单 ID。
+                for key in ("seller_id", "buyer_id", "duration"):
+                    if not row[key]:
+                        del row[key]
+            if all(row.get(key) == value for key, value in where.items()):
+                yield pos, row
+
+    def query(self, **where):
+        return tuple(MappingProxyType(row) for _, row in self._selected(where))
+
+    def __iter__(self):
+        return iter(self.query())
+
+    def __len__(self):
+        return len(self.query())
+
+    def append(self, item=None, /, **fields):
+        if item is not None and fields:
+            raise ValueError("请传一条指令或直接填写字段")
+        row = fields if item is None else item
+        self._check(row)
+        self._handle.edit(self.name, self.tick, None, dict(row))
+
+    def replace(self, changes, /, **where):
+        """原位更新匹配指令的指定字段，返回匹配数。"""
+        self._check(changes)
+        selected = list(self._selected(where))
+        for pos, row in selected:
+            self._handle.edit(self.name, self.tick, pos, {**row, **changes})
+        return len(selected)
+
+    def clear(self, **where):
+        selected = list(self._selected(where))
+        for pos, _ in reversed(selected):
+            self._handle.edit(self.name, self.tick, pos, None)
+        return len(selected)

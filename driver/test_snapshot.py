@@ -3,7 +3,7 @@ from hashlib import sha256
 
 import pytest
 
-from ese_driver import ledger, replay
+from ese_driver import kernel, ledger, replay
 from tick_runner import DecideDecl, Fill, Listing, RegulateDecl, TickRunner
 
 
@@ -114,22 +114,22 @@ def test_hundred_ticks_match_resume_with_and_without_logging(tmp_path, custom):
     def strategies():
         if not custom:
             return policy
-        # 轮次由恢复后的 P2.1 提供，重新创建回调，不共享上次运行的 Python 变量。
-        t = None
+        def allocate(plan):
+            t = kernel.tick
+            if t == 1:
+                plan.loans[t].append(Fill(3, 4, 0, 100, 1282, 39))
+                for worker in (6, 7):
+                    plan.employment[t].append(Fill(worker, 4, 1, 1, 5))
+            elif t == 27:
+                plan.production[t].append(entity_id=4, recipe=8, batches=1)
+            elif t == 30:
+                plan.layoffs[t].append(entity_id=4, count=1)
+                plan.goods[t].append(Fill(5, 8, 3, 100, 100))
+            elif t == 41:
+                plan.goods[t].append(Fill(4, 8, 3, 100, 100))
+            return plan, 1
 
-        def decide(c):
-            nonlocal t
-            t = c.t
-            return plans.get((t, c.self_["entity_id"]), {})
-
-        def allocate(mi):
-            return {
-                1: [Fill(3, 4, 0, 100, 1282, 39), Fill(6, 4, 1, 1, 5), Fill(7, 4, 1, 1, 5)],
-                30: [Fill(5, 8, 3, 100, 100)],
-                41: [Fill(4, 8, 3, 100, 100)],
-            }.get(t, [])
-
-        return dict(policy, decide=decide, allocate=allocate)
+        return dict(policy, allocate=allocate)
 
     continuous = TickRunner(world, strategies(), seed=42, log=tmp_path / "continuous")
     initial = continuous.engine.snapshot()

@@ -1,6 +1,6 @@
 # ESE 经济模拟引擎
 
-[接手指南](docs/AISTART.md) · [内核设计](docs/design.md) · [施工与验收记录](docs/PLAN.md)
+[接手指南](docs/AISTART.md) · [内核设计](docs/design/design.md) · [施工与验收记录](docs/PLAN.md)
 
 在项目根目录执行以下命令。需要 Python 3.12 或更高版本、uv 和 Rust 工具链。
 

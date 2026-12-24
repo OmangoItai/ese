@@ -2,16 +2,16 @@
 from hashlib import sha256
 from pathlib import Path
 
-from ese_kernel import STATE_NAMES
+from ese_kernel import STATE_NAMES, kernel
 
 if __package__:
     from .move_log import replay
     from .snapshot_reader import bankruptcy_report, digest, ledger
-    from .tick_runner import TickRunner
+    from .tick_runner import TickRunner, decide
 else:
     from move_log import replay
     from snapshot_reader import bankruptcy_report, digest, ledger
-    from tick_runner import TickRunner
+    from tick_runner import TickRunner, decide
 
 
 def run(*, seed, ticks, world, strategies, log=False, version="1", check=False):

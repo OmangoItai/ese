@@ -2,9 +2,11 @@ use crate::{MONEY_GOOD_ID, SINK_ENTITY_ID, STATE_NAMES, USER_GOOD_ID_START, WORL
 use pyo3::exceptions::PyValueError as Invalid;
 use pyo3::prelude::*;
 use serde::Serialize;
+mod channels;
 mod declarations;
 mod engine;
 mod orders;
+mod plan;
 mod policy;
 mod views;
 mod world;
@@ -16,6 +18,7 @@ pub use views::{GoodView, LedgerView};
 pub use world::WorldBuilder;
 
 pub(crate) fn register(m: &PyModule) -> PyResult<()> {
+    m.add("kernel", Py::new(m.py(), channels::Kernel)?)?;
     m.add("WORLD_VERSION", WORLD_VERSION)?;
     m.add("LABOR_GOOD_ID", 1u32)?;
     m.add("MONEY_GOOD_ID", MONEY_GOOD_ID)?;

@@ -9,7 +9,8 @@ impl State {
     ) -> Result<(MarketStats, Vec<Accepted>), P::Error> {
         let mut stats = MarketStats::new();
         let mut accepted = Vec::new();
-        // 13b 前保留默认市场的现金、劳动力、商品串行次序；各类已独立成队。
+        // 分配完成后才释放人员。借贷先于雇佣与采购。
+        self.execute_layoffs(queues)?;
         for fills in [
             std::mem::take(&mut queues.loans),
             std::mem::take(&mut queues.employment),
