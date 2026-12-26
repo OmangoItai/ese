@@ -1,11 +1,12 @@
 //! 每次 decide 或 allocate 共享轮初排程，私有日志只记录新增、改写和删除。
 //! 位置是操作当时域内可见的相对位置，其他作用域的增删不会使它失效。
-use super::Schedule;
+use super::{Schedule, TickQueues};
 use crate::runtime::{invalid, KernelResult, Proposal};
 use crate::Listing;
 use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum Queue {
     Loans,
     Goods,
@@ -61,25 +62,39 @@ pub(crate) enum Instruction {
 pub(in crate::runtime) enum Authority {
     Subjects(std::sync::Arc<[u32]>),
     Central(u32),
+    ReadOnly(u32),
 }
 
 impl Authority {
     pub(in crate::runtime) fn includes(&self, entity: u32) -> bool {
         match self {
             Self::Subjects(ids) => ids.binary_search(&entity).is_ok(),
-            Self::Central(count) => (1..*count).contains(&entity),
+            Self::Central(count) | Self::ReadOnly(count) => (1..*count).contains(&entity),
         }
     }
 }
 
 impl Instruction {
     fn visible(self, kind: Queue, members: &Authority) -> bool {
+        match self {
+            Self::Fill(f) => {
+                !kind.market()
+                    && kind.accepts(f.good_id)
+                    && (f.source.is_none() || matches!(members, Authority::ReadOnly(_)))
+                    && (members.includes(f.seller_id) || members.includes(f.buyer_id))
+            }
+            _ => self.writable(kind, members),
+        }
+    }
+
+    fn writable(self, kind: Queue, members: &Authority) -> bool {
         let owns = |e| members.includes(e);
         match self {
             Self::Fill(f) => {
                 !kind.market()
                     && kind.accepts(f.good_id)
                     && f.source.is_none()
+                    && !f.liquidation
                     && owns(f.seller_id)
                     && owns(f.buyer_id)
             }
@@ -110,6 +125,7 @@ fn cancel((entity_id, order_id): (u32, u64)) -> Instruction {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Edit {
     pub tick: u32,
     pub kind: Queue,
@@ -145,6 +161,7 @@ impl Edit {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Plan {
     base: Schedule,
     members: Authority,
@@ -153,6 +170,14 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
+    /// 与决策权限共用清算后名单。全局计划没有主体域。
+    pub(crate) fn subjects(&self) -> Option<std::sync::Arc<[u32]>> {
+        match &self.members {
+            Authority::Subjects(ids) => Some(ids.clone()),
+            _ => None,
+        }
+    }
+
     pub(in crate::runtime) fn new(base: &Schedule, members: Authority, tick: u32) -> Self {
         Self {
             base: base.clone(),
@@ -166,7 +191,7 @@ impl Plan {
         if tick < self.tick {
             return Err(invalid("执行轮次早于当前轮次"));
         }
-        if matches!(self.members, Authority::Central(_)) && kind.market() {
+        if !matches!(self.members, Authority::Subjects(_)) && kind.market() {
             return Err(invalid("中央计划不能挂撤单"));
         }
         Ok(())
@@ -176,11 +201,34 @@ impl Plan {
         self.members.includes(entity)
     }
 
+    pub(crate) fn read_only(&self) -> bool {
+        matches!(self.members, Authority::ReadOnly(_))
+    }
+
     pub(crate) fn record(&mut self, edit: Edit) -> KernelResult<()> {
+        if self.read_only() {
+            return Err(invalid("全局计划只读，仅 allocate 可提交修改"));
+        }
         self.check(edit.kind, edit.tick)?;
         if let Some(item) = edit.value {
-            if !item.visible(edit.kind, &self.members) {
+            if !item.writable(edit.kind, &self.members) {
                 return Err(invalid("指令类别错误或主体不在决策作用域内"));
+            }
+        }
+        if let Some(n) = edit.position.filter(|_| {
+            edit.kind == Queue::Goods || matches!(edit.value, Some(Instruction::Fill(_)))
+        }) {
+            let rows = self.rows(edit.kind, edit.tick)?;
+            let old = rows.get(n);
+            if matches!(old, Some(Instruction::Fill(f)) if f.liquidation) {
+                // 适配层捕获错误后即使继续返回，整批提交仍由 Schedule::apply 拒绝。
+                self.edits.push(edit);
+                return Err(invalid("银行清算拍卖不可修改或删除"));
+            }
+            if edit.value.is_some()
+                && !old.is_some_and(|row| row.writable(edit.kind, &self.members))
+            {
+                return Err(invalid("跨域拟成交仅可整笔取消"));
             }
         }
         self.edits.push(edit);
@@ -265,31 +313,88 @@ impl Plan {
     }
 }
 
+// 各作用域只见自己的删除。合并时按原始位置去重，避免双方同轮清零时误删相邻项。
+#[derive(Default)]
+pub(in crate::runtime) struct Removals(BTreeMap<(u32, Queue), BTreeSet<usize>>);
+
+impl TickQueues {
+    fn trades(&mut self, kind: Queue) -> &mut Vec<Proposal> {
+        match kind {
+            Queue::Loans => &mut self.loans,
+            Queue::Employment => &mut self.employment,
+            Queue::Goods => &mut self.goods,
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl Removals {
+    pub(in crate::runtime) fn merge(&mut self, other: Self) {
+        for (key, positions) in other.0 {
+            self.0.entry(key).or_default().extend(positions);
+        }
+    }
+
+    pub(in crate::runtime) fn finish(self, schedule: &mut Schedule) {
+        for ((tick, kind), positions) in self.0 {
+            let queues = schedule.queues_mut(tick);
+            let mut i = 0;
+            queues.trades(kind).retain(|_| {
+                let keep = !positions.contains(&i);
+                i += 1;
+                keep
+            });
+            if queues.is_empty() {
+                schedule.queues.take(tick);
+            }
+        }
+    }
+}
+
 impl Schedule {
     pub(in crate::runtime) fn apply(
         &mut self,
         edit: Edit,
         members: &Authority,
+        removed: &mut Removals,
     ) -> KernelResult<()> {
         use Instruction::*;
         let t = edit.tick;
         if let Some(item) = edit.value {
-            if !item.visible(edit.kind, members) {
+            if !item.writable(edit.kind, members) {
                 return Err(invalid("计划指令超出决策作用域"));
             }
         }
         match edit.kind {
             Queue::Loans | Queue::Employment | Queue::Goods => {
-                let q = self.queues_mut(t);
-                let rows = match edit.kind {
-                    Queue::Loans => &mut q.loans,
-                    Queue::Employment => &mut q.employment,
-                    _ => &mut q.goods,
-                };
-                edit.apply(rows, members, Fill, |v| match v {
-                    Fill(f) => f,
-                    _ => unreachable!(),
-                })?;
+                let rows = self.queues_mut(t).trades(edit.kind);
+                if let Some(n) = edit.position {
+                    let deleted = removed.0.entry((t, edit.kind)).or_default();
+                    let (index, row) = rows
+                        .iter_mut()
+                        .enumerate()
+                        .filter(|(i, f)| {
+                            !deleted.contains(i) && Fill(**f).visible(edit.kind, members)
+                        })
+                        .nth(n)
+                        .ok_or("计划中没有对应的域内拟成交")?;
+                    if row.liquidation {
+                        return Err(invalid("银行清算拍卖不可修改或删除"));
+                    }
+                    if let Some(Fill(next)) = edit.value {
+                        if !Fill(*row).writable(edit.kind, members) {
+                            return Err(invalid("跨域拟成交仅可整笔取消"));
+                        }
+                        *row = next;
+                    } else {
+                        deleted.insert(index);
+                    }
+                } else if let Some(Fill(f)) = edit.value {
+                    rows.push(f);
+                } else {
+                    return Err(invalid("追加指令为空"));
+                }
+                return Ok(());
             }
             Queue::Production => edit.apply(
                 &mut self.queues_mut(t).production,
@@ -355,6 +460,39 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn macro_snapshot_includes_market_sources_and_is_read_only() {
+        let mut base = Schedule::default();
+        let direct = Proposal::custom(3, 4, 2, 1, 7);
+        let market = Proposal {
+            source: Some(crate::runtime::policy::SourceOrders {
+                ask_order: 10,
+                bid_order: 11,
+            }),
+            ..direct
+        };
+        base.queues_mut(2).goods = vec![direct, market];
+        base.queues_mut(5).production.push((3, 8, 2));
+        let mut snapshot = Plan::new(&base, Authority::ReadOnly(5), 2);
+        base.take(2);
+        let rows = snapshot.rows(Queue::Goods, 2).unwrap();
+        assert!(
+            matches!(rows.as_slice(), [Instruction::Fill(first), Instruction::Fill(next)]
+            if first.source.is_none() && next.source.unwrap().ask_order == 10)
+        );
+        assert_eq!(snapshot.ticks(Queue::Production).unwrap(), [5]);
+        assert!(snapshot.ticks(Queue::Cancels).is_err());
+        assert!(snapshot
+            .record(Edit {
+                kind: Queue::Goods,
+                tick: 2,
+                position: Some(0),
+                value: None,
+            })
+            .is_err());
+        assert!(snapshot.finish().is_empty());
+    }
+
+    #[test]
     fn overlay_is_private_and_commit_preserves_interleaved_rows() {
         let mut base = Schedule::default();
         base.queues_mut(8).production = vec![(6, 1, 2), (7, 3, 4), (6, 1, 5)];
@@ -384,7 +522,9 @@ mod tests {
         assert!(Arc::ptr_eq(&base.queues.0, &plan.base.queues.0));
         let mut draft = base.clone();
         for change in plan.finish() {
-            draft.apply(change, &members).unwrap();
+            draft
+                .apply(change, &members, &mut Removals::default())
+                .unwrap();
         }
         assert_eq!(base.queues.0[&8].production[0], (6, 1, 2));
         assert!(Arc::ptr_eq(
@@ -395,6 +535,33 @@ mod tests {
             draft.take(8).0.production,
             [(7, 3, 4), (6, 1, 9), (6, 1, 10)]
         );
+    }
+
+    #[test]
+    fn shared_trade_removal_does_not_delete_an_identical_neighbor() {
+        let mut schedule = Schedule::default();
+        schedule.queues_mut(3).goods = vec![Proposal::custom(3, 4, 2, 1, 7); 2];
+        let mut removed = Removals::default();
+        for entity in [3, 4] {
+            let authority = Authority::Subjects(vec![entity].into());
+            let mut local = Removals::default();
+            let edit = |value| Edit {
+                kind: Queue::Goods,
+                tick: 3,
+                position: Some(0),
+                value,
+            };
+            let forged = Instruction::Fill(Proposal::custom(entity, entity, 2, 1, 9));
+            assert!(schedule
+                .apply(edit(Some(forged)), &authority, &mut local)
+                .is_err());
+            schedule.apply(edit(None), &authority, &mut local).unwrap();
+            removed.merge(local);
+        }
+        removed.finish(&mut schedule);
+        let kept = schedule.take(3).0.goods;
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].price, 7);
     }
 
     #[test]
@@ -420,7 +587,8 @@ mod tests {
                     position: Some(0),
                     value: None
                 },
-                &members
+                &members,
+                &mut Removals::default(),
             )
             .is_err());
         assert_eq!(base.take(2).0.production, [(7, 3, 1)]);

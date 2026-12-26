@@ -1,28 +1,93 @@
 use crate::{GoodsCatalogue, Ledger, MONEY_GOOD_ID, SINK_ENTITY_ID};
 /// 世界文件版本。与内核同版本读写；旧 `ESEWRLD1` / 旧 `.bin` 一律不兼容，报错。
-pub const WORLD_VERSION: u32 = 8;
+pub const WORLD_VERSION: u32 = 9;
 const WORLD_MAGIC: &[u8; 8] = b"ESEWRLD2";
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap as Map;
+use std::collections::{BTreeMap as Map, BTreeSet};
+use std::fs::File;
+use std::io::{BufReader, Cursor, Read, Seek, Write};
+use std::path::Path;
 
 pub(crate) type Basket = Map<u32, i64>;
 pub(crate) type Enterprise = (Vec<u32>, i64);
 // 每倍投入、每倍产出、每倍人数、生产耗时。
 pub(crate) type Recipe = (Basket, Basket, i64, u32);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EntityKind {
+    Sink,
+    Bank,
+    Government,
+    Household,
+    Enterprise,
+}
+
+// BTreeMap 的默认反序列化会让重复 ID 的后一项覆盖前一项。
+fn unique_records<'de, D, V>(deserializer: D) -> Result<Map<u32, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    struct Records<V>(std::marker::PhantomData<V>);
+    impl<'de, V: Deserialize<'de>> serde::de::Visitor<'de> for Records<V> {
+        type Value = Map<u32, V>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("按 ID 唯一登记的记录")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut input: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut records = Map::new();
+            while let Some((id, record)) = input.next_entry()? {
+                if records.insert(id, record).is_some() {
+                    return Err(serde::de::Error::custom(format!("重复 ID {id}")));
+                }
+            }
+            Ok(records)
+        }
+    }
+    deserializer.deserialize_map(Records(std::marker::PhantomData))
+}
+
+fn unique_recipes<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Map<u32, Recipe>, D::Error> {
+    #[derive(Deserialize)]
+    struct RecipeRecord(
+        #[serde(deserialize_with = "unique_records")] Basket,
+        #[serde(deserialize_with = "unique_records")] Basket,
+        i64,
+        u32,
+    );
+    let recipes: Map<u32, RecipeRecord> = unique_records(deserializer)?;
+    Ok(recipes
+        .into_iter()
+        .map(|(id, RecipeRecord(inputs, outputs, workers, duration))| {
+            (id, (inputs, outputs, workers, duration))
+        })
+        .collect())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Definition {
+    pub entity_kinds: Vec<EntityKind>,
     pub bank_id: u32,
     pub government_id: u32,
+    #[serde(deserialize_with = "unique_records")]
     pub labels: Map<u32, Vec<u32>>,
     pub household_count: u32,
+    #[serde(deserialize_with = "unique_records")]
     pub households: Map<u32, (i64, i64)>,
+    #[serde(deserialize_with = "unique_records")]
     pub enterprises: Map<u32, Enterprise>,
+    #[serde(deserialize_with = "unique_recipes")]
     pub recipes: Map<u32, Recipe>,
     pub precision: u32,
     pub rate_precision: u32,
     pub pay_period: u32,
+    #[serde(deserialize_with = "unique_records")]
     pub initial_mi: Basket,
     pub tax_ratio: (i64, i64),
 }
@@ -34,8 +99,12 @@ impl Definition {
         {
             return Err("银行与政府 ID 无效".into());
         }
-        if self.labels.keys().any(|&e| !valid(e)) {
-            return Err("主体标签引用无效".into());
+        if self
+            .labels
+            .iter()
+            .any(|(&e, labels)| !valid(e) || labels.windows(2).any(|pair| pair[0] >= pair[1]))
+        {
+            return Err("主体标签引用、顺序或唯一性无效".into());
         }
         if self.pay_period == 0
             || 10_i128.checked_pow(self.rate_precision).is_none()
@@ -45,13 +114,15 @@ impl Definition {
         {
             return Err("发薪周期、定点精度或初始税率无效".into());
         }
-        if self
-            .initial_mi
-            .iter()
-            .any(|(&g, &price)| !cat.is_registered(g) || price < 0)
+        if self.initial_mi.len() != cat.n_goods() as usize
+            || self
+                .initial_mi
+                .iter()
+                .any(|(&g, &price)| !cat.is_registered(g) || price < 0)
         {
-            return Err("初始行情 initial_mi 商品引用或价格无效".into());
+            return Err("初始行情 initial_mi 必须为每种一般商品提供非负单价".into());
         }
+        let mut producible = BTreeSet::new();
         for (inputs, outputs, workers, _) in self.recipes.values() {
             if *workers < 0 {
                 return Err("配方每倍所需人数不能为负".into());
@@ -64,15 +135,15 @@ impl Definition {
             {
                 return Err("配方商品引用或数量无效".into());
             }
+            producible.extend(outputs.keys().copied());
         }
         for (&e, (goods, wage)) in &self.enterprises {
             if !valid(e)
                 || e == self.bank_id
                 || e == self.government_id
                 || *wage < 0
-                || goods
-                    .iter()
-                    .any(|g| !self.recipes.values().any(|r| r.1.contains_key(g)))
+                || goods.windows(2).any(|pair| pair[0] >= pair[1])
+                || goods.iter().any(|g| !producible.contains(g))
             {
                 return Err(format!("企业 {e} 的 ID、工资或生产范围无效"));
             }
@@ -89,6 +160,25 @@ impl Definition {
                 || capacity < 0
             {
                 return Err(format!("家庭 {h} 的 ID、人口或存款无效"));
+            }
+        }
+        // ID 可以来自追加的分段名册，不假定家庭与企业的 ID 连续。
+        if self.entity_kinds.len() != n as usize
+            || u64::from(n) != 3 + u64::from(self.household_count) + self.enterprises.len() as u64
+        {
+            return Err("主体登记 entity_kinds 与家庭、企业、机构数量不符".into());
+        }
+        for (index, &kind) in self.entity_kinds.iter().enumerate() {
+            let id = index as u32;
+            let matches = match kind {
+                EntityKind::Sink => id == SINK_ENTITY_ID,
+                EntityKind::Bank => id == self.bank_id,
+                EntityKind::Government => id == self.government_id,
+                EntityKind::Household => self.households.contains_key(&id),
+                EntityKind::Enterprise => self.enterprises.contains_key(&id),
+            };
+            if !matches {
+                return Err(format!("主体登记 entity_kinds[{id}] = {kind:?} 与明细不符"));
             }
         }
         Ok(())
@@ -131,8 +221,15 @@ impl World {
         Ok(())
     }
 
+    /// 仅供已校验并冻结的 InitialWorld 读取，避免每次单户查询重扫账本。
+    pub(crate) fn immutable_definition(&self) -> Result<&Definition, String> {
+        self.definition
+            .as_ref()
+            .ok_or_else(|| "初始世界缺少定义".into())
+    }
+
     pub fn definition(&self) -> Result<&Definition, String> {
-        let def = self.definition.as_ref().ok_or("初始世界缺少定义")?;
+        let def = self.immutable_definition()?;
         for (&h, &(_, money)) in &def.households {
             if self.ledger.states_of(h, MONEY_GOOD_ID)[0] != money {
                 return Err(format!("家庭 {h} 初始存款与账本不符"));
@@ -203,179 +300,291 @@ impl World {
 
 // ---------- 世界文件读写 ----------
 //
-// 布局（全部小端）：
-//   magic "ESEWRLD2"(8) | version u32 | n_entities u32 | n_goods u32 |
-//   [n_goods 段] good_id u32, delivery_duration u32, n_labels u32, labels u32 * n_labels |
-//   [账本段] n_rows u32, 每行: entity_id u32, n_items u32, (good_id u32, 三态 i64 * 3) * n_items
-//
-//   [定义段] 其余字节为 Definition 的 UTF-8 JSON。
-// 加载即重建两向索引，与逐条 register_good 等价。
+// 小端布局：magic(8), version, n_entities, n_goods，随后为
+// 商品：(good_id, delivery_duration, n_labels, [label_id])
+// 账本：n_rows, [(entity_id, n_items, [(good_id, 三态 i64)])]
+// 定义：字节数 u64, UTF-8 JSON。未标明的整数均为 u32。
+// 预检和解码共用一个遍历器，预检时跳过标签、账格及定义，不分配世界。
 
-fn put_u32(out: &mut Vec<u8>, v: u32) {
-    out.extend_from_slice(&v.to_le_bytes());
-}
-fn put_i64(out: &mut Vec<u8>, v: i64) {
-    out.extend_from_slice(&v.to_le_bytes());
-}
+pub const HOLDING_BYTES: u64 = 4 + 3 * 8;
 
-struct Cursor<'a> {
-    b: &'a [u8],
-    p: usize,
-}
-impl<'a> Cursor<'a> {
-    fn new(b: &'a [u8]) -> Self {
-        Cursor { b, p: 0 }
-    }
-    fn u32(&mut self) -> Result<u32, String> {
-        if self.p + 4 > self.b.len() {
-            return Err("world file truncated (u32)".into());
-        }
-        let v = u32::from_le_bytes(self.b[self.p..self.p + 4].try_into().unwrap());
-        self.p += 4;
-        Ok(v)
-    }
-    fn i64(&mut self) -> Result<i64, String> {
-        if self.p + 8 > self.b.len() {
-            return Err("world file truncated (i64)".into());
-        }
-        let v = i64::from_le_bytes(self.b[self.p..self.p + 8].try_into().unwrap());
-        self.p += 8;
-        Ok(v)
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Preflight {
+    pub file_bytes: u64,
+    pub entities: u64,
+    pub goods: u64,
+    pub holdings: u64,
 }
 
-pub fn encode_world(w: &World) -> Result<Vec<u8>, String> {
+fn validate_encoding(w: &World) -> Result<&Definition, String> {
     let definition = w.definition()?;
     definition.validate(w.n_entities, &w.catalogue)?;
     if w.ledger.n_entities() != w.n_entities {
         return Err("世界主体数与账本不一致".into());
     }
+    Ok(definition)
+}
+
+struct SizeCounter(u64);
+impl Write for SizeCounter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len() as u64;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// 可在分配导出缓冲区前得到精确长度。
+pub fn encoded_size(w: &World) -> Result<u64, String> {
+    let definition = validate_encoding(w)?;
+    // magic、版本、主体数、商品数、账本行数、定义长度
+    let mut bytes = SizeCounter(8 + 4 * 4 + 8);
+    for g in w.catalogue.good_ids() {
+        bytes.0 += 12 + w.catalogue.labels_of(g).len() as u64 * 4;
+    }
+    let mut last_row = None;
+    for (entity, _, _) in w.ledger.slots() {
+        if last_row != Some(entity) {
+            last_row = Some(entity);
+            bytes.0 += 8;
+        }
+        bytes.0 += HOLDING_BYTES;
+    }
+    serde_json::to_writer(&mut bytes, definition).map_err(|e| e.to_string())?;
+    Ok(bytes.0)
+}
+
+pub fn encode_world(w: &World) -> Result<Vec<u8>, String> {
+    let definition = validate_encoding(w)?;
     let mut out = Vec::new();
     out.extend_from_slice(WORLD_MAGIC);
-    put_u32(&mut out, WORLD_VERSION);
-    put_u32(&mut out, w.n_entities);
-    put_u32(&mut out, w.catalogue.n_goods());
-
+    for v in [WORLD_VERSION, w.n_entities, w.catalogue.n_goods()] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
     for g in w.catalogue.good_ids() {
         let labels = w.catalogue.labels_of(g);
-        put_u32(&mut out, g);
-        put_u32(
-            &mut out,
-            w.catalogue.delivery_duration(g).expect("目录中的商品"),
-        );
-        put_u32(&mut out, labels.len() as u32);
-        for &lab in labels {
-            put_u32(&mut out, lab);
+        let count = u32::try_from(labels.len()).map_err(|_| "商品标签过多")?;
+        for v in [g, w.catalogue.delivery_duration(g)?, count] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for &label in labels {
+            out.extend_from_slice(&label.to_le_bytes());
         }
     }
 
-    // 账本：只写非空行，行按 entity_id 升序，行内按 good_id 升序。
-
-    let rows: Vec<_> = (0..w.n_entities)
-        .filter_map(|e| {
-            let items = w.ledger.entries(e);
-            if items.is_empty() {
-                None
-            } else {
-                Some((e, items))
-            }
-        })
-        .collect();
-    put_u32(&mut out, rows.len() as u32);
-    for (e, items) in rows {
-        put_u32(&mut out, e);
-        put_u32(&mut out, items.len() as u32);
-        for (g, bal) in items {
-            put_u32(&mut out, g);
+    // 流式遍历非空行，回填行数，不复制整张账本。
+    let rows_at = out.len();
+    out.extend_from_slice(&0u32.to_le_bytes());
+    let mut rows = 0u32;
+    let mut slots = w.ledger.slots().peekable();
+    while let Some(&(e, _, _)) = slots.peek() {
+        rows += 1;
+        out.extend_from_slice(&e.to_le_bytes());
+        let items_at = out.len();
+        out.extend_from_slice(&0u32.to_le_bytes());
+        let mut items = 0u32;
+        while let Some((_, g, bal)) = slots.next_if(|&(row, _, _)| row == e) {
+            items += 1;
+            out.extend_from_slice(&g.to_le_bytes());
             for v in bal {
-                put_i64(&mut out, v);
+                out.extend_from_slice(&v.to_le_bytes());
             }
         }
+        out[items_at..items_at + 4].copy_from_slice(&items.to_le_bytes());
     }
+    out[rows_at..rows_at + 4].copy_from_slice(&rows.to_le_bytes());
+
+    let size_at = out.len();
+    out.extend_from_slice(&0u64.to_le_bytes());
     serde_json::to_writer(&mut out, definition).map_err(|e| e.to_string())?;
+    let size = (out.len() - size_at - 8) as u64;
+    out[size_at..size_at + 8].copy_from_slice(&size.to_le_bytes());
     Ok(out)
 }
 
-pub fn decode_world(bytes: &[u8]) -> Result<World, String> {
-    if bytes.len() < 8 {
-        return Err("world file too short".into());
+struct Reader<R> {
+    input: R,
+    left: u64,
+}
+impl<R: Read + Seek> Reader<R> {
+    fn bytes<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        self.left = self
+            .left
+            .checked_sub(N as u64)
+            .ok_or("world file truncated")?;
+        let mut buf = [0; N];
+        self.input.read_exact(&mut buf).map_err(|e| e.to_string())?;
+        Ok(buf)
     }
-    if &bytes[0..8] != WORLD_MAGIC {
-        // 旧 ESEWRLD1 或未知格式，一律拒绝，不做静默转换。
-        return Err(format!(
-            "bad world magic (期望 {:?}，旧 ESEWRLD1 不兼容)",
-            std::str::from_utf8(WORLD_MAGIC).unwrap()
-        ));
+    fn u32(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.bytes()?))
     }
-    let mut c = Cursor::new(&bytes[8..]);
-    let version = c.u32()?;
-    if version != WORLD_VERSION {
-        return Err(format!(
-            "world version {} != kernel {}（不做静默转换）",
-            version, WORLD_VERSION
-        ));
+    fn skip(&mut self, bytes: u64) -> Result<(), String> {
+        self.left = self.left.checked_sub(bytes).ok_or("world file truncated")?;
+        let offset = i64::try_from(bytes).map_err(|_| "世界分段长度溢出")?;
+        self.input.seek_relative(offset).map_err(|e| e.to_string())
     }
-    let n_entities = c.u32()?;
-    let n_goods = c.u32()?;
-    let mut w = World::new(n_entities);
-    for _ in 0..n_goods {
-        let g = c.u32()?;
-        let delivery_duration = c.u32()?;
-        let n_labels = c.u32()?;
-        let mut labels = Vec::new();
-        for _ in 0..n_labels {
-            labels.push(c.u32()?);
+
+    fn segments(&mut self, mut world: Option<&mut World>) -> Result<Preflight, String> {
+        let file_bytes = self.left;
+        if self.bytes::<8>()? != *WORLD_MAGIC {
+            return Err("bad world magic，旧 ESEWRLD1 不兼容".into());
         }
-        w.catalogue
-            .register_good(g, &labels, delivery_duration)
-            .map_err(|e| format!("world goods 段非法: {}", e))?;
-    }
-    let n_rows = c.u32()?;
-    let mut prev_e: Option<u32> = None;
-    for _ in 0..n_rows {
-        let e = c.u32()?;
-        if e >= n_entities {
+        let version = self.u32()?;
+        if version != WORLD_VERSION {
             return Err(format!(
-                "world 账本 entity_id {} 越界（n_entities={}）",
-                e, n_entities
+                "world version {version} != kernel {WORLD_VERSION}（不做静默转换）"
             ));
         }
-        if let Some(p) = prev_e {
-            if e <= p {
-                return Err("world 账本行未按 entity_id 升序".into());
-            }
+        let n = self.u32()?;
+        let ng = self.u32()?;
+        if n < 3
+            || ng > u32::MAX - 1
+            || u64::from(ng) * 12 > self.left
+            || world.as_ref().is_some_and(|w| w.n_entities != n)
+        {
+            return Err("世界头部主体或商品数量无效".into());
         }
-        prev_e = Some(e);
-        let n_items = c.u32()?;
-        let mut prev_g: Option<u32> = None;
-        for _ in 0..n_items {
-            let g = c.u32()?;
-            let mut bal = [0i64; 3];
-            for v in bal.iter_mut() {
-                *v = c.i64()?;
+        let mut last_good = 1;
+        for _ in 0..ng {
+            let g = self.u32()?;
+            let duration = self.u32()?;
+            let count = self.u32()?;
+            if g <= last_good || u64::from(count) * 4 > self.left {
+                return Err("世界商品编号或标签长度无效".into());
             }
-            if !w.catalogue.is_registered(g) && g != MONEY_GOOD_ID {
-                return Err(format!("world 账本引用了未登记商品 {}", g));
-            }
-            if let Some(p) = prev_g {
-                if g <= p {
-                    return Err("world 账本条目未按 good_id 升序".into());
+            last_good = g;
+            if let Some(w) = world.as_mut() {
+                let mut labels = Vec::new();
+                for _ in 0..count {
+                    let label = self.u32()?;
+                    if labels.last().is_some_and(|&prev| prev >= label) {
+                        return Err("商品标签未按 ID 升序或重复".into());
+                    }
+                    labels.push(label);
                 }
+                w.catalogue.register_good(g, &labels, duration)?;
+            } else {
+                self.skip(u64::from(count) * 4)?;
             }
-            prev_g = Some(g);
-            if bal.iter().all(|&b| b == 0) {
-                return Err(format!("world 账本条目三态全零（entity {} good {}）", e, g));
-            }
-            w.ledger
-                .set_balance(e, g, bal)
-                .map_err(|err| format!("world 账本非法: {}", err))?;
         }
+
+        let rows = self.u32()?;
+        if rows > n || u64::from(rows) * (8 + HOLDING_BYTES) > self.left {
+            return Err("账本行数无效".into());
+        }
+        let mut last_entity = None;
+        let mut holdings = 0;
+        for _ in 0..rows {
+            let e = self.u32()?;
+            let count = self.u32()?;
+            if e >= n || last_entity.is_some_and(|prev| prev >= e) || count == 0 || count > ng + 1 {
+                return Err("账本主体 ID、顺序或条目数量无效".into());
+            }
+            last_entity = Some(e);
+            holdings += u64::from(count);
+            if let Some(w) = world.as_mut() {
+                let mut last = None;
+                for _ in 0..count {
+                    let g = self.u32()?;
+                    if last.is_some_and(|prev| prev >= g)
+                        || (g != MONEY_GOOD_ID && !w.catalogue.is_registered(g))
+                    {
+                        return Err("账本商品引用或顺序无效".into());
+                    }
+                    last = Some(g);
+                    let mut bal = [0; 3];
+                    for value in &mut bal {
+                        *value = i64::from_le_bytes(self.bytes()?);
+                    }
+                    if bal == [0; 3] {
+                        return Err("账本条目三态全零".into());
+                    }
+                    w.ledger.set_balance(e, g, bal)?;
+                }
+            } else {
+                self.skip(u64::from(count) * HOLDING_BYTES)?;
+            }
+        }
+        let definition_bytes = u64::from_le_bytes(self.bytes()?);
+        // 每个 ID 至少需要一个带引号的类别名称，最短为 "Sink"。
+        if definition_bytes != self.left || definition_bytes < u64::from(n) * 6 {
+            return Err("世界定义分段长度与文件或主体数不符".into());
+        }
+        Ok(Preflight {
+            file_bytes,
+            entities: n.into(),
+            goods: ng.into(),
+            holdings,
+        })
     }
+}
+
+fn inspect<R: Read + Seek>(input: &mut R, file_bytes: u64) -> Result<Preflight, String> {
+    Reader {
+        input,
+        left: file_bytes,
+    }
+    .segments(None)
+}
+
+fn decode<R: Read + Seek>(mut input: R, info: &Preflight) -> Result<World, String> {
+    input.rewind().map_err(|e| e.to_string())?;
+    let mut reader = Reader {
+        input,
+        left: info.file_bytes,
+    };
+    let mut world = World::new(info.entities as u32);
+    if reader.segments(Some(&mut world))? != *info {
+        return Err("预检后世界内容改变".into());
+    }
+    let mut json = reader.input.take(reader.left);
     let definition: Definition =
-        serde_json::from_slice(&c.b[c.p..]).map_err(|e| format!("世界定义无效 {e}"))?;
-    definition.validate(w.n_entities, &w.catalogue)?;
-    // 文件账本已经包含整户存款。
-    w.definition = Some(definition);
-    w.definition()?;
-    Ok(w)
+        serde_json::from_reader(&mut json).map_err(|e| format!("世界定义无效 {e}"))?;
+    if json.limit() != 0 {
+        return Err("世界定义被截断".into());
+    }
+    definition.validate(world.n_entities, &world.catalogue)?;
+    // 文件账本已经包含整户存款，不能再次调用 configure 注资。
+    world.definition = Some(definition);
+    world.definition()?;
+    Ok(world)
+}
+
+pub fn decode_world(bytes: &[u8]) -> Result<World, String> {
+    let mut input = Cursor::new(bytes);
+    let info = inspect(&mut input, bytes.len() as u64)?;
+    decode(input, &info)
+}
+
+fn open_world(path: &Path) -> Result<(BufReader<File>, Preflight), String> {
+    let file = File::open(path).map_err(|e| format!("IO: {e}"))?;
+    let metadata = file.metadata().map_err(|e| format!("IO: {e}"))?;
+    if !metadata.is_file() {
+        return Err("IO: 世界路径必须指向普通文件".into());
+    }
+    let mut input = BufReader::new(file);
+    let info = inspect(&mut input, metadata.len())?;
+    Ok((input, info))
+}
+
+pub fn preflight(path: &Path) -> Result<Preflight, String> {
+    open_world(path).map(|(_, info)| info)
+}
+
+/// 预检和解码持有同一个文件句柄。确认前不分配主体、账格或定义。
+pub fn load_world_checked(
+    path: &Path,
+    check: impl FnOnce(&Preflight) -> Result<(), String>,
+) -> Result<World, String> {
+    let (input, info) = open_world(path)?;
+    check(&info)?;
+    let world = decode(input, &info)?;
+    if world.ledger.entries(SINK_ENTITY_ID).is_empty() {
+        Ok(world)
+    } else {
+        Err("初始世界不能含在途或已消耗资产".into())
+    }
 }

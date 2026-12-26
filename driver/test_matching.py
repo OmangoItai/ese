@@ -40,7 +40,7 @@ def test_open_order_fills_only_its_own_side(b):
 
 
 def test_no_way_to_create_two_sided_open_order(b):
-    """没有「两方都填、状态待成交」的入口：挂出单只能一方（design 1.3）。"""
+    """没有「两方都填、状态挂单」的入口：挂出单只能一方（design 1.3）。"""
     with pytest.raises(AttributeError):
         b.insert_open(1, 2, 1, 10, 100, 200, 0, 99)
 

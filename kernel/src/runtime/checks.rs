@@ -112,6 +112,45 @@ mod tests {
     use crate::{ClearingTable, GoodsCatalogue, OrderBook, WORLD_VERSION};
 
     #[test]
+    fn current_ticket_and_production_are_checked_before_publication() {
+        use crate::runtime::{tests::Bank, Proposal};
+        let mut world = crate::World::new(5);
+        world.catalogue_mut().register_good(2, &[], 2).unwrap();
+        let mut def = crate::tests::trading_definition(&world);
+        def.tax_ratio = (1, 10);
+        world.configure(def).unwrap();
+        world.seed_money(4, 20).unwrap();
+        world.seed_holding(3, 2, 2).unwrap();
+        let bank = Bank::default();
+        let mut state = State::new(&world, 42, "1".into(), &bank).unwrap();
+        state
+            .schedule
+            .queues_mut(1)
+            .goods
+            .push(Proposal::custom(3, 4, 2, 2, 10));
+        let (mut committed, report) = state.advance(&bank).unwrap();
+        assert_eq!(report.accepted.len(), 1);
+        assert_eq!(committed.pending[&0].net, 18);
+        assert_eq!(committed.hold(2, 0), 2);
+        committed.business.inputs.insert(2, 1);
+        committed.pending.get_mut(&0).unwrap().net += 1;
+        for expected in ["A3", "A2"] {
+            let err = committed.verify().unwrap_err();
+            assert!(err.starts_with(expected), "{err}");
+            if cfg!(debug_assertions) {
+                assert!(committed.check_tick().unwrap_err().starts_with(expected));
+            } else {
+                committed.check_tick().unwrap();
+            }
+            let snapshot = committed.snapshot().unwrap();
+            assert!(State::restore(&snapshot, "1", &bank).is_err());
+            committed.pending.get_mut(&0).unwrap().net = 18;
+        }
+        committed.business.inputs.clear();
+        committed.verify().unwrap();
+    }
+
+    #[test]
     fn automatic_checks_follow_profile_and_explicit_checks_always_run() {
         let mut state = State {
             version: WORLD_VERSION,
@@ -122,7 +161,7 @@ mod tests {
             schedule: Default::default(),
             scopes: Default::default(),
             next_decision: Default::default(),
-            next_allocation: 1,
+            next_allocation: None,
             business: super::super::Business::new(crate::tests::definition()),
             pending: Map::new(),
             tax: (0, 1),
@@ -130,8 +169,17 @@ mod tests {
             seed: 0,
             seq: 0,
             mi: Map::new(),
+            market: Default::default(),
+            mi_period: 1,
+            mi_noise: 0,
+            gi_noise: 0,
+            gi: Default::default(),
+            basis: Default::default(),
+            history: Default::default(),
+            working: Default::default(),
             strategy_version: String::new(),
             custom: false,
+            pending_switch: None,
             initial_hold: vec![],
             initial: Map::from([(0, 1)]),
             moves: vec![],

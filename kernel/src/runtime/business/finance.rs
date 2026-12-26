@@ -1,6 +1,6 @@
 use super::{invalid, Business, Debt, KernelResult, Set, State};
 use crate::ordering::is_permutation;
-use crate::runtime::{EnterpriseView, Policy};
+use crate::runtime::{summary::LoanDefault, Policy};
 use crate::{Cell, Move, HOLD};
 
 impl Business {
@@ -69,7 +69,7 @@ impl State {
         Ok((due, balance))
     }
 
-    pub(super) fn lend(&mut self, f: &super::Proposal) -> KernelResult<bool> {
+    pub(in crate::runtime) fn lend(&mut self, f: &super::Proposal) -> KernelResult<bool> {
         if self.hold(f.seller_id, 0) < f.qty {
             return Ok(false);
         }
@@ -80,10 +80,39 @@ impl State {
         Ok(true)
     }
 
-    pub(in crate::runtime) fn service<P: Policy>(&mut self, policy: &P) -> Result<(), P::Error> {
+    pub(in crate::runtime) fn service<P: Policy>(
+        &mut self,
+        policy: &P,
+    ) -> Result<Vec<LoanDefault>, P::Error> {
         self.post_payroll()?;
+        let due = self
+            .business
+            .debts
+            .values()
+            .filter(|d| !d.wage && d.due == self.tick)
+            .map(|d| d.outstanding)
+            .collect();
+        self.record_due(due)?;
         self.repay(policy)?;
-        self.process_bankruptcy(policy)
+        // 仅在原到期轮取偿债后的余额。事件随本轮报告提交，不进入 State。
+        let defaults: Vec<_> = self
+            .business
+            .debts
+            .iter()
+            .filter(|(_, d)| !d.wage && d.due == self.tick && d.outstanding > 0)
+            .map(|(&debt_id, d)| LoanDefault {
+                tick: self.tick,
+                debt_id,
+                creditor_id: d.creditor,
+                debtor_id: d.debtor,
+                default_amount: d.outstanding,
+            })
+            .collect();
+        for d in &defaults {
+            self.record_default(d.default_amount)?;
+        }
+        self.process_bankruptcy(policy)?;
+        Ok(defaults)
     }
 
     fn repay<P: Policy>(&mut self, policy: &P) -> Result<(), P::Error> {
@@ -136,23 +165,7 @@ impl State {
 
     fn process_bankruptcy<P: Policy>(&mut self, policy: &P) -> Result<(), P::Error> {
         let b = &self.business;
-        let states = b
-            .definition
-            .enterprises
-            .keys()
-            .filter(|e| !b.bankrupt.contains(*e))
-            .map(|&e| {
-                (
-                    e,
-                    EnterpriseView {
-                        business: b.own(e),
-                        cash: self.hold(e, 0),
-                        inventory: self.ledger.holdings(e).into_iter().collect(),
-                    },
-                )
-            })
-            .collect();
-        let ids = policy.declare_bankruptcy(states)?;
+        let (ids, actions) = policy.declare_bankruptcy(self.bankruptcy_cases()?)?;
         let mut seen = Set::new();
         for &e in &ids {
             if !b.definition.enterprises.contains_key(&e)
@@ -162,11 +175,15 @@ impl State {
                 return Err(invalid("declare_bankruptcy 破产企业无效或重复").into());
             }
         }
+        if !seen.is_empty() {
+            self.schedule.discard_entities(|e| seen.contains(&e));
+        }
         for e in ids {
             self.business.bankrupt.insert(e);
             self.book.discard_open_of(e);
             self.release_surplus(e)?;
         }
+        self.liquidate(actions)?;
         Ok(())
     }
 }

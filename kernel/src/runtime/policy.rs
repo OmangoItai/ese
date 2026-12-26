@@ -1,14 +1,8 @@
 use super::{BusinessView, Map, Pending};
-use crate::{Fill, Listing, Order};
-use serde::Serialize;
+use crate::{Fill, Order};
+use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default)]
 pub struct Declarations {
-    pub(crate) layoffs: i64,
-    pub(crate) production: Vec<(u32, i64)>,
-    /// 主体要挂的单（还没进订单表）。
-    pub listings: Vec<Listing>,
-    /// 主体要撤的挂出单。
-    pub cancels: Vec<u64>,
     /// 政府当前生效的税率（num, den）。
     pub tax_ratio: (i64, i64),
     /// 政府实体 id：**全系统唯一的一个政府**（design 3.1）。由建世界时登记后填进来，
@@ -21,7 +15,8 @@ pub struct Declarations {
 }
 
 /// design §2.5 同一执行轮次的五个 FIFO 队列。
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct TickQueues {
     pub(crate) loans: Vec<Proposal>,
     pub(crate) layoffs: Vec<(u32, i64)>,
@@ -60,17 +55,24 @@ impl TickQueues {
 
 // 市场撮合附带两张挂单；用户直接分配的记录没有挂单来源。
 #[derive(Serialize, Clone, Copy)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct SourceOrders {
     pub(super) ask_order: u64,
     pub(super) bid_order: u64,
 }
 
-#[derive(Serialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Proposal {
     pub(crate) seller_id: u32,
     pub(crate) buyer_id: u32,
-    #[serde(flatten)]
+    // 只有直接安排能跨轮。市场来源仅在当轮对外输出，存档不得带挂单 ID。
+    #[serde(flatten, skip_deserializing)]
     pub(super) source: Option<SourceOrders>,
+    // 仅 P1.2 经清算校验后设置，用户指令和跨轮排程均不能携带。
+    #[serde(skip)]
+    pub(super) liquidation: bool,
     pub(crate) good_id: u32,
     pub(crate) qty: i64,
     pub(crate) price: i64,
@@ -87,6 +89,7 @@ impl From<Fill> for Proposal {
                 ask_order: f.ask_order,
                 bid_order: f.bid_order,
             }),
+            liquidation: false,
             good_id: f.good_id,
             qty: f.qty,
             price: f.price,
@@ -110,6 +113,7 @@ impl Proposal {
             qty,
             price,
             source: None,
+            liquidation: false,
             duration: None,
         }
     }
@@ -121,8 +125,11 @@ pub(crate) struct OrderView<'a> {
     pub pending: Option<&'a Pending>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
 pub(crate) struct DecisionScope {
     /// 挂载项在当前策略配置中的位置，不参与调度排序。
+    #[serde(skip)]
     pub slot: usize,
     pub members: Vec<u32>,
 }
@@ -132,30 +139,105 @@ pub(crate) struct Submission {
     pub interval: u32,
 }
 
-pub(crate) enum DecisionResult {
-    Declarations(Vec<(u32, Declarations)>),
-    Plan(Submission),
-}
-
 pub(crate) struct Decision<'a> {
     pub entity: u32,
     pub labels: &'a [u32],
-    pub tick: u32,
     pub rows: Map<u32, [i64; 3]>,
     pub orders: Vec<OrderView<'a>>,
     pub business: BusinessView<'a>,
 }
 
-pub(crate) struct EnterpriseView<'a> {
-    pub business: BusinessView<'a>,
-    pub cash: i64,
-    pub inventory: Map<u32, i64>,
+#[derive(Serialize, Clone, Copy)]
+pub(crate) struct CaseDebt {
+    pub creditor_id: u32,
+    pub debtor_id: u32,
+    pub outstanding: i64,
+    pub due_tick: u32,
+    pub wage: bool,
 }
 
-// 策略异常由适配器保留。价格钩子沿用撮合接口的字符串错误。
-pub(crate) trait Policy {
-    type Error: From<String>;
+#[derive(Serialize, Clone, Copy)]
+pub(crate) struct CaseOrder {
+    pub seller_id: u32,
+    pub buyer_id: u32,
+    pub good_id: u32,
+    pub qty: i64,
+    pub due_tick: u32,
+    pub net: i64,
+}
+
+#[derive(Default, Serialize)]
+pub(crate) struct EnterpriseView<'a> {
+    pub bankrupt: bool,
+    pub cash: i64,
+    pub inventory: Map<u32, i64>,
+    pub debts: Map<u64, CaseDebt>,
+    pub claims: Map<u64, CaseDebt>,
+    pub pending_orders: Map<u64, CaseOrder>,
+    pub production: Vec<&'a super::business::Task>,
+    pub employed: i64,
+    pub accrued_wages: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy)]
+#[serde(tag = "kind", deny_unknown_fields)]
+pub(crate) enum Liquidation {
+    SettleInKind {
+        e: u32,
+        debt_id: u64,
+        good_id: u32,
+        qty: i64,
+        amount: i64,
+    },
+    Auction {
+        e: u32,
+        buyer_id: u32,
+        good_id: u32,
+        qty: i64,
+        price: i64,
+    },
+    WriteOff {
+        e: u32,
+        debt_id: u64,
+        amount: i64,
+    },
+    TransferAsset {
+        e: u32,
+        recipient_id: u32,
+        good_id: u32,
+        qty: i64,
+    },
+    AssignClaim {
+        e: u32,
+        recipient_id: u32,
+        debt_id: u64,
+    },
+}
+
+// 策略异常由适配器保留。
+pub(crate) trait Policy: Sync {
+    type Error: From<String> + Send;
+    /// 仅在阶段边界发布，阶段内的所有宏观调用共用这一版只读视图。
+    fn observe(&self, _state: &super::State) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    /// 本轮宏观入口共同提交的下一轮切换请求。发生冲突时整轮不得发布。
+    fn pending_switch(&self) -> Result<Option<(bool, bool)>, Self::Error> {
+        Ok(None)
+    }
+    #[cfg(test)]
+    fn checkpoint(&self, _name: &'static str, _start: bool) {}
+    #[cfg(test)]
+    fn serial_execution(&self) -> bool {
+        false
+    }
     fn custom(&self) -> Result<bool, Self::Error>;
+    fn same_decision(
+        &self,
+        previous: &Self,
+        slot: Option<usize>,
+        previous_slot: Option<usize>,
+    ) -> Result<bool, Self::Error>;
     fn decision_scopes(
         &self,
         count: u32,
@@ -166,7 +248,7 @@ pub(crate) trait Policy {
         slot: usize,
         subjects: Vec<Decision<'_>>,
         plan: super::Plan,
-    ) -> Result<DecisionResult, Self::Error>;
+    ) -> Result<Submission, Self::Error>;
     fn regulate(&self, tick: u32, bank: u32, government: u32) -> Result<Declarations, Self::Error>;
     fn order_due(&self, ids: &[u64]) -> Result<Vec<u64>, Self::Error>;
     // 债务 ID -> (未偿余额, 债务人可用现金)。None 表示未挂载策略。
@@ -177,10 +259,12 @@ pub(crate) trait Policy {
     fn declare_bankruptcy(
         &self,
         states: Map<u32, EnterpriseView<'_>>,
-    ) -> Result<Vec<u32>, Self::Error>;
-    fn rank_orders(&self, goods: Map<u64, u32>) -> Result<Option<[Vec<u64>; 3]>, Self::Error>;
-    fn lending(&self, buyer: &Order, seller: &Order) -> Result<(i64, i64), String>;
-    fn pricing(&self, buyer: Decision<'_>, seller: Decision<'_>) -> Result<(i64, i64), String>;
+    ) -> Result<(Vec<u32>, Vec<Liquidation>), Self::Error>;
+    fn market(
+        &self,
+        input: &crate::market::Groups<&Order>,
+        state: &std::sync::Arc<super::State>,
+    ) -> Result<crate::market::Groups<Fill>, Self::Error>;
     fn allocate(&self, plan: super::Plan) -> Result<Submission, Self::Error>;
     fn admit(&self, proposal: &Proposal) -> Result<bool, Self::Error>;
 }

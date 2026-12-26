@@ -1,4 +1,4 @@
-//! 串行内核。调用者持有已提交状态，每轮在副本上执行。
+//! 调用者持有已提交状态，每轮在副本上按直接依赖调度。
 use crate::{ClearingTable, Ledger, OrderBook};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap as Map;
@@ -8,24 +8,40 @@ mod checks;
 mod decision;
 mod delivery;
 mod execution;
+mod information;
+mod noise;
 mod policy;
 mod random;
 mod schedule;
 mod snapshot;
 mod summary;
+#[cfg(test)]
+mod tests;
 mod tick;
 use business::Business;
-pub(crate) use business::BusinessView;
+pub(crate) use business::{BusinessView, Global};
 pub use policy::Declarations;
 pub(crate) use policy::{
-    Decision, DecisionResult, DecisionScope, EnterpriseView, OrderView, Policy, Proposal,
-    Submission, TickQueues,
+    Decision, DecisionScope, EnterpriseView, Liquidation, OrderView, Policy, Proposal, Submission,
+    TickQueues,
 };
 pub(crate) use schedule::plan::{Edit, Instruction, Plan, Queue};
 use schedule::{plan::Authority, Requests, Schedule};
 pub(crate) use summary::{Accepted, LogMove, TickReport};
 
 type KernelResult<T> = Result<T, String>;
+
+// 测试在真实任务的入口和出口同步，不向用户策略暴露调度钩子。
+#[inline]
+fn stage<T>(_policy: &impl Policy, _name: &'static str, run: impl FnOnce() -> T) -> T {
+    #[cfg(test)]
+    _policy.checkpoint(_name, true);
+    let result = run();
+    #[cfg(test)]
+    _policy.checkpoint(_name, false);
+    result
+}
+
 fn invalid(e: impl ToString) -> String {
     e.to_string()
 }
@@ -43,17 +59,12 @@ pub(crate) struct State {
     ledger: Ledger,
     book: OrderBook,
     clearing: ClearingTable,
-    // 排程和下次调用轮次随整轮副本提交，存档由 13f 接入。
-    #[serde(skip)]
+    // 只存已提交的未来排程。轮内增量和当轮市场拟成交不属于 State。
     schedule: Schedule,
-    // 挂载和恢复时按本世界的主体标签生成。轮初副本共享只读名单。
-    #[serde(skip)]
+    // 按完整成员名单关联调用轮次，恢复时重新绑定策略槽位。
     scopes: std::sync::Arc<[DecisionScope]>,
-    // 按挂载后的作用域位置索引，不能用函数编号或当轮最小成员代替。
-    #[serde(skip)]
     next_decision: std::sync::Arc<[u32]>,
-    #[serde(skip)]
-    next_allocation: u32,
+    next_allocation: Option<u32>,
     business: Business,
     pending: Map<u64, Pending>,
     tax: (i64, i64),
@@ -61,9 +72,20 @@ pub(crate) struct State {
     seed: u64,
     seq: u64,
     mi: Map<u32, i64>,
+    mi_period: u32,
+    mi_noise: u32,
+    gi_noise: u32,
+    gi: std::sync::Arc<Global>,
+    basis: std::sync::Arc<business::Basis>,
+    market: std::sync::Arc<information::Market>,
+    history: information::History,
+    #[serde(skip)]
+    working: information::Working,
     strategy_version: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     custom: bool,
+    // 下一轮 P0 的 (central, clear)。未发出请求时沿用原有存档字节。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pending_switch: Option<(bool, bool)>,
     initial_hold: Vec<(u32, u32, i64)>,
     initial: Map<u32, i128>,
     #[serde(skip)]
@@ -81,6 +103,22 @@ impl State {
     }
     pub(crate) fn tick(&self) -> u32 {
         self.tick
+    }
+    pub(crate) fn precisions(&self) -> (u32, u32) {
+        let def = &self.business.definition;
+        (def.precision, def.rate_precision)
+    }
+    pub(crate) fn is_central(&self) -> bool {
+        self.custom
+    }
+    pub(crate) fn pending_switch(&self) -> Option<(bool, bool)> {
+        self.pending_switch
+    }
+    pub(crate) fn set_pending_switch(&mut self, signal: Option<(bool, bool)>) {
+        self.pending_switch = signal;
+    }
+    pub(crate) fn catalogue(&self) -> std::sync::Arc<crate::GoodsCatalogue> {
+        self.book.catalogue().clone()
     }
     pub(crate) fn public_rules(&self) -> (&Map<u32, i64>, &Map<String, i64>, (i64, i64)) {
         (&self.mi, &self.gov, self.tax)

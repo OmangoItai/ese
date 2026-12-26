@@ -1,0 +1,12 @@
+[package]
+name = "ese_native"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+tempfile = "3"
+same-file = "1"

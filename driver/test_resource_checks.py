@@ -1,4 +1,5 @@
 """普通商品不得透支或由银行代偿。"""
+from market_fixture import sample_market
 import json
 import pytest
 
@@ -6,8 +7,13 @@ import pytest
 @pytest.mark.parametrize("goods,cash,allow", [(9, 150, True), (10, 149, True), (10, 150, False)])
 def test_unfunded_or_rejected_keeps_both_orders(make, goods, cash, allow):
     hooks = []
+
+    def quote(bid, ask, lo, hi):
+        hooks.append((bid["buyer_id"], ask["seller_id"]))
+        return 15
+
     r = make(holdings=[(3,71,goods),(4,0,cash),(1,71,100),(1,0,200)],
-             admit=lambda f: allow, pricing=lambda a,b: hooks.append((a["entity_id"], b["entity_id"])) or (1,2))
+             admit=lambda f: allow, market=lambda: sample_market(quote=quote))
     before = json.loads(r.engine.snapshot())
     assert not r.step()["accepted"]
     after = json.loads(r.engine.snapshot())

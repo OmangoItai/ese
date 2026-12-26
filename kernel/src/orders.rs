@@ -3,8 +3,8 @@ use crate::{GoodsCatalogue, Ledger};
 //
 // 订单是唯一带生命周期的东西。两种形态用同一个字段集，靠 status 区分：
 //
-//   挂出单  待成交  主体挂出，带价区间；可被反复撮合、逐次消耗，剩余量留表
-//   成交单  履行中  撮合产出（发票），区间退化为一点；此时不动标的，只开票
+//   挂出单  挂单  主体挂出，带价区间；可被反复撮合、逐次消耗，剩余量留表
+//   成交单  成交  撮合产出（发票），区间退化为一点；此时不动标的，只开票
 //
 // created_at 由内核在挂单或成交时写入。
 // deleted_at 是挂单过期时间，成交单则为交付时间。
@@ -25,20 +25,20 @@ pub enum OrderStatus {
 }
 
 impl OrderStatus {
-    /// 待成交、履行中留表，已交付只作交付回执。
+    /// 挂单、成交留表，结束只作交付回执。
     pub fn name(self) -> &'static str {
         match self {
-            OrderStatus::Open => "待成交",
-            OrderStatus::Filled => "履行中",
-            OrderStatus::Delivered => "已交付",
+            OrderStatus::Open => "挂单",
+            OrderStatus::Filled => "成交",
+            OrderStatus::Delivered => "结束",
         }
     }
 
     pub fn from_name(s: &str) -> Option<Self> {
         match s {
-            "待成交" => Some(OrderStatus::Open),
-            "履行中" => Some(OrderStatus::Filled),
-            "已交付" => Some(OrderStatus::Delivered),
+            "挂单" => Some(OrderStatus::Open),
+            "成交" => Some(OrderStatus::Filled),
+            "结束" => Some(OrderStatus::Delivered),
 
             _ => None,
         }
@@ -117,7 +117,7 @@ impl Order {
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct OrderBook {
     /// 构造时取得的只读商品目录，成交时间只从这里取。
-    catalogue: GoodsCatalogue,
+    catalogue: std::sync::Arc<GoodsCatalogue>,
     /// 全部活着的订单（挂出单 + 成交单），按 order_id 升序插入。
     orders: Vec<Order>,
     /// order_id 水位。单调递增，不回收——回收会让旧日志/存档的 id 冲突。
@@ -133,14 +133,14 @@ pub struct OrderBook {
 impl OrderBook {
     pub fn new(catalogue: GoodsCatalogue) -> Self {
         OrderBook {
-            catalogue,
+            catalogue: catalogue.into(),
             orders: Vec::new(),
             next_id: 0,
             expiry: Vec::new(),
         }
     }
 
-    pub(crate) fn catalogue(&self) -> &GoodsCatalogue {
+    pub(crate) fn catalogue(&self) -> &std::sync::Arc<GoodsCatalogue> {
         &self.catalogue
     }
 
@@ -252,8 +252,8 @@ impl OrderBook {
         let duration = match (listing.good_id, listing.duration) {
             (0, Some(n)) if n > 0 => n,
             (0, _) => return Err("现金订单必须指定正 duration".into()),
-            (_, Some(_)) => return Err("只有现金订单可指定 duration".into()),
-            (1, None) => 0,
+            (1, _) => 0,
+            (_, Some(_)) => return Err("一般商品订单不可指定 duration".into()),
             (g, None) => self.catalogue.delivery_duration(g)?,
         };
         if listing.good_id >= 2 {
@@ -351,6 +351,10 @@ impl OrderBook {
             i = m;
         }
         out
+    }
+
+    pub(crate) fn expiry_due(&self, tick: u32) -> bool {
+        self.expiry.first().is_some_and(|&(until, _)| until <= tick)
     }
 
     /// 取 `tick` 之前（含）所有到期的挂出单 id，并把这些单从池里**移除**。
@@ -669,7 +673,7 @@ impl OrderBook {
         let o = &self.orders[p];
         if o.status != OrderStatus::Filled {
             return Err(format!(
-                "订单 {} 状态是 {}，不是履行中，不能交付",
+                "订单 {} 状态是 {}，不是成交，不能交付",
                 order_id,
                 o.status.name()
             ));
@@ -724,6 +728,7 @@ impl OrderBook {
 /// 主体只给 `deleted_at`；挂单创建时间由内核注入。
 /// 交付时长属于商品目录，声明不能指定或覆盖成交时间。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Listing {
     pub duration: Option<u32>,
     /// 处置的商品 id。

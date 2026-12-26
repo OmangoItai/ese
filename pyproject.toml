@@ -32,4 +32,4 @@ members = [
 
 [tool.pytest.ini_options]
 testpaths = ["driver"]
-pythonpath = ["driver"]
+pythonpath = ["driver", "."]

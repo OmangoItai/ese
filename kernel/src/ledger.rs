@@ -391,9 +391,6 @@ impl Ledger {
                 ),
             });
         }
-        #[cfg(debug_assertions)]
-        let before_sum = before_from as i128 + before_to as i128;
-
         let move_count = self.move_count.checked_add(1).ok_or_else(|| MoveError {
             kind: m.kind,
             detail: "搬运计数溢出".into(),
@@ -404,30 +401,7 @@ impl Ledger {
 
         // ---- A1 后值：实际落盘的两格之和必须与之前相等 ----
         #[cfg(debug_assertions)]
-        {
-            let after_from = self.balance_raw(m.from);
-            let after_to = self.balance_raw(m.to);
-            let after_sum = after_from as i128 + after_to as i128;
-            if before_sum != after_sum {
-                // 回滚，让失败不留下半笔账。
-                self.write_raw(m.from, m.qty);
-                self.write_raw(m.to, -m.qty);
-                return Err(MoveError {
-                    kind: m.kind,
-                    detail: format!(
-                        "A1 搬运不变量失败：{} + {} = {} 变为 {} + {} = {}（good {}, qty {}）",
-                        before_from,
-                        before_to,
-                        before_sum,
-                        after_from,
-                        after_to,
-                        after_sum,
-                        m.good_id,
-                        m.qty
-                    ),
-                });
-            }
-        }
+        self.check_move_sum(m, before_from, before_to)?;
 
         // ---- A4：每次写后两格都非负，包括 gone 与 sink ----
         {
@@ -446,6 +420,34 @@ impl Ledger {
 
         self.move_count = move_count;
         Ok(())
+    }
+
+    #[cfg(debug_assertions)]
+    fn check_move_sum(
+        &mut self,
+        m: Move,
+        before_from: i64,
+        before_to: i64,
+    ) -> Result<(), MoveError> {
+        let after_from = self.balance_raw(m.from);
+        let after_to = self.balance_raw(m.to);
+        let before_sum = before_from as i128 + before_to as i128;
+        let after_sum = after_from as i128 + after_to as i128;
+        if before_sum == after_sum {
+            return Ok(());
+        }
+        // 漏写或错量时，反向搬运原定数量无法恢复实际的两格余额。
+        self.write_raw(m.from, before_from - after_from);
+        if m.from != m.to {
+            self.write_raw(m.to, before_to - after_to);
+        }
+        Err(MoveError {
+            kind: m.kind,
+            detail: format!(
+                "A1 搬运不变量失败：{before_from} + {before_to} = {before_sum} 变为 {after_from} + {after_to} = {after_sum}（good {}, qty {}）",
+                m.good_id, m.qty
+            ),
+        })
     }
 
     /// A4 检查每个账格，包括 sink。
@@ -557,4 +559,17 @@ impl Ledger {
             good_id,
         }
     }
+}
+
+#[cfg(all(test, debug_assertions))]
+#[test]
+fn a1_detects_partial_credit_and_restores_both_cells() {
+    let mut ledger = Ledger::new(2, SINK_ENTITY_ID);
+    ledger.seed_add(1, 2, 10).unwrap();
+    let m = Ledger::t2_fill(1, 2, 10);
+    ledger.write_raw(m.from, -10);
+    ledger.write_raw(m.to, 9);
+    let error = ledger.check_move_sum(m, 10, 0).unwrap_err();
+    assert!(error.detail.starts_with("A1"));
+    assert_eq!((ledger.balance(m.from), ledger.balance(m.to)), (10, 0));
 }

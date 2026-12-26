@@ -11,7 +11,11 @@ fn order_status_names_match_design() {
     .iter()
     .map(|s| s.name())
     .collect();
-    assert_eq!(names, ["待成交", "履行中", "已交付"]);
+    assert_eq!(names, ["挂单", "成交", "结束"]);
+    assert_eq!(OrderStatus::from_name("挂单"), Some(OrderStatus::Open));
+    assert_eq!(OrderStatus::from_name("成交"), Some(OrderStatus::Filled));
+    assert_eq!(OrderStatus::from_name("结束"), Some(OrderStatus::Delivered));
+    assert!(OrderStatus::from_name("待成交").is_none());
     assert!(OrderStatus::Delivered.is_terminal());
 
     assert!(!OrderStatus::Open.is_terminal());
@@ -28,6 +32,15 @@ fn insert_open_injects_id_and_tick() {
     assert_eq!(o.created_at, 0);
     assert_eq!(o.deleted_at, 5);
     assert_eq!(b.next_id(), 1);
+}
+
+#[test]
+fn labor_listing_ignores_duration() {
+    let mut b = book();
+    let mut listing = bid(2, 1, 1, 5, 8, 5);
+    listing.duration = Some(37);
+    let id = b.insert_open(listing, 0).unwrap();
+    assert_eq!(b.get(id).unwrap().duration, 0);
 }
 
 #[test]
@@ -278,7 +291,7 @@ fn unsettled_remaining_matches_filled_orders() {
     assert_eq!(b.unsettled_remaining(), 0, "挂出单不算在途");
     b.fill_pair(o1, counterpart, 4, 150, 0).unwrap();
     b.fill_pair(o1, counterpart, 2, 150, 0).unwrap();
-    assert_eq!(b.unsettled_remaining(), 6, "只算履行中的");
+    assert_eq!(b.unsettled_remaining(), 6, "只算成交单");
     assert_eq!(b.unsettled_remaining_by_good(), vec![(11u32, 6i128)]);
 }
 

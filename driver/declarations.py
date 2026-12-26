@@ -6,13 +6,14 @@ from ese_kernel import kernel
 
 
 class Listing(dict):
+    """挂单声明；劳动力期限忽略，其余期限规则由内核校验。"""
     def __init__(self, good_id, qty, price_min, price_max, deleted_at, *,
                  seller_id=None, buyer_id=None, duration=None):
         if bool(seller_id) == bool(buyer_id):
             raise ValueError("挂单只填自己一方")
         super().__init__(good_id=good_id, qty=qty, price_min=price_min,
                          price_max=price_max, deleted_at=deleted_at)
-        if duration is not None:
+        if duration is not None and good_id != 1:
             self["duration"] = duration
         if seller_id:
             self["seller_id"] = seller_id
@@ -21,20 +22,44 @@ class Listing(dict):
 
 
 class Fill(dict):
-    """自定义分配的拟成交记录，现金另填借款期限，价格为每轮利率。"""
-    def __init__(self, seller_id, buyer_id, good_id, qty, price, duration=None):
+    """市场拟成交须填写两张来源挂单 ID。现金另填借款期限，价格为每轮利率。"""
+    def __init__(self, seller_id, buyer_id, good_id, qty, price, duration=None, *,
+                 ask_order=None, bid_order=None):
         super().__init__(seller_id=seller_id, buyer_id=buyer_id,
                          good_id=good_id, qty=qty, price=price)
+        if ask_order is not None:
+            self["ask_order"] = ask_order
+        if bid_order is not None:
+            self["bid_order"] = bid_order
         if duration is not None:
             self["duration"] = duration
 
 
-class DecideDecl(dict):
-    """layoffs 为裁员人数，production 为 (配方 ID, 计划产线倍数)。"""
+class SettleInKind(dict):
+    """将一般商品转给原债权人，按指定金额冲减未偿额。"""
+    def __init__(self, e, debt_id, good_id, qty, amount):
+        super().__init__(kind="SettleInKind", e=e, debt_id=debt_id, good_id=good_id, qty=qty, amount=amount)
 
-    def __init__(self, listings=(), cancels=(), layoffs=0, production=()):
-        super().__init__(listings=list(listings), cancels=list(cancels),
-                         layoffs=layoffs, production=list(production))
+
+class Auction(dict):
+    """安排当轮清算拍卖，实际成交须经过准入。"""
+    def __init__(self, e, buyer_id, good_id, qty, price):
+        super().__init__(kind="Auction", e=e, buyer_id=buyer_id, good_id=good_id, qty=qty, price=price)
+
+
+class WriteOff(dict):
+    def __init__(self, e, debt_id, amount):
+        super().__init__(kind="WriteOff", e=e, debt_id=debt_id, amount=amount)
+
+
+class TransferAsset(dict):
+    def __init__(self, e, recipient_id, good_id, qty):
+        super().__init__(kind="TransferAsset", e=e, recipient_id=recipient_id, good_id=good_id, qty=qty)
+
+
+class AssignClaim(dict):
+    def __init__(self, e, recipient_id, debt_id):
+        super().__init__(kind="AssignClaim", e=e, recipient_id=recipient_id, debt_id=debt_id)
 
 
 class RegulateDecl(dict):

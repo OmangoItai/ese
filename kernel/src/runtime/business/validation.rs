@@ -7,6 +7,9 @@ impl State {
         let period = b.definition.pay_period;
         let last_payday = self.tick.saturating_sub(1) / period * period;
         let valid = |e: u32| e > 0 && e < n && e != self.business.definition.bank_id;
+        if self.disposed_enterprises()? != b.closed {
+            return Err(invalid("清算终止记录与剩余资产或履约状态不符"));
+        }
         if b.bankrupt
             .iter()
             .any(|id| !b.definition.enterprises.contains_key(id))
@@ -30,6 +33,7 @@ impl State {
                 .any(|w| (w[0].enterprise, w[0].household) >= (w[1].enterprise, w[1].household))
             || b.payroll.iter().any(|p| {
                 !b.definition.enterprises.contains_key(&p.enterprise)
+                    || b.closed.contains(&p.enterprise)
                     || !valid(p.household)
                     || !b.household(p.household)
                     || p.earned < 0
@@ -108,6 +112,16 @@ impl State {
                         !b.definition.enterprises.contains_key(&e)
                     })
                 || (o.good_id == 0 && e == self.business.definition.bank_id)
+                || (o.good_id == 1
+                    && o.buyer_id != 0
+                    && self
+                        .business
+                        .definition
+                        .enterprises
+                        .get(&e)
+                        .map_or(true, |(_, wage)| {
+                            o.price_min != *wage || o.price_max != *wage
+                        }))
                 || (o.good_id >= 2 && !self.book.catalogue().is_registered(o.good_id))
             {
                 return Err(invalid("存档挂单无效"));

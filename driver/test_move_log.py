@@ -16,9 +16,9 @@ def test_mi_is_lagged_and_shared(make):
     seen = []
     r = make()
     original = r.policy.functions["decide"]
-    r.mount(dict(r.policy.functions, decide=lambda c: seen.append(dict(c.mi)) or original(c)), "2")
+    r.mount(dict(r.policy.functions, decide=lambda c, plan: seen.append(dict(c.mi)) or original(c, plan)), "2", schedule="inherit")
     r.run(2)
-    assert seen[:5] == [{}]*5
+    assert seen[:5] == [{71: 1}]*5
     assert seen[5:] == [seen[5]]*5
     assert 71 in seen[5]
 

@@ -4,9 +4,14 @@ use crate::world::{Basket, Definition, Enterprise};
 use crate::{Cell, Listing, HOLD};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet as Set;
+use std::sync::Arc;
 
 mod finance;
+mod global;
+pub(super) use global::Basis;
+pub(crate) use global::Global;
 mod labor;
+mod liquidation;
 mod production;
 mod validation;
 
@@ -36,10 +41,12 @@ pub(crate) struct Pay {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Business {
-    pub(in crate::runtime) definition: Definition,
+    pub(in crate::runtime) definition: Arc<Definition>,
     debts: Map<u64, Debt>,
     next_debt: u64,
     pub(super) bankrupt: Set<u32>,
+    #[serde(default)]
+    closed: Set<u32>,
     employment: Map<u32, Basket>,
     payroll: Vec<Pay>,
     income: Map<u32, i128>,
@@ -62,12 +69,13 @@ fn amount(a: i64, b: i64) -> KernelResult<i64> {
 }
 
 impl Business {
-    pub(super) fn new(definition: Definition) -> Self {
+    pub(super) fn new(definition: impl Into<Arc<Definition>>) -> Self {
         Self {
-            definition,
+            definition: definition.into(),
             debts: Map::new(),
             next_debt: 0,
             bankrupt: Set::new(),
+            closed: Set::new(),
             employment: Map::new(),
             payroll: Vec::new(),
             income: Map::new(),
@@ -81,6 +89,9 @@ impl Business {
     }
     pub(super) fn validate_listing(&self, bank: u32, l: &Listing) -> KernelResult<()> {
         let e = l.seller_id.max(l.buyer_id);
+        if self.bankrupt.contains(&e) {
+            return Err(invalid("破产企业不能新增挂单"));
+        }
         if l.good_id == 0 && e == bank {
             return Err(invalid("银行不能参与借贷"));
         }
@@ -128,13 +139,5 @@ impl Business {
 impl State {
     pub(super) fn hold(&self, e: u32, g: u32) -> i64 {
         self.ledger.balance(Cell::new(e, g, HOLD))
-    }
-
-    pub(super) fn special(&mut self, f: &Proposal) -> KernelResult<bool> {
-        match f.good_id {
-            0 => self.lend(f),
-            1 => self.hire(f.seller_id, f.buyer_id, f.qty),
-            _ => unreachable!("一般商品由交付模块处理"),
-        }
     }
 }

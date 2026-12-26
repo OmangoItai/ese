@@ -1,0 +1,255 @@
+"""场景 3。只通过用户 market、准入观察和轮末状态验收。"""
+import json
+
+import pytest
+
+from ese_driver import decide as scope, kernel
+from market_fixture import switch_engine
+from test_business import ask, bid, orders, world
+from tick_runner import Fill, Listing, TickRunner
+
+
+def forbidden(*args):
+    pytest.fail("不应自动定价、定息或提前送审")
+
+
+@pytest.mark.parametrize("bad", [{}, {"market": None}, {"market": 1}])
+def test_required_market_at_start_restore_and_failed_replacement(bad, tmp_path):
+    with pytest.raises(ValueError, match="market"):
+        TickRunner(world(), bad, mode="market", runtime="hot")
+
+    seen = []
+
+    def decide(c, plan):
+        if c.self_["entity_id"] == 3:
+            plan.goods_orders[2].append(ask(3, 2, 1, 7))
+        return plan, 30
+
+    def market():
+        goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
+        seen.append((kernel.tick, [o["quantity"] for o in goods]))
+        return [], [], []
+
+    runner = TickRunner(world(), dict(market=market, decide=decide), mode="market", runtime="hot")
+    runner.step()
+    with pytest.raises(ValueError, match="market"):
+        TickRunner.load(runner.save(1, tmp_path / "checkpoint"), bad)
+    original, before = runner.policy, runner.engine.snapshot()
+    with pytest.raises(ValueError, match="market"):
+        runner.mount(bad, "bad")
+    assert runner.policy is original and runner.engine.snapshot() == before
+    runner.step()
+    assert seen == [(1, []), (2, [1])]
+
+
+@pytest.mark.parametrize("bad", [{}, {"market": None}])
+def test_failed_switch_back_keeps_central_schedule(bad):
+    calls = []
+
+    def allocate():
+        plan = kernel.plan
+        calls.append(kernel.tick)
+        plan.goods[2].append(Fill(3, 4, 2, 1, 7))
+        return 30
+
+    runner = TickRunner(world(holdings=[(3, 2, 1), (4, 0, 7)]),
+                        dict(allocate=allocate, admit=lambda f: True), mode="central", runtime="hot")
+    runner.step()
+    original, before = runner.policy, runner.engine.snapshot()
+    with pytest.raises(ValueError, match="market"):
+        switch_engine(runner, bad, "bad", central=False)
+    assert runner.policy is original and runner.engine.snapshot() == before
+    assert runner.step()["accepted"][0]["price"] == 7 and calls == [1]
+
+
+def test_expired_cancelled_new_and_live_orders_only():
+    seen = []
+
+    def decide(c, plan):
+        if c.self_["entity_id"] == 3:
+            if c.t == 1:
+                for expires in (2, 5, 3):
+                    plan.goods_orders[1].append(Listing(2, 1, 2, 3, expires, seller_id=3))
+            if c.t == 2:
+                assert [o["order_id"] for o in c.self_["orders"]] == [1, 2]
+                plan.goods_orders[2].append(Listing(2, 1, 2, 3, 3, seller_id=3))
+                plan.cancels[2].append(entity_id=3, order_id=1)
+        return plan, 1
+
+    def market():
+        goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
+        assert loans == labor == ()
+        seen.append((kernel.tick, [(o["order_id"], o["created_at"]) for o in goods]))
+        for o in goods:
+            assert set(o) == {"order_id", "seller_id", "buyer_id", "good_id", "quantity",
+                              "min_price", "max_price", "created_at", "deleted_at", "status"}
+            assert o["status"] == "挂单" and o["deleted_at"] > kernel.tick
+        return (), (), ()
+
+    runner = TickRunner(world(), dict(decide=decide, market=market), mode="market", runtime="hot")
+    assert [r["expired"] for r in runner.run(3)] == [0, 1, 2]
+    assert seen == [(1, [(0, 1), (1, 1), (2, 1)]), (2, [(2, 1), (3, 2)]), (3, [])]
+
+
+@pytest.mark.parametrize("change", [
+    {"ask_order": 99}, {"bid_order": 99}, {"ask_order": 1}, {"bid_order": 0},
+    {"ask_order": 1, "bid_order": 0}, {"good_id": 72}, {"seller_id": 5}, {"buyer_id": 3},
+    {"seller_id": 0}, {"buyer_id": 0}, {"qty": 0}, {"qty": -1}, {"qty": 7},
+    {"price": 9}, {"price": 21}, {"price": None}, {"price": True}, {"price": 10.0},
+    {"ask_order": False}, {"bid_order": 2**64}, {"qty": 2**63}, {"duration": 1},
+    {"exempt": True}, "price", "ask_order", "bid_order",
+])
+def test_invalid_last_fill_never_reaches_admission_and_retry_reuses_ids(make, change):
+    attempts = []
+
+    def market():
+        goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
+        attempts.append([o["order_id"] for o in goods])
+        first = Fill(3, 4, 71, 4, 10, ask_order=0, bid_order=1)
+        last = dict(first, qty=6, price=20)
+        if len(attempts) == 1:
+            if isinstance(change, str):
+                del last[change]
+            else:
+                last.update(change)
+        return [first, last], [], []
+
+    runner = make(market=market, admit=lambda f: len(attempts) == 2 or forbidden())
+    before = runner.engine.snapshot()
+    with pytest.raises(ValueError):
+        runner.step()
+    assert runner.engine.snapshot() == before
+    assert [f["price"] for f in runner.step()["accepted"]] == [10, 20]
+    assert attempts == [[0, 1], [0, 1]]
+
+
+@pytest.mark.parametrize("case", ["category", "other_good", "same_side", "disjoint",
+                                  "ask_total", "bid_total", "last_group"])
+def test_source_and_running_totals(case):
+    decide = orders({3: [ask(3, 2, 4, 5), ask(3, 3, 4, 5), ask(3, 2, 4, 5)],
+                     4: [bid(4, 2, 4, 5), bid(4, 2, 4, 6), bid(4, 2, 4, 5)]})
+    first = Fill(3, 4, 2, 3, 5, ask_order=0, bid_order=3)
+    last = dict(first, qty=2)
+    last.update({"other_good": dict(ask_order=1, bid_order=5),
+                 "same_side": dict(ask_order=2, bid_order=0),
+                 "disjoint": dict(ask_order=2, bid_order=4),
+                 "ask_total": dict(bid_order=5), "bid_total": dict(ask_order=2)}.get(case, {}))
+    output = {"category": ([], [first], []), "last_group": ([first], [], [first])}.get(
+        case, ([first, last], [], []))
+    runner = TickRunner(world(), dict(decide=decide, market=lambda *_: output, admit=forbidden), mode="market", runtime="hot")
+    before = runner.engine.snapshot()
+    with pytest.raises(ValueError):
+        runner.step()
+    assert runner.engine.snapshot() == before
+
+
+@pytest.mark.parametrize("change", [{"qty": 3}, {"duration": 2}, {"duration": 0},
+                                     {"price": 9}, {"price": 13}, "missing", "too_long"])
+def test_cash_requires_entire_principal_term_and_rate_intersection(change):
+    decide = orders({3: [Listing(0, 5, 8, 12, 3, seller_id=3, duration=3)],
+                     4: [Listing(0, 4, 10, 14, 5, buyer_id=4, duration=4 if change == "too_long" else 3)]})
+    loan = Fill(3, 4, 0, 4, 10, 3, ask_order=0, bid_order=1)
+    if change == "missing":
+        del loan["duration"]
+    elif change == "too_long":
+        loan["duration"] = 4
+    else:
+        loan.update(change)
+    runner = TickRunner(world(), dict(decide=decide, market=lambda *_: ([], [loan], []), admit=forbidden), mode="market", runtime="hot")
+    before = runner.engine.snapshot()
+    with pytest.raises(ValueError):
+        runner.step()
+    assert runner.engine.snapshot() == before
+
+
+@pytest.mark.parametrize("employer,price", [(4, 6), (4, 7), (5, 9)])
+def test_labor_fixed_wage_and_household_range(employer, price):
+    decide = orders({4: [bid(4, 1, 2, 0)], 5: [bid(5, 1, 2, 0)],
+                     6: [Listing(1, 2, 5, 8, 5, seller_id=6)]})
+
+    def market():
+        goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
+        assert [(o["min_wage"], o["max_wage"]) for o in labor] == [(6, 6), (9, 9), (5, 8)]
+        assert all("duration" not in o for o in labor)
+        return [], [], [Fill(6, employer, 1, 1, price, ask_order=2, bid_order=employer - 4)]
+
+    w = world(enterprises={4: ([3], 6), 5: ([3], 9)})
+    valid = employer == 4 and price == 6
+    runner = TickRunner(w, dict(decide=decide, market=market, admit=lambda _: valid or forbidden()), mode="market", runtime="hot")
+    if valid:
+        assert runner.step()["accepted"][0]["price"] == 6
+        assert json.loads(runner.engine.snapshot())["business"]["employment"] == {"4": {"6": 1}}
+    else:
+        before = runner.engine.snapshot()
+        with pytest.raises(ValueError):
+            runner.step()
+        assert runner.engine.snapshot() == before
+
+
+def test_only_requested_fills_in_user_order_no_repricing_or_reservations(make):
+    seen = []
+
+    def market():
+        goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
+        seen.append((kernel.tick, dict(kernel.mi), [o["quantity"] for o in goods]))
+        if kernel.tick == 1:
+            return [Fill(3, 4, 71, q, p, ask_order=0, bid_order=1)
+                    for q, p in [(2, 19), (3, 11), (4, 13)]], [], []
+        return [], [], []
+
+    runner = make(market=market, pricing=forbidden, lending=forbidden,
+                  admit=lambda f: f["price"] != 11)
+    first, second = runner.run(2)
+    assert [f["price"] for f in first["accepted"]] == [19, 13]
+    assert first["proposed"] == 3 and second["proposed"] == 0
+    # 成交均价按数量加权，(2 × 19 + 4 × 13) / 6 = 15。
+    assert seen == [(1, {71: 1}, [10, 10]), (2, {71: 15}, [4, 4])]
+    assert runner.ledger_of(3)[71]["hold"] == 14
+    assert runner.ledger_of(4)[0]["hold"] == 110
+
+
+def test_direct_trade_keeps_priority_and_does_not_enter_market():
+    @scope(labels=[1], mode="once")
+    def group(subjects, plan):
+        plan.goods[1].append(Fill(3, 4, 2, 1, 5))
+        plan.goods_orders[1].append(ask(3, 2, 1, 6))
+        plan.goods_orders[1].append(bid(4, 2, 1, 6))
+        return plan, 30
+
+    def market():
+        goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
+        assert [o["order_id"] for o in goods] == [0, 1] and not loans and not labor
+        return [Fill(3, 4, 2, 1, 6, ask_order=0, bid_order=1)], [], []
+
+    w = world(labels={3: [1], 4: [1]}, holdings=[(3, 2, 1), (4, 0, 11)])
+    runner = TickRunner(w, dict(decide=group, market=market, admit=lambda f: True), mode="market", runtime="hot")
+    report = runner.step()
+    assert report["proposed"] == 2 and [f["price"] for f in report["accepted"]] == [5]
+    assert [o["qty"] for o in json.loads(runner.engine.snapshot())["book"]["orders"]] == [1, 1]
+
+
+def test_binding_rejects_missing_entry_even_without_driver(make):
+    class Invalid:
+        custom = False
+
+    runner = make()
+    before = runner.engine.snapshot()
+    with pytest.raises(ValueError, match="market"):
+        runner.engine.mount(Invalid(), "bad")
+    assert runner.engine.snapshot() == before
+    assert runner.step()["proposed"] == 1
+
+
+def test_cannot_reuse_filled_source_even_while_invoice_is_pending(make):
+    def market():
+        goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
+        if kernel.tick == 2:
+            assert goods == ()
+        return [Fill(3, 4, 71, 10, 15, ask_order=0, bid_order=1)], [], []
+
+    runner = make(duration=3, market=market)
+    assert runner.step()["accepted"][0]["order_id"] == 2
+    before = runner.engine.snapshot()
+    with pytest.raises(ValueError, match="market"):
+        runner.step()
+    assert runner.engine.snapshot() == before

@@ -1,14 +1,12 @@
 use super::views::state_index;
 use crate::ordering::is_permutation;
 use crate::{
-    decode_world, good_sequence, market_phase, match_good, order_sequence, Cell, ClearingTable,
-    GoodsCatalogue, Ledger, Listing, Order, OrderBook, OrderStatus, PriceHook, SINK_ENTITY_ID,
-    STATE_NAMES,
+    good_sequence, market_phase, match_good, order_sequence, Cell, ClearingTable, GoodsCatalogue,
+    Ledger, Listing, Order, OrderBook, OrderStatus, PriceHook, SINK_ENTITY_ID, STATE_NAMES,
 };
-use pyo3::exceptions::{PyIOError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use std::fs;
 
 type MarketResult<'py> = (Vec<(u32, Vec<&'py PyDict>)>, usize);
 
@@ -55,9 +53,9 @@ impl OrderBookView {
 
     /// 从同版本世界定义构造运行状态，直接使用其中的商品目录与初始账本。
     #[staticmethod]
-    fn from_world_file(path: &str) -> PyResult<Self> {
-        let bytes = fs::read(path).map_err(|e| PyIOError::new_err(e.to_string()))?;
-        let world = decode_world(&bytes).map_err(PyValueError::new_err)?;
+    #[pyo3(signature=(path, *, confirm_large=false))]
+    fn from_world_file(path: &str, confirm_large: bool) -> PyResult<Self> {
+        let world = super::world::load_initial(path, confirm_large)?;
         Ok(Self {
             book: OrderBook::new(world.catalogue),
             clearing: ClearingTable::new(),

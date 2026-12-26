@@ -1,18 +1,24 @@
 """按已明确的合约金额、还款日期与实际开工量验收。"""
+from ese_driver import kernel
+from market_fixture import sample_market, switch_engine
 from hashlib import sha256
 import json
 import pytest
 from ese_driver import run, replay, ledger
 from test_allocation import direct
-from tick_runner import TickRunner, Listing, DecideDecl, Fill
+from tick_runner import TickRunner, Listing, Fill
 
 
 def world(**params):
     base = dict(n_entities=9, bank_id=1, government_id=2, goods=[(2, [], 0), (3, [], 4)],
+                entity_kinds=["Sink", "Bank", "Government"] + ["Enterprise"] * 3 + ["Household"] * 2 + ["Enterprise"],
                 enterprises={4: ([3], 5), 5: ([3], 5)}, household_count=2, households={6: (2, 0), 7: (1, 0)}, pay_period=1,
-                labels={}, holdings=[], initial_mi={}, precision=0, rate_precision=6, tax_ratio=(0, 1),
+                labels={}, holdings=[], initial_mi={2: 1, 3: 1}, precision=0, rate_precision=6, tax_ratio=(0, 1),
                 recipes={8: ({2: 2}, {3: 3}, 1, 3)})
-    return dict(base, **params)
+    result = dict(base, **params)
+    # 3 和 8 是只做交易的企业。
+    result["enterprises"] = {3: ([], 0), 8: ([], 0), **result["enterprises"]}
+    return result
 
 
 def state(r):
@@ -21,12 +27,25 @@ def state(r):
 
 def runner(w, decide, **hooks):
     return TickRunner(w, dict(dict(decide=decide, admit=lambda f: True,
-                                  pricing=lambda a, b: (1, 2)), **hooks), check=True)
+                                  market=sample_market), **hooks), check=True, mode="market", runtime="hot")
+
+
+def submit(c, plan, listings=(), *, layoffs=0, production=()):
+    """业务用例每轮将当轮指令分别加入相应队列。"""
+    entity = c.self_["entity_id"]
+    for order in listings:
+        queue = {0: plan.loan_orders, 1: plan.labor_orders}.get(order["good_id"], plan.goods_orders)
+        queue[c.t].append(order)
+    if layoffs:
+        plan.layoffs[c.t].append(entity_id=entity, count=layoffs)
+    for recipe, batches in production:
+        plan.production[c.t].append(entity_id=entity, recipe=recipe, batches=batches)
+    return plan, 1
 
 
 def orders(group):
-    def decide(c):
-        return DecideDecl(group.get(c.self_["entity_id"], [])) if c.t == 1 else {}
+    def decide(c, plan):
+        return submit(c, plan, group.get(c.self_["entity_id"], [])) if c.t == 1 else (plan, 1)
     return decide
 
 
@@ -46,19 +65,48 @@ def test_cash_duration_required(side, duration):
         r.step()
 
 
-@pytest.mark.parametrize("good", [1, 3])
-def test_duration_is_kernel_owned(good):
-    r = runner(world(), orders({4: [Listing(good, 1, 0, 5, 5, buyer_id=4, duration=1)]}))
+def test_goods_duration_is_kernel_owned():
+    r = runner(world(), orders({4: [Listing(3, 1, 0, 5, 5, buyer_id=4, duration=1)]}))
     with pytest.raises(ValueError, match="duration"):
         r.step()
 
 
+def test_labor_listing_uses_wage_and_ignores_duration():
+    # 直接 dict 绕过 Python 便利声明，验证绑定同样忽略劳动力期限。
+    buyer = dict(Listing(1, 1, 100, 200, 5, buyer_id=4), duration=37)
+    group = {4: [buyer],
+             5: [Listing(1, 1, 100, 200, 5, buyer_id=5, duration=38)],
+             6: [Listing(1, 1, 5, 8, 5, seller_id=6, duration=39)]}
+    w = world(enterprises={4: ([3], 6), 5: ([3], 9)})
+    r = runner(w, orders(group), admit=lambda _: False)
+    out = r.step()
+    assert out["proposed"] == 1 and not out["accepted"], "只有工资 6 与家庭 [5, 8] 相交"
+    actual = {o["seller_id"] or o["buyer_id"]:
+              (o["price_min"], o["price_max"], o["duration"])
+              for o in state(r)["book"]["orders"]}
+    assert actual == {4: (6, 6, 0), 5: (9, 9, 0), 6: (5, 8, 0)}
+
+
+@pytest.mark.parametrize("field", ["price_min", "price_max"])
+def test_archive_rejects_changed_labor_buyer_wage(tmp_path, field):
+    r = runner(world(), orders({4: [bid(4, 1, 1, 999)]}))
+    r.step()
+    saved = state(r)
+    order, = saved["book"]["orders"]
+    assert (order["price_min"], order["price_max"]) == (5, 5)
+    order[field] += -1 if field == "price_min" else 1
+    path = tmp_path / "invalid_labor_wage"
+    path.write_text(json.dumps(saved))
+    with pytest.raises(ValueError):
+        TickRunner.load(path, r.policy.functions)
+
+
 def test_business_order_views():
-    def decide(c):
+    def decide(c, plan):
         if c.self_["entity_id"] != 4:
-            return {}
+            return plan, 1
         if c.t == 1:
-            return DecideDecl([bid(4, g, 2, 5) for g in (0, 1, 3)])
+            return submit(c, plan, [bid(4, g, 2, 5) for g in (0, 1, 3)])
         cash, labor, goods = c.self_["orders"]
         assert cash["duration"] == 1 and cash["principal"] == 2
         assert labor["headcount"] == goods["quantity"] == 2
@@ -66,7 +114,7 @@ def test_business_order_views():
         assert cash["max_rate"] == labor["min_wage"] == goods["max_price"] == 5
         with pytest.raises(TypeError):
             cash["principal"] = 0
-        return {}
+        return plan, 1
     r = runner(world(), decide)
     r.step()
     assert [o["duration"] for o in state(r)["book"]["orders"]] == [1, 0, 4]
@@ -109,13 +157,13 @@ def test_delayed_loan_uses_trade_tick_after_restore(tmp_path, expiry):
     due = 5
     w = world(holdings=[(3, 0, 8)])
 
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if c.t == 1 and e == 4:
-            return DecideDecl([bid(4, 0, 8, 0, deleted_at=expiry, duration=2)])
+            return submit(c, plan, [bid(4, 0, 8, 0, deleted_at=expiry, duration=2)])
         if c.t == 3 and e == 3:
-            return DecideDecl([ask(3, 0, 8, 0)])
-        return {}
+            return submit(c, plan, [ask(3, 0, 8, 0)])
+        return plan, 1
 
     r = runner(w, decide)
     r.step()
@@ -147,15 +195,15 @@ def test_labour_partial_fill_only_changes_qty():
 def test_combined_debt_service_arrears_and_late_cash():
     seen = []
     w = world(holdings=[(3, 0, 8), (4, 2, 1), (8, 0, 5)])
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if c.t == 2 and e == 4:
             assert c.self_["ledger"][2]["hold"] == 1
-            return DecideDecl([ask(4, 2, 1, 5)], layoffs=1)
+            return submit(c, plan, [ask(4, 2, 1, 5)], layoffs=1)
         if c.t == 2 and e == 8:
-            return DecideDecl([bid(8, 2, 1, 5)])
+            return submit(c, plan, [bid(8, 2, 1, 5)])
         return orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0, 2), bid(4, 1, 1, 5)],
-                       6: [ask(6, 1, 1, 5)]})(c)
+                       6: [ask(6, 1, 1, 5)]})(c, plan)
     def pay(ids, debts):
         seen.append(ids)
         if not ids:
@@ -178,6 +226,59 @@ def test_combined_debt_service_arrears_and_late_cash():
     r.step()
     assert seen[-1] == (0,) and not state(r)["business"]["debts"]
     assert r.ledger_of(3)[0]["hold"] == 8
+
+
+def test_loan_defaults_commit_once_and_stay_external(tmp_path):
+    events = tmp_path / "defaults.jsonl"
+    moves = tmp_path / "moves.jsonl"
+    w = world(holdings=[(3, 0, 300)])
+    decide = orders({3: [ask(3, 0, 300, 0)], 4: [bid(4, 0, 100, 0) for _ in range(3)]})
+    fail = False
+
+    def pay(ids, debts):
+        if len(ids) == 3:
+            return [(2, 100), (1, 0), (0, 60)]
+        return [(i, debts[i]["outstanding"]) for i in ids]
+
+    def market():
+        groups = (kernel.orders.goods, kernel.orders.loans, kernel.orders.labor)
+        if fail:
+            raise RuntimeError("after repayment")
+        return sample_market(*groups)
+
+    strategies = dict(decide=decide, market=market, admit=lambda f: True,
+                      order_debts=pay, kind=str)
+    with pytest.raises(ValueError, match="不同文件"):
+        TickRunner(w, strategies, log=moves, default_log=moves, mode="market", runtime="hot")
+    r = TickRunner(w, strategies, log=moves, default_log=events, mode="market", runtime="hot")
+    start = r.engine.snapshot()
+    r.step()
+    before = r.engine.snapshot()
+    assert not r.defaults
+    fail = True
+    with pytest.raises(RuntimeError, match="after repayment"):
+        r.step()
+    assert r.engine.snapshot() == before and not r.defaults and not events.exists()
+    fail = False
+    r.step()
+    expected = [dict(tick=2, debt_id=i, creditor_id=3, debtor_id=4, default_amount=q)
+                for i, q in enumerate((40, 100))]
+    assert sorted(r.defaults, key=lambda e: e["debt_id"]) == expected
+    assert r.ledger_of(4)[0]["hold"] == 140
+    assert replay(moves, start) == ledger(r.engine.snapshot())
+    saved = r.save(2, tmp_path / "checkpoint")
+    # 存档保留窗口合计，逐笔违约事件仍只进入日志。
+    assert state(r)["market"]["loans"]["default_amount"] == 140
+    assert '"debt_id"' not in saved.read_text()
+    assert all(d["due"] == 2 for d in state(r)["business"]["debts"].values())
+    restored = TickRunner.load(saved, strategies, default_log=events)
+    restored.step()
+    r.step()
+    assert not restored.defaults and len(r.defaults) == 2
+    assert not state(restored)["business"]["debts"]
+    assert restored.engine.snapshot() == r.engine.snapshot()
+    assert [json.loads(line) for line in events.read_text().splitlines()] == r.defaults
+    assert run(seed=0, ticks=3, world=w, strategies=strategies, mode="market", runtime="hot")["defaults"] == r.defaults
 
 
 def test_bank_can_defer_and_partially_pay_despite_available_cash():
@@ -216,18 +317,18 @@ def test_invalid_debt_payments_roll_back(payments, error):
     assert r.engine.snapshot() == before
 
 
-def company(c):
+def company(c, plan):
     e = c.self_["entity_id"]
     if c.t == 2 and e == 4:
-        return DecideDecl(production=[(8, 1)])
+        return submit(c, plan, production=[(8, 1)])
     if c.t >= 3 and e == 4:
         pytest.fail("破产企业不能决策")
     return orders({4: [bid(4, 1, 3, 5), ask(4, 3, 2, 20)], 6: [ask(6, 1, 2, 5)],
-                   7: [ask(7, 1, 1, 5)], 8: [bid(8, 3, 1, 20)]})(c)
+                   7: [ask(7, 1, 1, 5)], 8: [bid(8, 3, 1, 20)]})(c, plan)
 
 
 def insolvent(states):
-    if 4 in states:
+    if 4 in states and not states[4]["bankrupt"]:
         with pytest.raises(TypeError):
             states[4]["cash"] = 2
         if states[4]["debts"]:
@@ -249,25 +350,25 @@ def test_bankruptcy_order_controls_random_layoffs_and_preserves_delivery():
     w = world(household_count=2, households={6: (2, 0), 7: (2, 0)}, pay_period=10,
               holdings=[(4, 2, 2), (5, 2, 2), (4, 3, 2), (5, 3, 2), (8, 0, 20)])
 
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if c.t < 3:
             if e == 5 + c.t:
-                return DecideDecl([ask(e, 1, 2, 5)])
+                return submit(c, plan, [ask(e, 1, 2, 5)])
             if e in (4, 5):
-                return DecideDecl([bid(e, 1, 1, 5)])
+                return submit(c, plan, [bid(e, 1, 1, 5)])
         if c.t == 3 and e in (4, 5):
-            return DecideDecl([ask(e, 3, 2, 10)], production=[(8, 1)])
+            return submit(c, plan, [ask(e, 3, 2, 10)], production=[(8, 1)])
         if c.t == 3 and e == 8:
-            return DecideDecl([bid(e, 3, 2, 10)])
-        return {}
+            return submit(c, plan, [bid(e, 3, 2, 10)])
+        return plan, 1
 
     def simulate(sequence):
         def declare(states):
-            return sequence if states and states[4]["production"] else []
+            return sequence if 4 in states and not states[4]["bankrupt"] and states[4]["production"] else []
 
         r = TickRunner(w, dict(decide=decide, declare_bankruptcy=declare,
-                               admit=lambda f: True, pricing=lambda a, b: (1, 2)), seed=12)
+                               admit=lambda f: True, market=sample_market), seed=12, mode="market", runtime="hot")
         r.run(3)
         before = state(r)
         assert before["pending"] and len(before["book"]["orders"]) > len(before["pending"])
@@ -293,8 +394,8 @@ def scenario():
 def test_bankruptcy_save_switch_completion_and_replay(tmp_path):
     path = tmp_path / "log"
     policies = dict(decide=company, declare_bankruptcy=insolvent, admit=lambda f: True,
-                    pricing=lambda a, b: (1, 2), kind=str)
-    r = TickRunner(scenario(), policies, seed=8, check=True, log=path)
+                    market=sample_market, kind=str)
+    r = TickRunner(scenario(), policies, seed=8, check=True, log=path, mode="market", runtime="hot")
     start = r.engine.snapshot()
     r.run(3)
     s = state(r)
@@ -314,28 +415,28 @@ def test_bankruptcy_save_switch_completion_and_replay(tmp_path):
     assert end["outputs"] == {"3": 3} and not end["employment"] and not end["tasks"]
     assert sum(d["outstanding"] for d in end["debts"].values()) == 20
     assert r.ledger_of(4)[3]["hold"] == 3 and r.ledger_of(8)[3]["hold"] == 1
-    copy.mount(dict(allocate=direct()), "2")
+    switch_engine(copy, dict(allocate=direct()), "2", central=True)
     copy.run(5)
     assert state(copy)["business"] == end
-    copy.mount(dict(allocate=direct(Fill(4, 8, 3, 1, 0)), admit=lambda f: True), "3")
+    copy.mount(dict(allocate=direct(Fill(4, 8, 3, 1, 0)), admit=lambda f: True), "3", schedule="inherit")
     with pytest.raises(ValueError, match="allocate"):
         copy.step()
-    copy.mount(policies, "1")
+    switch_engine(copy, policies, "1", central=False)
     copy.step()
     assert state(copy)["business"] == end
     report = run(world=scenario(), strategies=policies, ticks=8, seed=8,
-                 log=tmp_path / "report", check=True)
+                 log=tmp_path / "report", check=True, mode="market", runtime="hot")
     assert report["replay_match"] and report["bankrupt"][4] == dict(cash=0, inventory={3: 3}, outstanding=20)
     assert report["state_hash"][-1] == sha256(r.engine.snapshot().encode()).hexdigest()
 
 
 @pytest.mark.parametrize("delay", [0, 2])
 def test_production_uses_new_hires_and_only_delivered_inputs(delay):
-    def decide(c):
+    def decide(c, plan):
         if c.self_["entity_id"] == 4:
-            return DecideDecl([bid(4, 1, 1, 5), bid(4, 2, 2, 1), ask(4, 3, 1, 1)],
+            return submit(c, plan, [bid(4, 1, 1, 5), bid(4, 2, 2, 1), ask(4, 3, 1, 1)],
                               production=[(8, 1)])
-        return orders({6: [ask(6, 1, 1, 5)], 8: [ask(8, 2, 2, 1), bid(8, 3, 1, 1)]})(c)
+        return orders({6: [ask(6, 1, 1, 5)], 8: [ask(8, 2, 2, 1), bid(8, 3, 1, 1)]})(c, plan)
 
     w = world(goods=[(2, [], delay), (3, [], 0)], holdings=[(4, 0, 2), (8, 2, 2), (8, 0, 1)],
               recipes={8: ({2: 2}, {3: 3}, 1, 0)})
@@ -350,13 +451,13 @@ def test_production_uses_new_hires_and_only_delivered_inputs(delay):
 
 
 def test_rejected_loan_does_not_block_rehiring_without_cash():
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if c.t == 1:
-            return orders({4: [bid(4, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c)
+            return orders({4: [bid(4, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c, plan)
         if e == 4:
-            return DecideDecl(layoffs=1)
-        return DecideDecl({3: [ask(3, 0, 8, 0)], 5: [bid(5, 0, 8, 0), bid(5, 1, 1, 5)],
+            return submit(c, plan, layoffs=1)
+        return submit(c, plan, {3: [ask(3, 0, 8, 0)], 5: [bid(5, 0, 8, 0), bid(5, 1, 1, 5)],
                            7: [ask(7, 1, 1, 5)]}.get(e, []))
 
     r = runner(world(holdings=[(3, 0, 8)]), decide, admit=lambda f: f["good_id"] != 0)
@@ -387,22 +488,22 @@ def test_no_bank_loans():
 def test_last_declaration_precedes_layoffs_and_start():
     seen = []
 
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if c.t == 1:
-            return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c)
+            return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c, plan)
         seen.append(e)
         if e == 4:
             assert c.self_["employment"] == ((4, 6, 1), (4, 7, 1))
-            return DecideDecl(layoffs=2, production=[(8, 1)])
+            return submit(c, plan, layoffs=2, production=[(8, 1)])
         if e == 6:
             assert c.self_["employment"] == ((4, 6, 1),)
-        return {}
+        return plan, 1
 
     r = runner(world(holdings=[(4, 2, 2)]), decide)
     r.step()
     r.step()
-    assert seen[-1] == 8
+    assert sorted(seen) == list(range(1, 9))
     assert not state(r)["business"]["employment"] and not state(r)["business"]["tasks"]
     assert r.ledger_of(4)[2]["hold"] == 2
 
@@ -410,10 +511,10 @@ def test_last_declaration_precedes_layoffs_and_start():
 def test_regular_completion_keeps_jobs_and_returns_inputs():
     w = world(holdings=[(4, 2, 2)], enterprises={4: ([2], 5), 5: ([], 5)}, recipes={8: ({2: 2}, {2: 2}, 1, 1)})
 
-    def decide(c):
+    def decide(c, plan):
         if c.t == 2 and c.self_["entity_id"] == 4:
-            return DecideDecl(production=[(8, 1)])
-        return orders({4: [bid(4, 1, 1, 5)], 6: [ask(6, 1, 1, 5)]})(c)
+            return submit(c, plan, production=[(8, 1)])
+        return orders({4: [bid(4, 1, 1, 5)], 6: [ask(6, 1, 1, 5)]})(c, plan)
 
     r = runner(w, decide)
     r.run(2)
@@ -446,10 +547,10 @@ def test_restore_rejects_inconsistent_records(damage, tmp_path):
 
 
 def test_earned_pay_survives_release_before_payday():
-    def decide(c):
+    def decide(c, plan):
         if c.t == 2 and c.self_["entity_id"] == 4:
-            return DecideDecl(layoffs=1)
-        return orders({4: [bid(4, 1, 1, 5)], 6: [ask(6, 1, 1, 5)]})(c)
+            return submit(c, plan, layoffs=1)
+        return orders({4: [bid(4, 1, 1, 5)], 6: [ask(6, 1, 1, 5)]})(c, plan)
 
     r = runner(world(holdings=[(4, 0, 20)], pay_period=3), decide)
     r.run(2)
@@ -465,7 +566,7 @@ def test_policy_switch_does_not_drop_old_employment_or_debt():
     r = runner(w, orders({3: [ask(3, 0, 8, 125000)], 4: [bid(4, 0, 8, 125000, 3, duration=2), bid(4, 1, 1, 5)],
                           6: [ask(6, 1, 1, 5)]}))
     r.step()
-    r.mount(dict(allocate=direct()), "2")
+    switch_engine(r, dict(allocate=direct()), "2", central=True)
     r.run(2)
     assert state(r)["business"]["employment"] == {"4": {"6": 1}}
     assert r.ledger_of(6)[0]["hold"] == 5
@@ -482,29 +583,31 @@ def test_missing_cash_duration_or_invalid_employment(make):
 
 
 def test_assigned_workers_cannot_be_laid_off():
-    def decide(c):
+    def decide(c, plan):
         if c.self_["entity_id"] == 4 and c.t > 1:
             if c.t == 2:
-                return DecideDecl(production=[(8, 1)])
-            return DecideDecl(layoffs=1)
-        return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c)
+                return submit(c, plan, production=[(8, 1)])
+            return submit(c, plan, layoffs=1)
+        return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c, plan)
 
     r = runner(world(holdings=[(4, 2, 2)], recipes={8: ({2: 2}, {3: 3}, 2, 3)}), decide)
     r.run(2)
-    before = r.engine.snapshot()
-    with pytest.raises(ValueError, match="不可裁员"):
-        r.step()
-    assert r.engine.snapshot() == before
+    before = state(r)
+    assert r.step()["layoffs"] == [dict(entity_id=4, requested=1, actual=0)]
+    after = state(r)
+    for key in ("tasks", "employment"):
+        assert after["business"][key] == before["business"][key]
+    assert after["seq"] == before["seq"]
 
 
 def test_bankrupt_workers_released_at_each_completion():
     w = world(holdings=[(4, 2, 6)], pay_period=3,
               recipes={8: ({2: 2}, {3: 3}, 1, 2), 9: ({2: 2}, {3: 1}, 1, 3)})
 
-    def decide(c):
+    def decide(c, plan):
         if c.t == 2 and c.self_["entity_id"] == 4:
-            return DecideDecl(production=[(8, 1), (9, 1)])
-        return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c)
+            return submit(c, plan, production=[(8, 1), (9, 1)])
+        return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c, plan)
 
     r = runner(w, decide, declare_bankruptcy=insolvent)
     r.run(3)
@@ -524,20 +627,20 @@ def test_segmented_pay_with_different_enterprise_wages():
               holdings=[(4, 0, 100), (5, 0, 100)])
     observed = {}
 
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if e == 6:
             observed[c.t] = c.self_["income"]
         if c.t == 1:
-            return orders({4: [bid(4, 1, 1, 7)], 6: [ask(6, 1, 1, 7)]})(c)
+            return orders({4: [bid(4, 1, 1, 7)], 6: [ask(6, 1, 1, 7)]})(c, plan)
         if c.t == 3:
             if e == 4:
-                return DecideDecl(layoffs=1)
+                return submit(c, plan, layoffs=1)
             if e == 5:
-                return DecideDecl([bid(5, 1, 1, 12)])
+                return submit(c, plan, [bid(5, 1, 1, 12)])
             if e == 6:
-                return DecideDecl([ask(6, 1, 1, 12)])
-        return {}
+                return submit(c, plan, [ask(6, 1, 1, 12)])
+        return plan, 1
 
     r = runner(w, decide)
     r.run(3)
@@ -555,6 +658,7 @@ def test_unpaid_wages_are_not_posted_twice():
     r = runner(w, orders({4: [bid(4, 1, 1, 5)], 6: [ask(6, 1, 1, 5)]}))
     r.run(3)
     b = state(r)["business"]
+    assert r.defaults == []
     assert b["income"] == {"6": 2}
     assert b["next_debt"] == 1 and b["debts"]["0"]["outstanding"] == 3
     r.step()
@@ -565,10 +669,10 @@ def test_unpaid_wages_are_not_posted_twice():
 def test_actual_batches_constrained_by_materials_and_people():
     w = world(holdings=[(4, 2, 7)], recipes={8: ({2: 2}, {3: 3}, 0, 0), 9: ({}, {3: 1}, 1, 2)})
 
-    def decide(c):
+    def decide(c, plan):
         if c.t == 2 and c.self_["entity_id"] == 4:
-            return DecideDecl(production=[(8, 0), (8, 9), (9, 5), (9, 1)])
-        return orders({4: [bid(4, 1, 1, 5)], 6: [ask(6, 1, 1, 5)]})(c)
+            return submit(c, plan, production=[(8, 0), (8, 9), (9, 5), (9, 1)])
+        return orders({4: [bid(4, 1, 1, 5)], 6: [ask(6, 1, 1, 5)]})(c, plan)
     r = runner(w, decide)
     r.run(2)
     assert r.ledger_of(4)[2]["hold"] == 1 and r.ledger_of(4)[3]["hold"] == 9
@@ -580,14 +684,14 @@ def test_actual_batches_constrained_by_materials_and_people():
 
 
 def test_multiple_inputs_and_immediate_worker_reuse():
-    w = world(goods=[(2, [], 0), (3, [], 4), (9, [], 0)],
+    w = world(goods=[(2, [], 0), (3, [], 4), (9, [], 0)], initial_mi={2: 1, 3: 1, 9: 1},
               holdings=[(4, 2, 11), (4, 9, 5)], pay_period=10,
               recipes={8: ({2: 2, 9: 2}, {3: 3}, 1, 0), 9: ({2: 2}, {3: 1}, 1, 2)})
 
-    def decide(c):
+    def decide(c, plan):
         if c.t == 2 and c.self_["entity_id"] == 4:
-            return DecideDecl(production=[(8, 5), (8, 1), (9, 5)])
-        return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 2, 5)]})(c)
+            return submit(c, plan, production=[(8, 5), (8, 1), (9, 5)])
+        return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 2, 5)]})(c, plan)
 
     r = runner(w, decide)
     r.run(2)
@@ -602,7 +706,7 @@ def test_multiple_inputs_and_immediate_worker_reuse():
 
 def test_multi_output_recipe_requires_all_permissions():
     w = world(recipes={8: ({}, {2: 1, 3: 2}, 1, 0)})
-    r = runner(w, lambda c: DecideDecl(production=[(8, 1)]) if c.self_["entity_id"] == 4 else {})
+    r = runner(w, lambda c, plan: submit(c, plan, production=[(8, 1)]) if c.self_["entity_id"] == 4 else (plan, 1))
     before = r.engine.snapshot()
     with pytest.raises(ValueError, match="生产范围"):
         r.step()
@@ -610,13 +714,13 @@ def test_multi_output_recipe_requires_all_permissions():
 
 
 def test_random_layoff_preserves_work_in_progress():
-    def decide(c):
+    def decide(c, plan):
         if c.self_["entity_id"] == 4:
             if c.t == 2:
-                return DecideDecl(production=[(8, 1)])
+                return submit(c, plan, production=[(8, 1)])
             if c.t == 3:
-                return DecideDecl(layoffs=1)
-        return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c)
+                return submit(c, plan, layoffs=1)
+        return orders({4: [bid(4, 1, 2, 5)], 6: [ask(6, 1, 1, 5)], 7: [ask(7, 1, 1, 5)]})(c, plan)
     r = runner(world(holdings=[(4, 2, 2)], pay_period=4), decide)
     r.run(3)
     s = state(r)
@@ -657,16 +761,16 @@ def test_loan_and_debt_creation_are_atomic():
 
 
 def test_same_household_headcount_changes_between_paydays():
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if c.t in (1, 2):
             if e == 4:
-                return DecideDecl([bid(4, 1, 1, 5)])
+                return submit(c, plan, [bid(4, 1, 1, 5)])
             if e == 6:
-                return DecideDecl([ask(6, 1, 1, 5)])
+                return submit(c, plan, [ask(6, 1, 1, 5)])
         if c.t == 4 and e == 4:
-            return DecideDecl(layoffs=1)
-        return {}
+            return submit(c, plan, layoffs=1)
+        return plan, 1
 
     r = runner(world(holdings=[(4, 0, 100)], pay_period=5), decide)
     r.run(4)
@@ -680,19 +784,19 @@ def test_same_household_headcount_changes_between_paydays():
 def test_household_capacity_and_deposits_survive_resume(tmp_path):
     w = world(households={6: (1, 500), 7: (3, 800)}, holdings=[(4, 0, 100), (5, 0, 100)])
 
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if c.t == 1:
             return orders({7: [ask(7, 1, 2, 5)], 4: [bid(4, 1, 1, 5)],
-                           5: [bid(5, 1, 1, 5)]})(c)
+                           5: [bid(5, 1, 1, 5)]})(c, plan)
         if c.t == 2:
             if e == 7:
-                return DecideDecl([ask(7, 1, 2, 5)])
+                return submit(c, plan, [ask(7, 1, 2, 5)])
             if e == 4:
-                return DecideDecl([bid(4, 1, 2, 5)])
+                return submit(c, plan, [bid(4, 1, 2, 5)])
         if c.t == 3 and e == 5:
-            return DecideDecl(layoffs=1)
-        return {}
+            return submit(c, plan, layoffs=1)
+        return plan, 1
 
     r = runner(w, decide)
     assert [r.ledger_of(h)[0]["hold"] for h in (6, 7)] == [500, 800]
@@ -712,10 +816,10 @@ def test_recipe_workers_per_batch_and_snapshot(tmp_path):
     w = world(households={6: (5, 0), 7: (0, 0)}, holdings=[(4, 2, 10)],
               recipes={8: ({2: 2}, {3: 3}, 2, 3)})
 
-    def decide(c):
+    def decide(c, plan):
         if c.t == 2 and c.self_["entity_id"] == 4:
-            return DecideDecl(production=[(8, 4)])
-        return orders({4: [bid(4, 1, 5, 5)], 6: [ask(6, 1, 5, 5)]})(c)
+            return submit(c, plan, production=[(8, 4)])
+        return orders({4: [bid(4, 1, 5, 5)], 6: [ask(6, 1, 5, 5)]})(c, plan)
 
     r = runner(w, decide)
     r.run(2)
@@ -736,24 +840,24 @@ def test_recipe_workers_per_batch_and_snapshot(tmp_path):
 def test_cash_seller_splits_across_buyers(later):
     calls = []
 
-    def decide(c):
+    def decide(c, plan):
         t, e = c.t, c.self_["entity_id"]
         if (t, e) == (1, 3):
-            return DecideDecl([Listing(0, 12000, 90, 120, 4, seller_id=3, duration=10)])
+            return submit(c, plan, [Listing(0, 12000, 90, 120, 4, seller_id=3, duration=10)])
         if (t, e) == (1, 4):
-            return DecideDecl([Listing(0, 10000, 100, 150, 6, buyer_id=4, duration=10)])
+            return submit(c, plan, [Listing(0, 10000, 100, 150, 6, buyer_id=4, duration=10)])
         if (t, e) == (1 + later, 5):
-            return DecideDecl([Listing(0, 2000, 95, 110, 5, buyer_id=5, duration=5)])
-        return {}
+            return submit(c, plan, [Listing(0, 2000, 95, 110, 5, buyer_id=5, duration=5)])
+        return plan, 1
 
-    def lending(buyer, seller):
+    def quote(buyer, seller, lo, hi):
         assert seller["seller_id"] == 3 and "ledger" not in seller
         with pytest.raises(TypeError):
             buyer["min_rate"] = 0
         calls.append(buyer["buyer_id"])
-        return (0, 1) if len(calls) == 1 else (1, 1)
+        return lo if len(calls) == 1 else hi
 
-    r = runner(world(holdings=[(3, 0, 12000)], precision=2), decide, lending=lending)
+    r = runner(world(holdings=[(3, 0, 12000)], precision=2), decide, market=lambda: sample_market(quote=quote))
     r.step()
     if later:
         o, = state(r)["book"]["orders"]
@@ -775,20 +879,20 @@ def test_unmatched_cash_never_calls_lending(rate, duration, qty):
 
 @pytest.mark.parametrize("bad", [None, (-1, 2), (3, 2), (True, 2), (1, 0), 0.5])
 @pytest.mark.parametrize("good", [0, 2])
-def test_invalid_ratio_rolls_back(bad, good):
+def test_invalid_market_price_rolls_back(bad, good):
     r = runner(world(), orders({3: [ask(3, good, 1, 1)], 4: [bid(4, good, 1, 1)]}),
-               lending=lambda *_: bad, pricing=lambda *_: bad)
+               market=lambda: sample_market(quote=lambda *_: bad))
     before = r.engine.snapshot()
     with pytest.raises(ValueError):
         r.step()
     assert r.engine.snapshot() == before
 
 
-def test_lending_before_rejection_and_midpoint():
+def test_market_rate_before_rejection_and_midpoint():
     calls = []
     group = {3: [Listing(0, 3, 1, 4, 4, seller_id=3, duration=2)],
              4: [Listing(0, 3, 3, 5, 4, buyer_id=4, duration=2)]}
-    r = runner(world(), orders(group), lending=lambda *_: calls.append("rate") or (1, 2),
+    r = runner(world(), orders(group), market=lambda: sample_market(quote=lambda *_: calls.append("rate") or 4),
                admit=lambda f: calls.append(f["price"]) or False)
     assert not r.step()["accepted"] and calls == ["rate", 4]
     r = runner(world(holdings=[(3, 0, 3)]), orders(group))
@@ -808,17 +912,17 @@ def test_loan_overflow_is_atomic(duration, rate):
 
 
 def test_resume_partial_loan_without_repricing(tmp_path):
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if (c.t, e) == (1, 3):
-            return DecideDecl([Listing(0, 12, 10, 10, 8, seller_id=3, duration=4)])
+            return submit(c, plan, [Listing(0, 12, 10, 10, 8, seller_id=3, duration=4)])
         if (c.t, e) in ((1, 4), (3, 5)):
-            return DecideDecl([bid(e, 0, 6, 10, duration=1)])
-        return {}
+            return submit(c, plan, [bid(e, 0, 6, 10, duration=1)])
+        return plan, 1
 
-    policy = dict(decide=decide, admit=lambda f: True,
+    policy = dict(market=sample_market, decide=decide, admit=lambda f: True,
                   order_debts=lambda ids, debts: [(i, min(2, debts[i]["cash"], debts[i]["outstanding"])) for i in ids])
-    r = TickRunner(world(holdings=[(3, 0, 12)], rate_precision=2), policy)
+    r = TickRunner(world(holdings=[(3, 0, 12)], rate_precision=2), policy, mode="market", runtime="hot")
     r.run(2)
     saved = r.save(2, tmp_path / "partial")
     s = state(r)

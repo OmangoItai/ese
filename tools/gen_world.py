@@ -37,7 +37,9 @@ def build(n_entities, n_goods, seed):
         wb.set_holding(e, g, qty)
     # 开发模板显式给出各商品初始报价，内核不补价。
     initial_mi = {g: 1 for g in range(2, n_goods + 2)}
-    wb.configure(1, 2, {}, 0, {}, {}, {}, 0, 6, 1, (0, 1), initial_mi)
+    enterprises = {e: ([], 0) for e in range(3, n_entities)}
+    kinds = ["Sink", "Bank", "Government"] + ["Enterprise"] * len(enterprises)
+    wb.configure(1, 2, {}, 0, {}, enterprises, {}, 0, 6, 1, (0, 1), initial_mi, kinds)
     return wb
 
 

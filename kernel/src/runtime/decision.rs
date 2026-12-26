@@ -1,9 +1,37 @@
+use super::schedule::plan::Removals;
 use super::{
-    invalid, Authority, Decision, DecisionResult, DecisionScope, Instruction, KernelResult, Map,
-    OrderView, Plan, Policy, Schedule, State, Submission,
+    invalid, Authority, Decision, DecisionScope, Instruction, KernelResult, Map, OrderView, Plan,
+    Policy, Schedule, State, Submission,
 };
 use crate::OrderStatus;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+// 并发数随可用执行单元限制。锁只用于领取下一个任务，回调各写独占的结果槽。
+fn parallel_map<T: Send, R: Send>(jobs: Vec<T>, run: impl Fn(T) -> R + Sync) -> Vec<R> {
+    if jobs.len() <= 1 {
+        return jobs.into_iter().map(run).collect();
+    }
+    let workers = thread::available_parallelism()
+        .map_or(2, usize::from)
+        .max(2)
+        .min(jobs.len());
+    let mut results: Vec<_> = (0..jobs.len()).map(|_| None).collect();
+    let pending = Mutex::new(jobs.into_iter().zip(&mut results));
+    let work = || loop {
+        let Some((job, slot)) = pending.lock().unwrap().next() else {
+            break;
+        };
+        *slot = Some(run(job));
+    };
+    thread::scope(|s| {
+        for _ in 1..workers {
+            s.spawn(work);
+        }
+        work();
+    });
+    results.into_iter().map(Option::unwrap).collect()
+}
 
 fn validate_scopes(count: u32, scopes: &mut [DecisionScope]) -> Result<(), String> {
     let mut assigned = vec![false; count as usize];
@@ -59,11 +87,27 @@ impl State {
                 .get(&entity)
                 .map(Vec::as_slice)
                 .unwrap_or_default(),
-            tick: self.tick,
             rows: self.ledger.entries(entity).into_iter().collect(),
             orders,
             business: self.business.own(entity),
         }
+    }
+
+    pub(crate) fn quote_order(&self, id: u64) -> Option<&crate::Order> {
+        self.book.get(id)
+    }
+
+    pub(crate) fn quote_subject(&self, entity: u32) -> Decision<'_> {
+        let orders = self
+            .book
+            .of_entity(entity)
+            .into_iter()
+            .map(|order| OrderView {
+                order,
+                pending: self.pending.get(&order.order_id),
+            })
+            .collect();
+        self.subject(entity, orders)
     }
 
     pub(super) fn configured_scopes<P: Policy>(
@@ -77,12 +121,13 @@ impl State {
         let count = self.ledger.n_entities();
         let mut scopes = policy.decision_scopes(count, &self.business.definition.labels)?;
         validate_scopes(count, &mut scopes)?;
+        scopes.sort_unstable_by_key(|s| s.members[0]);
         Ok(scopes.into())
     }
 
     pub(super) fn install_scopes(&mut self, scopes: Arc<[DecisionScope]>) {
         self.next_decision = vec![self.tick; scopes.len()].into();
-        self.next_allocation = self.tick;
+        self.next_allocation = self.custom.then_some(self.tick);
         self.scopes = scopes;
     }
 
@@ -97,7 +142,11 @@ impl State {
     }
 
     // 这里只核对静态资格及按执行轮次计算的期限，不读取库存、余额或可用人数。
-    fn validate_instruction(&self, tick: u32, item: &mut Instruction) -> KernelResult<()> {
+    pub(super) fn validate_instruction(
+        &self,
+        tick: u32,
+        item: &mut Instruction,
+    ) -> KernelResult<()> {
         let def = &self.business.definition;
         match item {
             Instruction::Fill(fill) => self.validate_direct(fill, tick)?,
@@ -143,6 +192,7 @@ impl State {
         schedule: &mut Schedule,
         authority: &Authority,
         mut submission: Submission,
+        removals: &mut Removals,
     ) -> KernelResult<u32> {
         let next = next_call(self.tick, submission.interval)?;
         for edit in &mut submission.edits {
@@ -153,30 +203,47 @@ impl State {
                 self.validate_instruction(edit.tick, item)?;
             }
         }
+        let mut local = Removals::default();
         for edit in submission.edits {
-            schedule.apply(edit, authority)?;
+            schedule.apply(edit, authority, &mut local)?;
         }
+        removals.merge(local);
         Ok(next)
     }
 
     pub(super) fn central_plan<P: Policy>(&mut self, policy: &P) -> Result<(), P::Error> {
-        if self.tick < self.next_allocation {
+        let due = self
+            .next_allocation
+            .ok_or_else(|| invalid("缺少中央计划调用轮次"))?;
+        if self.tick < due {
             return Ok(());
         }
         let authority = Authority::Central(self.ledger.n_entities());
         let plan = Plan::new(&self.schedule, authority.clone(), self.tick);
         let submission = policy.allocate(plan)?;
         let mut schedule = self.schedule.clone();
-        self.next_allocation = self
-            .submit(&mut schedule, &authority, submission)
+        let mut removals = Removals::default();
+        let next = self
+            .submit(&mut schedule, &authority, submission, &mut removals)
             .map_err(|e| invalid(format!("allocate: {e}")))?;
+        self.next_allocation = Some(next);
+        removals.finish(&mut schedule);
         self.schedule = schedule;
         Ok(())
     }
 
-    pub(super) fn decide<P: Policy>(&mut self, policy: &P) -> Result<(), P::Error> {
-        if self.scopes.is_empty() {
-            return Ok(());
+    pub(super) fn decisions<P: Policy>(
+        &mut self,
+        policy: &P,
+    ) -> Result<super::Declarations, P::Error> {
+        let (tick, bank, government) = (
+            self.tick,
+            self.business.definition.bank_id,
+            self.business.definition.government_id,
+        );
+        let regulate = || policy.regulate(tick, bank, government);
+        if self.custom || self.scopes.is_empty() {
+            return regulate();
         }
         // 清算可能使原来 ID 最小的成员破产。只按本轮实际名单决定合并顺序。
         let mut active: Vec<_> = self
@@ -185,88 +252,59 @@ impl State {
             .enumerate()
             .filter(|(i, _)| self.next_decision[*i] <= self.tick)
             .filter_map(|(i, scope)| {
-                let first = scope
+                let members: Vec<_> = scope
                     .members
                     .iter()
                     .copied()
-                    .find(|&e| self.active_subject(e))?;
-                Some((first, i, scope))
+                    .filter(|&e| self.active_subject(e))
+                    .collect();
+                Some((*members.first()?, i, scope.slot, members))
             })
             .collect();
         if active.is_empty() {
-            return Ok(());
+            return regulate();
         }
-        active.sort_unstable_by_key(|&(first, _, _)| first);
+        active.sort_unstable_by_key(|job| job.0);
+        let (submissions, rules) = thread::scope(|s| {
+            let rules = s.spawn(regulate);
+            let mut views = self.order_views();
+            let jobs = active
+                .into_iter()
+                .map(|(_, i, slot, members)| {
+                    let orders: Vec<_> = members
+                        .iter()
+                        .map(|e| views.remove(e).unwrap_or_default())
+                        .collect();
+                    (i, slot, members, orders)
+                })
+                .collect();
+            let submissions = parallel_map(jobs, |(i, slot, members, orders)| {
+                let subjects = members
+                    .iter()
+                    .zip(orders)
+                    .map(|(&e, rows)| self.subject(e, rows))
+                    .collect();
+                let authority = Authority::Subjects(members.into());
+                let plan = Plan::new(&self.schedule, authority.clone(), tick);
+                (i, authority, policy.decide(slot, subjects, plan))
+            });
+            (submissions, rules.join().unwrap())
+        });
+
+        // 汇齐后按排序时的槽位合并；双边撤销仍以同一底表为准。
         let mut due = self.next_decision.clone();
         let mut schedule = self.schedule.clone();
-        let mut views = self.order_views();
-        for (_, i, scope) in active {
-            let members: Vec<_> = scope
-                .members
-                .iter()
-                .copied()
-                .filter(|&e| self.active_subject(e))
-                .collect();
-            let subjects = members
-                .iter()
-                .map(|&e| self.subject(e, views.remove(&e).unwrap_or_default()))
-                .collect();
-            // 所有域都只读清算后的已提交排程。通过校验的增量合并到局部副本。
-            let authority = Authority::Subjects(members.into());
-            let plan = Plan::new(&self.schedule, authority.clone(), self.tick);
-            let declarations = match policy.decide(scope.slot, subjects, plan)? {
-                DecisionResult::Plan(submission) => {
-                    let next = self.submit(&mut schedule, &authority, submission)?;
-                    Arc::make_mut(&mut due)[i] = next;
-                    continue;
-                }
-                DecisionResult::Declarations(rows) => rows,
-            };
-            // 旧式单轮声明也先检查业务资格，以免在准入之后才发现非法计划。
-            for (e, ds) in declarations {
-                if !authority.includes(e) {
-                    return Err(invalid(format!("主体 {e} 不在本次决策作用域内")).into());
-                }
-                if ds.listings.iter().any(|l| l.seller_id.max(l.buyer_id) != e) {
-                    return Err(invalid("只能为自己挂单").into());
-                }
-                for &l in &ds.listings {
-                    self.validate_instruction(self.tick, &mut Instruction::Order(l))?;
-                }
-                for &order_id in &ds.cancels {
-                    self.validate_instruction(
-                        self.tick,
-                        &mut Instruction::Cancel {
-                            entity_id: e,
-                            order_id,
-                        },
-                    )?;
-                }
-                if ds.layoffs != 0 {
-                    self.validate_instruction(
-                        self.tick,
-                        &mut Instruction::Layoff {
-                            entity_id: e,
-                            count: ds.layoffs,
-                        },
-                    )?;
-                }
-                for &(recipe, batches) in &ds.production {
-                    self.validate_instruction(
-                        self.tick,
-                        &mut Instruction::Production {
-                            entity_id: e,
-                            recipe,
-                            batches,
-                        },
-                    )?;
-                }
-                schedule.append(self.tick, e, ds);
-            }
+        let mut removals = Removals::default();
+        for (i, authority, result) in submissions {
+            let submission = result?;
+            let next = self.submit(&mut schedule, &authority, submission, &mut removals)?;
+            Arc::make_mut(&mut due)[i] = next;
         }
+        let rules = rules?;
+        removals.finish(&mut schedule);
         self.schedule = schedule;
         self.next_decision = due;
-        Ok(())
+        Ok(rules)
     }
 }
 

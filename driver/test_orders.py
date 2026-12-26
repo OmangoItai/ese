@@ -104,14 +104,14 @@ def test_filled_order_has_both_sides(b):
 
 def test_open_order_keeps_range(b):
     o = b.get(sell(b))
-    assert o["status"] == "待成交"
+    assert o["status"] == "挂单"
     assert (o["price_min"], o["price_max"]) == (100, 200), "挂出单保留价区间"
 
 
 def test_filled_order_degenerates_to_point(b):
     _, _, fid = pair(b)
     f = b.get(fid)
-    assert f["status"] == "履行中"
+    assert f["status"] == "成交"
     assert f["price_min"] == f["price_max"] == 150, "区间退化为一点"
 
 
@@ -129,15 +129,15 @@ def test_fill_does_not_touch_price_range_of_remainder(b):
 
 def test_listing_and_delivery_status(b):
     _, _, fid = pair(b)
-    assert b.get(fid)["status"] == "履行中"
-    assert b.settle(fid, True) == "已交付"
+    assert b.get(fid)["status"] == "成交"
+    assert b.settle(fid, True) == "结束"
 
 
 def test_default_path_rejected(b):
     _, _, fid = pair(b)
     with pytest.raises(ValueError):
         b.settle(fid, False)
-    assert b.get(fid)["status"] == "履行中"
+    assert b.get(fid)["status"] == "成交"
 
 
 def test_unknown_status_name_rejected(b):
@@ -151,7 +151,7 @@ def test_terminal_order_leaves_memory_immediately(b):
     _, _, fid = pair(b)
     assert fid in [o["order_id"] for o in b.all()]
     b.settle(fid, True)
-    assert b.get(fid) is None, "已交付必须立即出表"
+    assert b.get(fid) is None, "结束必须立即出表"
     assert fid not in [o["order_id"] for o in b.all()]
 
 

@@ -13,7 +13,7 @@ _FIELDS = {
     "employment": _TRADE,
     "loans": _TRADE | {"duration"},
     "goods_orders": _ORDER,
-    "labor_orders": _ORDER,
+    "labor_orders": _ORDER | {"duration"},
     "loan_orders": _ORDER | {"duration"},
     "cancels": {"entity_id", "order_id"},
 }
@@ -52,54 +52,74 @@ class _Batch:
     name: str
     tick: int
 
-    def _check(self, fields):
-        if not isinstance(fields, Mapping) or not fields.keys() <= _FIELDS[self.name]:
+    def _check(self, fields, *, visible=()):
+        if not isinstance(fields, Mapping):
             raise ValueError(f"{self.name} 的计划字段无效")
+        unknown = fields.keys() - _FIELDS[self.name]
+        if unknown:
+            raise ValueError(f"{self.name} 的计划字段无效 {unknown}")
         for field, value in fields.items():
             if type(value) is not int:
                 raise ValueError(f"计划字段 {field} 必须是整数")
             if field in ("entity_id", "seller_id", "buyer_id"):
+                if self.name.endswith("_orders") and value == 0:
+                    continue
                 if not 0 < value < 2**32:
                     raise ValueError(f"计划字段 {field} 必须是正 u32")
+                # 继承的跨域交易可按双方筛选。追加和改写仍要求双方均在域内。
+                if self.name in ("loans", "goods", "employment") and any(
+                        row.get(field) == value for row in visible):
+                    continue
                 self._handle.check_entity(value)
 
     def _selected(self, where):
-        self._check(where)
-        for pos, row in enumerate(self._handle.rows(self.name, self.tick)):
+        rows = self._handle.rows(self.name, self.tick)
+        self._check(where, visible=rows)
+        for pos, row in enumerate(rows):
             if self.name.endswith("_orders"):
                 # 保持与声明相同的单边挂单形状，未登记的请求没有订单 ID。
                 for key in ("seller_id", "buyer_id", "duration"):
                     if not row[key]:
                         del row[key]
-            if all(row.get(key) == value for key, value in where.items()):
+            if all(row.get(key, 0 if key in ("seller_id", "buyer_id") else None) == value
+                   for key, value in where.items()):
                 yield pos, row
 
-    def query(self, **where):
+    def find(self, **where):
         return tuple(MappingProxyType(row) for _, row in self._selected(where))
 
     def __iter__(self):
-        return iter(self.query())
+        return iter(self.find())
 
     def __len__(self):
-        return len(self.query())
+        return len(self.find())
 
-    def append(self, item=None, /, **fields):
+    def add(self, item=None, /, **fields):
+        self._handle.check_write()
         if item is not None and fields:
             raise ValueError("请传一条指令或直接填写字段")
         row = fields if item is None else item
         self._check(row)
         self._handle.edit(self.name, self.tick, None, dict(row))
 
-    def replace(self, changes, /, **where):
+    def update(self, changes, /, **where):
         """原位更新匹配指令的指定字段，返回匹配数。"""
+        self._handle.check_write()
         self._check(changes)
         selected = list(self._selected(where))
         for pos, row in selected:
             self._handle.edit(self.name, self.tick, pos, {**row, **changes})
         return len(selected)
 
-    def clear(self, **where):
+    def delete(self, **where):
+        self._handle.check_write()
         selected = list(self._selected(where))
         for pos, _ in reversed(selected):
             self._handle.edit(self.name, self.tick, pos, None)
         return len(selected)
+
+    # 旧驱动策略与新接口共用同一份增量和权限校验。
+    append = add
+    query = find
+    replace = update
+    clear = delete

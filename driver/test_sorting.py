@@ -1,5 +1,6 @@
-"""默认市场三类排序及旧版订单簿调试接口验收。"""
+"""用户市场三组拟成交顺序及旧版订单簿调试接口验收。"""
 from __future__ import annotations
+from ese_driver import kernel
 
 import sys
 from pathlib import Path
@@ -163,51 +164,65 @@ def test_sorting_does_not_change_eligibility(b):
     None, [0, 1], ([], [], [0]), ([], [], [0, 0]), ([], [], [0, 99]),
     ([0], [], [1]), ([], [1], [0]), ([], [], [[0], 1]), ([], [], [False, 1]),
 ])
-def test_rank_orders_rejects_invalid_before_pricing(make, bad):
+def test_market_rejects_invalid_sequences_before_admission(make, bad):
     def forbidden(*args):
-        pytest.fail("完整校验排序后才能定价和准入")
+        pytest.fail("整份拟成交校验通过后才能准入")
 
-    r = make(rank_orders=lambda ids, goods: bad, pricing=forbidden, admit=forbidden)
+    r = make(market=lambda *groups: bad, pricing=forbidden, admit=forbidden)
     before = r.engine.snapshot()
-    with pytest.raises(ValueError, match="rank_orders"):
+    with pytest.raises(ValueError, match="market"):
         r.step()
     assert r.engine.snapshot() == before
 
 
-def test_rank_orders_called_once_across_all_categories():
-    from tick_runner import TickRunner, DecideDecl, Listing
+def test_market_called_once_across_all_categories():
+    from test_business import submit
+    from tick_runner import TickRunner, Listing
     calls, proposed = [], []
     world = dict(n_entities=7, bank_id=1, government_id=2, goods=[(5, [], 0), (2, [], 0)],
-                 enterprises={4: ([], 5)}, initial_mi={}, household_count=1, households={6: (1, 0)}, labels={}, holdings=[], recipes={},
+                 entity_kinds=["Sink", "Bank", "Government"] + ["Enterprise"] * 3 + ["Household"],
+                 enterprises={3: ([], 0), 4: ([], 5), 5: ([], 0)}, initial_mi={2: 1, 5: 1},
+                 household_count=1, households={6: (1, 0)}, labels={}, holdings=[], recipes={},
                  precision=0, rate_precision=6, tax_ratio=(0, 1), pay_period=1)
 
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if c.t > 1:
-            return {}
+            return plan, 1
         if e == 3:
-            return DecideDecl([Listing(g, 1, 0, 0, 2, seller_id=e, duration=1 if g == 0 else None) for g in (2, 5, 5, 0)])
+            return submit(c, plan, [Listing(g, 1, 0, 0, 2, seller_id=e, duration=1 if g == 0 else None) for g in (2, 5, 5, 0)])
         if e == 4:
-            return DecideDecl([Listing(g, 1, 0, 5, 2, buyer_id=e, duration=1 if g == 0 else None) for g in (2, 5, 5, 0, 1)])
+            return submit(c, plan, [Listing(g, 1, 0, 5, 2, buyer_id=e, duration=1 if g == 0 else None) for g in (2, 5, 5, 0, 1)])
         if e == 6:
-            return DecideDecl([Listing(1, 1, 5, 5, 2, seller_id=e)])
-        return {}
+            return submit(c, plan, [Listing(1, 1, 5, 5, 2, seller_id=e)])
+        return plan, 1
 
-    def rank(ids, goods):
-        calls.append(ids)
-        with pytest.raises(TypeError):
-            goods[0] = 5
-        if not ids:
+    def market():
+        goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
+        from tick_runner import Fill
+        calls.append(tuple(tuple(o["order_id"] for o in rows) for rows in (goods, loans, labor)))
+        if not goods:
             return [], [], []
-        assert tuple(goods[i] for i in ids) == (2, 5, 5, 0, 2, 5, 5, 0, 1, 1)
-        return [7, 3], [9, 8], [2, 0, 6, 4, 1, 5]
+        with pytest.raises(TypeError):
+            goods[0]["quantity"] = 5
+        assert [o["good_id"] for o in goods] == [2, 5, 5, 2, 5, 5]
+        assert all(o["duration"] == o["principal"] == 1 for o in loans)
+        assert all("duration" not in o for o in goods + labor)
+        assert labor[0]["min_wage"] == labor[0]["max_wage"] == 5
+        return ([Fill(3, 4, good, 1, 0, ask_order=a, bid_order=b)
+                 for good, a, b in [(5, 2, 6), (2, 0, 4), (5, 1, 5)]],
+                [Fill(3, 4, 0, 1, 0, 1, ask_order=3, bid_order=7)],
+                [Fill(6, 4, 1, 1, 5, ask_order=9, bid_order=8)])
 
     def admit(f):
         proposed.append((f["good_id"], f["ask_order"], f["bid_order"]))
         return False
 
-    r = TickRunner(world, dict(decide=decide, rank_orders=rank, admit=admit,
-                               pricing=lambda a, b: (1, 2)))
+    r = TickRunner(world, dict(decide=decide, market=market, admit=admit), mode="market", runtime="hot")
     r.run(2)
-    assert calls == [tuple(range(10)), ()]
-    assert proposed == [(0, 3, 7), (1, 9, 8), (5, 2, 6), (2, 0, 4), (5, 1, 5)]
+    assert calls == [((0, 1, 2, 4, 5, 6), (3, 7), (8, 9)), ((), (), ())]
+    # §3.1 借贷先完成，商品与雇佣可交错，各自按 §2.5 保持 FIFO。
+    assert len(proposed) == 5
+    assert proposed[0] == (0, 3, 7)
+    assert [row for row in proposed if row[0] == 1] == [(1, 9, 8)]
+    assert [row for row in proposed if row[0] > 1] == [(5, 2, 6), (2, 0, 4), (5, 1, 5)]

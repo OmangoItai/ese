@@ -5,7 +5,9 @@ mod market;
 mod orders;
 mod world;
 pub(crate) fn definition() -> crate::world::Definition {
+    use crate::world::EntityKind::*;
     crate::world::Definition {
+        entity_kinds: vec![Sink, Bank, Government],
         bank_id: 1,
         government_id: 2,
         labels: Default::default(),
@@ -20,14 +22,24 @@ pub(crate) fn definition() -> crate::world::Definition {
         tax_ratio: (0, 1),
     }
 }
+/// 商品交易夹具中未生产的交易方均为零工资企业，商品初始单价为 1。
+pub(crate) fn trading_definition(world: &World) -> crate::world::Definition {
+    let mut def = definition();
+    for e in 3..world.n_entities() {
+        def.entity_kinds.push(crate::world::EntityKind::Enterprise);
+        def.enterprises.insert(e, (vec![], 0));
+    }
+    def.initial_mi = world.catalogue.good_ids().map(|g| (g, 1)).collect();
+    def
+}
 fn sample_world() -> World {
     let mut w = World::new(4);
-    w.configure(definition()).unwrap();
     w.catalogue_mut()
         .register_good(11, &[30, 10, 30], 0)
         .unwrap(); // 去重 + 排序
     w.catalogue_mut().register_good(2, &[20], 0).unwrap();
     w.catalogue_mut().register_good(3, &[10, 20], 0).unwrap();
+    w.configure(trading_definition(&w)).unwrap();
     w.seed_holding(1, 11, 100).unwrap();
     w.seed_holding(1, 3, 5).unwrap();
     w.seed_holding(2, 2, 7).unwrap();

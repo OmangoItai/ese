@@ -10,8 +10,8 @@ from pathlib import Path
 def decide(*, labels=(), mode="each", entity_id=None):
     """将装饰后的函数放入 strategies["decide"] 列表，不做全局注册。
 
-    each 接收一个只读 self，once 接收 subjects[id]。第二个必填形参接收 plan，
-    返回 (原 plan, next_tick)，间隔为正整数。单参数策略仍可返回 DecideDecl 或按主体 ID 组织的声明。
+    each 接收一个只读 self，once 接收 subjects[id]。第二个参数接收 plan，
+    返回 (原 plan, next_tick)，间隔为正整数。
     """
     if not isinstance(labels, (list, tuple)) or bool(labels) == (entity_id is not None):
         raise ValueError("decide 须指定非空 labels 或一个 entity_id")

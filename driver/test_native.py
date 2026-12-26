@@ -1,0 +1,343 @@
+"""C1. Compile once per program, then execute the binary directly without Python on PATH."""
+import json
+import os
+import subprocess
+
+import pytest
+
+from ese.compiler.adapter import build_native
+from ese_driver import decide, kernel
+from market_fixture import sample_market
+from test_scopes import world
+from tick_runner import TickRunner, build_world
+
+
+BASE = """
+from ese import decide, kernel, interrupt, terminate, Fill, RegulateDecl
+priority = {1: 1, 2: 2}
+
+@decide(labels=[1, 2], mode="once")
+def group(subjects, plan):
+    for e in kernel.subjects:
+        plan.production[kernel.tick].add(entity_id=subjects[e]["entity_id"], recipe=8, batches=2)
+        if kernel.tick == 1:
+            plan.production[3].add(entity_id=e, recipe=8, batches=5)
+        if kernel.tick == 2:
+            batch = plan.production[3]
+            if len(batch.find(entity_id=e)) == 1:
+                batch.update({"batches": 3}, entity_id=e)
+    return plan, 1
+
+def declare_bankruptcy(cases):
+    if kernel.tick == 2:
+        return [6]
+    return []
+
+def market():
+    return [], [], []
+"""
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    return tmp_path_factory.mktemp("native")
+
+
+@pytest.fixture
+def binary_world(tmp_path):
+    path = tmp_path / "world.bin"
+    build_world(world({6: [1, 2], 7: [1]})).write(str(path))
+    return path
+
+
+def execute(binary, *args, fail=False):
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "VIRTUAL_ENV"))}
+    env["PATH"] = os.environ["SystemRoot"] + r"\System32" if os.name == "nt" else ""
+    p = subprocess.run([binary, *map(str, args)], env=env, capture_output=True, encoding="utf8",
+                       errors="replace", timeout=40)
+    if fail:
+        assert p.returncode != 0, p.stdout
+        return p.stderr
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf8"))
+
+
+def test_exit_rebinds_runtime_subjects_and_hot_snapshot_round_trip(project, binary_world, tmp_path):
+    binary = build_native(BASE, project)
+    assert "pyo3" not in (project / "Cargo.lock").read_text(encoding="utf8")
+    checkpoint, end, back = (tmp_path / s for s in ("checkpoint", "end", "back"))
+    build = ["--world", binary_world, "--mode", "market", "--seed", 7]
+    execute(binary, *build, "--ticks", 4, "--save", end)
+    execute(binary, *build, "--ticks", 1, "--save", checkpoint)
+    result = execute(binary, "--load", checkpoint, "--ticks", 3, "--save", back)
+    assert [[row[3][0] for row in tick["moves"]] for tick in result["reports"]] == [[7], [7, 7], [7]]
+    assert read(end)["business"]["outputs"] == {"71": 13}
+    assert read(end)["business"]["bankrupt"] == [6]
+    assert end.read_bytes() == back.read_bytes()
+
+    @decide(labels=[1, 2], mode="once")
+    def hot(subjects, plan):
+        assert tuple(kernel.subjects) == (7,)
+        plan.production[kernel.tick].add(entity_id=7, recipe=8, batches=2)
+        if kernel.tick == 2:
+            assert plan.production[3].update({"batches": 3}, entity_id=7) == 1
+        return plan, 1
+
+    policy = dict(market=sample_market, decide=hot, priority={1: 1, 2: 2},
+                  declare_bankruptcy=lambda cases: [6] if kernel.tick == 2 else [])
+    runner = TickRunner.load(checkpoint, policy, runtime="hot")
+    runner.step()
+    day2 = runner.save(2, tmp_path / "hot")
+    execute(binary, "--load", day2, "--ticks", 2, "--save", back)
+    runner.run(2)
+    assert runner.engine.snapshot().encode() == back.read_bytes() == end.read_bytes()
+
+
+MACROS = """
+@interrupt(when=lambda: kernel.tick == 2)
+def pause():
+    kernel.state["gov"]["trace"] = 1
+
+@interrupt(when=lambda: kernel.tick == 2)
+def resume():
+    kernel.state["gov"]["trace"] = kernel.state["gov"]["trace"] * 10 + 2
+    kernel.run()
+
+@terminate(when=lambda: kernel.tick == 4)
+def finish():
+    kernel.state["gov"]["trace"] = kernel.state["gov"]["trace"] * 10 + 3
+"""
+
+
+def test_control_cursor_log_and_rebuild_with_different_strategy(project, binary_world, tmp_path):
+    binary = build_native(BASE + MACROS, project)
+    paused, stop, log, branch = (tmp_path / s for s in ("paused", "stop", "log", "branch"))
+    report = execute(binary, "--world", binary_world, "--mode", "market", "--ticks", 6,
+                     "--save", paused, "--log", log)
+    assert (report["status"], report["tick"]) == ("paused", 2)
+    assert read(paused)["next_macro"] == 1 and read(paused)["state"]["gov"]["trace"] == 1
+    raw = paused.read_bytes()
+    report = execute(binary, "--load", paused, "--ticks", 5, "--save", stop, "--log", log)
+    assert (report["status"], report["tick"]) == ("terminated", 4)
+    assert [json.loads(s)["tick"] for s in log.read_text().splitlines()] == [1, 2, 3]
+    assert read(stop)["state"]["gov"]["trace"] == 123
+    assert read(stop)["next_macro"] == 3
+    assert execute(binary, "--load", stop, "--ticks", 1)["tick"] == 5
+
+    # The cursor refers to a position, not a macro name or the old list's hash.
+    reordered = BASE + """
+@terminate(when=lambda: kernel.tick == 2)
+def earlier():
+    return None
+
+@interrupt(when=lambda: kernel.tick == 2)
+def later():
+    kernel.state["gov"]["trace"] = 8
+    kernel.run()
+"""
+    binary = build_native(reordered, project)
+    result = execute(binary, "--load", paused, "--version", "v2", "--ticks", 1, "--save", branch)
+    assert result["tick"] == 3 and read(branch)["gov"]["trace"] == 8
+
+    # A rebuilt strategy starts at the stored index. A shorter list has no remaining macros.
+    binary = build_native(BASE.replace("batches=2", "batches=4"), project)
+    execute(binary, "--load", paused, "--version", "new", "--ticks", 2, "--save", branch)
+    assert paused.read_bytes() == raw
+    assert read(branch)["gov"]["trace"] == 1
+    assert read(branch)["strategy_version"] == "new"
+    assert read(branch)["business"]["outputs"] == {"71": 15}
+
+
+SWITCH = """
+from ese import decide, kernel, RegulateDecl
+
+@decide(entity_id=7)
+def make(me, plan):
+    if kernel.tick == 1:
+        plan.production[3].add(entity_id=7, recipe=8, batches=2)
+    else:
+        plan.production[kernel.tick].add(entity_id=7, recipe=8, batches=1)
+    return plan, 30
+
+def market():
+    return [], [], []
+
+def regulate():
+    if kernel.tick == 2:
+        kernel.switch("central", pending="keep")
+    return RegulateDecl()
+
+def allocate():
+    if kernel.mode == "central":
+        kernel.plan.production[kernel.tick].add(entity_id=7, recipe=8, batches=5)
+        kernel.switch("market", pending="cancel")
+    return 30
+"""
+
+
+def test_both_modes_share_one_binary_and_switch_exactly_once(project, binary_world, tmp_path):
+    binary = build_native(SWITCH, project)
+    pending, end, replay = (tmp_path / s for s in ("pending", "end", "replay"))
+    new = ["--world", binary_world, "--mode", "market"]
+    execute(binary, *new, "--ticks", 2, "--save", pending)
+    assert read(pending)["pending_switch"] == [True, False]
+    result = execute(binary, "--load", pending, "--ticks", 2, "--save", replay)
+    assert result["mode"] == "market"
+    assert [[m[-1] for m in t["moves"]] for t in result["reports"]] == [[2, 5], [1]]
+    execute(binary, *new, "--ticks", 4, "--save", end)
+    assert replay.read_bytes() == end.read_bytes()
+    central = execute(binary, "--world", binary_world, "--mode", "central", "--ticks", 1)
+    assert central["reports"][0]["moves"][0][-1] == 5
+
+
+def test_p0_save_after_edits_and_switch_precedes_business(project, binary_world, tmp_path):
+    pause, branch, end, replay = (tmp_path / s for s in ("manual", "branch", "end", "replay"))
+    source = BASE + """
+def allocate():
+    kernel.plan.production[kernel.tick].add(entity_id=7, recipe=8, batches=1)
+    return 30
+
+@interrupt(when=lambda: kernel.tick == 2)
+def intervene():
+    kernel.save_as(BRANCH)
+    kernel.state["schedule"]["queues"]["3"]["production"][1][2] = 7
+    kernel.state["gov"]["trace"] = 42
+    kernel.switch("central", pending="keep")
+    if kernel.mode == "central" and kernel.state["custom"] and kernel.gov["trace"] == 42:
+        kernel.run()
+"""
+    binary = build_native(source.replace("BRANCH", repr(str(branch))), project)
+    report = execute(binary, "--world", binary_world, "--mode", "market", "--ticks", 3,
+                     "--interrupt", "--save", pause)
+    assert report["status"] == "paused" and read(pause)["completed_tick"] == 0
+    assert read(pause)["next_macro"] == 0
+    result = execute(binary, "--load", pause, "--ticks", 3, "--save", end)
+    assert result["status"] == "completed" and result["mode"] == "central"
+    saved = read(branch)
+    assert (saved["control_tick"], saved["next_macro"]) == (2, 1)
+    assert saved["before"]["custom"] is False and saved["state"]["custom"] is True
+    assert saved["applied_switch"] == [True, False]
+    assert saved["state"]["gov"]["trace"] == 42
+    assert saved["state"]["schedule"]["queues"]["3"]["production"][1][2] == 7
+    execute(binary, "--load", branch, "--ticks", 2, "--save", replay)
+    assert read(end)["business"]["outputs"] == {"71": 12}
+    assert end.read_bytes() == replay.read_bytes()
+    # 已处理的切换不需要再次调用旧入口。
+    updated = build_native("def allocate(): return 30", project)
+    assert execute(updated, "--load", branch, "--ticks", 1)["mode"] == "central"
+
+
+def test_failed_switch_missing_entry_and_corrupt_snapshot(project, binary_world, tmp_path):
+    conflict = SWITCH.replace("    return [], [], []", """
+    if kernel.tick == 2:
+        kernel.switch("market", pending="cancel")
+    return [], [], []
+""")
+    binary = build_native(conflict, project)
+    original, output = tmp_path / "original", tmp_path / "output"
+    execute(binary, "--world", binary_world, "--mode", "market", "--ticks", 1, "--save", original)
+    raw = original.read_bytes()
+    message = execute(binary, "--load", original, "--ticks", 1, "--save", output, fail=True)
+    assert "冲突" in message and not output.exists() and original.read_bytes() == raw
+    output.write_text("{", encoding="utf8")
+    assert "解码" in execute(binary, "--load", output, "--ticks", 1, fail=True)
+    data = read(original)
+    data["tick"] = 0
+    output.write_text(json.dumps(data), encoding="utf8")
+    assert "轮次" in execute(binary, "--load", output, "--ticks", 1, fail=True)
+    binary = build_native("def allocate():\n    return 1\n", project)
+    assert "market" in execute(binary, "--load", original, "--ticks", 1, fail=True)
+
+
+def test_market_views_and_bank_execute_user_fills(project, binary_world):
+    source = """
+from ese import decide, kernel, Fill
+
+@decide(entity_id=6)
+def sell(me, plan):
+    plan.goods_orders[1].add(good_id=71, seller_id=6, qty=1, price_min=3, price_max=7, deleted_at=2)
+    return plan, 30
+
+@decide(entity_id=3)
+def buy(me, plan):
+    plan.goods_orders[1].add(good_id=71, buyer_id=3, qty=1, price_min=3, price_max=7, deleted_at=2)
+    return plan, 30
+
+def market():
+    bids = kernel.orders.goods
+    buy, sell = bids
+    price = kernel.pricing(buy, sell)
+    return [Fill(6, 3, 71, 1, price, ask_order=sell["order_id"], bid_order=buy["order_id"])], [], []
+
+def admit(fill):
+    due = kernel.plan.goods[kernel.tick].find()
+    return (len(kernel.orders.goods) == 2 and len(due) == 1
+            and due[0]["price"] == fill["price"] == 5 and fill["qty"] == 1)
+"""
+    binary = build_native(source, project)
+    result = execute(binary, "--world", binary_world, "--mode", "market", "--ticks", 1)
+    accepted, = result["reports"][0]["accepted"]
+    assert accepted["order_id"] == 2 and accepted["price"] == 5
+    from ese_driver import run
+    assert run(world={"path": binary_world}, strategies=binary, seed=0, ticks=1,
+               runtime="compiled", mode="market") == result
+    refusing = source.replace("    price = kernel.pricing(buy, sell)", """    price = kernel.pricing(buy, sell)
+    if price is None:
+        return [], [], []""")
+    refusing += "\ndef pricing(buyer, seller): return None\n"
+    binary = build_native(refusing, project)
+    result = execute(binary, "--world", binary_world, "--mode", "market", "--ticks", 1)
+    assert result["reports"][0]["accepted"] == []
+    restricted = source + "\ndef pricing(buyer, seller): return kernel.gov['tax_ratio']\n"
+    binary = build_native(restricted, project)
+    assert "kernel.gov" in execute(binary, "--world", binary_world, "--mode", "market",
+                                   "--ticks", 1, fail=True)
+
+
+def test_rebuild_reschedules_only_changed_domains_and_keeps_unconsumed_rows(project, binary_world, tmp_path):
+    original = """
+from ese import decide, kernel
+
+@decide(entity_id=8)
+def stable(me, plan):
+    plan.production[3].add(entity_id=8, recipe=8, batches=4)
+    return plan, 30
+
+@decide(labels=[1], mode="once")
+def old(subjects, plan):
+    plan.production[2].add(entity_id=6, recipe=8, batches=3)
+    return plan, 30
+
+def market():
+    return [], [], []
+"""
+    replacement = """
+from ese import decide, kernel
+
+@decide(labels=[1], mode="each")
+def new(me, plan):
+    plan.production[2].add(entity_id=me["entity_id"], recipe=8, batches=1)
+    return plan, 5
+
+@decide(entity_id=8)
+def unchanged_members(me, plan):
+    plan.production[kernel.tick].add(entity_id=8, recipe=8, batches=100)
+    return plan, 1
+
+def market():
+    return [], [], []
+"""
+    old, rebuilt = tmp_path / "old", tmp_path / "rebuilt"
+    binary = build_native(original, project)
+    execute(binary, "--world", binary_world, "--mode", "market", "--ticks", 1, "--save", old)
+    initial = old.read_bytes()
+    binary = build_native(replacement, project)
+    report = execute(binary, "--load", old, "--version", "v2", "--ticks", 2, "--save", rebuilt)
+    assert old.read_bytes() == initial
+    assert [[m[-1] for m in tick["moves"]] for tick in report["reports"]] == [[3, 1, 1], [4]]
+    assert read(rebuilt)["scopes"] == [[6], [7], [8]]
+    assert read(rebuilt)["next_decision"] == [7, 7, 31]

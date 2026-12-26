@@ -1,6 +1,6 @@
 import json
 import pytest
-from tick_runner import DecideDecl, Listing
+from tick_runner import Listing
 
 
 @pytest.mark.parametrize("duration", [0, 1, 4])
@@ -16,15 +16,18 @@ def test_both_sides_settle_once(make, duration):
 
 
 def test_wait_then_cancel_preserves_invoice(make):
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if e == 3 and c.t == 1:
-            return DecideDecl([Listing(71, 8, 1, 3, 7, seller_id=e)])
+            plan.goods_orders[c.t].append(Listing(71, 8, 1, 3, 7, seller_id=e))
+            return plan, 1
         if e == 4 and c.t == 3:
-            return DecideDecl([Listing(71, 5, 2, 2, 7, buyer_id=e)])
+            plan.goods_orders[c.t].append(Listing(71, 5, 2, 2, 7, buyer_id=e))
+            return plan, 1
         if e == 3 and c.t == 4:
-            return DecideDecl(cancels=[0])
-        return {}
+            plan.cancels[c.t].append(entity_id=e, order_id=0)
+            return plan, 1
+        return plan, 1
     r = make(2, decide=decide)
     r.run(3)
     a, b = json.loads(r.engine.snapshot())["book"]["orders"]

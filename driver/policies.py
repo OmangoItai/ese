@@ -1,4 +1,6 @@
 """只读策略输入、主体策略选择与回调适配。"""
+from decimal import Decimal
+from fractions import Fraction
 from inspect import signature
 from types import MappingProxyType
 
@@ -6,10 +8,12 @@ import ese_kernel as k
 from ese_kernel import kernel
 
 if __package__:
+    from .information import Global, market_view
     from .declarations import DecisionCtx, RegulateDecl
     from .plan import Plan
     from .scopes import DecisionTable
 else:
+    from information import Global, market_view
     from declarations import DecisionCtx, RegulateDecl
     from plan import Plan
     from scopes import DecisionTable
@@ -23,14 +27,14 @@ def readonly(obj):
     return obj
 
 
-def _requires_argument(fn, *existing):
+def _requires_argument(fn):
     """在挂载时区分参数数量，不捕获策略内部的 TypeError。"""
     try:
         params = signature(fn)
     except (ValueError, TypeError):
-        return not existing
+        return True
     try:
-        params.bind(*existing)
+        params.bind()
     except TypeError:
         return True
     return False
@@ -44,30 +48,63 @@ def _submit(entry, plan, result):
     return result[1]
 
 
+def pricing_default(self_b, self_s):
+    return Fraction(1, 2)
+
+
+def lending_default(self_b, self_s, buy_order, sell_order):
+    return Fraction(1, 2)
+
+
+def _price(lo, hi, ratio):
+    if ratio is None:
+        return None
+    if isinstance(ratio, (tuple, list)) and len(ratio) == 2 and all(type(x) is int for x in ratio) and ratio[1] > 0:
+        ratio = Fraction(*ratio)
+    elif type(ratio) in (int, Fraction) or (type(ratio) is Decimal and ratio.is_finite()):
+        ratio = Fraction(ratio)
+    else:
+        raise ValueError("试算比例必须是精确数值或整数分子、正分母")
+    if not 0 <= ratio <= 1:
+        raise ValueError("试算比例超出 [0, 1]")
+    # 输入已按价格或利率精度缩放。完整表达式仅在写回时取一次最近偶数。
+    return round(lo + (hi - lo) * ratio)
+
+
 class Policies:
-    def __init__(self, strategies):
+    _plan_type = Plan
+    _market = staticmethod(market_view)
+    _global = Global
+
+    def __init__(self, strategies, *, central=False, before=False):
         self.functions = dict(strategies)
         unknown = self.functions.keys() - {
             "priority", "roster",
             "decide", "regulate", "order_debts", "declare_bankruptcy", "admit", "order_due",
-            "allocate", "rank_orders", "pricing", "lending", "kind"}
+            "allocate", "market", "pricing", "lending", "kind"}
         if unknown:
             raise ValueError(f"未知策略入口 {unknown}")
 
         self.decisions = DecisionTable(self.functions.get("decide"),
                                        self.functions.get("priority", {}),
                                        self.functions.get("roster"))
-        self._with_plan = {slot for slot, (_, fn) in enumerate(self.decisions.entries)
-                           if _requires_argument(fn, None)}
-        self.custom = "allocate" in self.functions
-        if self.custom and not callable(self.functions["allocate"]):
+        self.custom = central
+        if not before and (central or "allocate" in self.functions) and not callable(self.functions.get("allocate")):
             raise ValueError("allocate 必须是可调用函数")
+
+        self.allocate = self.functions.get("allocate")
+        self.market = self.functions.get("market")
+        if not before and not self.custom and not callable(self.market):
+            raise ValueError("默认市场必须挂载可调用的 market")
 
         self._regulate_ctx = "regulate" in self.functions and _requires_argument(self.functions["regulate"])
 
-    def allocate(self, handle):
-        plan = Plan(handle)
-        return _submit("allocate", plan, self.functions["allocate"](plan))
+    def same_decision(self, previous, slot, previous_slot):
+        if slot is None:
+            return self.functions["allocate"] is previous.functions["allocate"]
+        mode, fn = self.decisions.entries[slot]
+        old_mode, old = previous.decisions.entries[previous_slot]
+        return mode == old_mode and fn is old
 
     def decision_scopes(self, count, labels):
         return self.decisions.scopes(count, labels)
@@ -86,11 +123,8 @@ class Policies:
             row, = subjects
             view = self._view(row)
             argument = DecisionCtx(view) if mode == "context" else view
-        if slot in self._with_plan:
-            plan = Plan(handle)
-            return _submit("decide", plan, fn(argument, plan))
-        result = fn(argument)
-        return result if mode == "once" else {subjects[0][0]: result}
+        plan = Plan(handle)
+        return _submit("decide", plan, fn(argument, plan))
 
     def regulate(self):
         fn = self.functions.get("regulate")
@@ -112,47 +146,35 @@ class Policies:
             raise ValueError("order_debts 必须返回 (债务 ID, 实付额) 序列")
         return [tuple(pair) for pair in result]
 
-    def declare_bankruptcy(self, states):
+    def declare_bankruptcy(self, cases):
         fn = self.functions.get("declare_bankruptcy")
         if fn is None:
-            return []
-        result = fn(readonly(states))
-        if not isinstance(result, (list, tuple)) or any(type(e) is not int for e in result):
-            raise ValueError("declare_bankruptcy 必须返回企业 ID 序列")
-        return result
+            return [], []
+        # JSON 中对象键为字符串，策略与其他通道统一使用整数 ID。
+        for row in cases.values():
+            for name in ("inventory", "debts", "claims", "pending_orders"):
+                row[name] = {int(k): v for k, v in row[name].items()}
+        result = fn(readonly({int(k): v for k, v in cases.items()}))
+        if isinstance(result, (tuple, list)):
+            # 兼容只返回新增破产 ID 的旧策略，含恰好两个 ID 的元组。
+            if all(type(e) is int for e in result):
+                return result, []
+            if len(result) == 2 and all(isinstance(part, (tuple, list)) for part in result):
+                ids, actions = result
+                if all(type(e) is int for e in ids) and all(isinstance(a, dict) for a in actions):
+                    return ids, actions
+        raise ValueError("declare_bankruptcy 必须返回 (新增破产企业 ID 序列, 清算处置序列)")
+
+    def _quote(self, name, buyer, seller, buy_order, sell_order, lo, hi):
+        pair = self._view(buyer), self._view(seller)
+        if name == "pricing":
+            ratio = self.functions.get(name, pricing_default)(*pair)
+        else:
+            ratio = self.functions.get(name, lending_default)(*pair, buy_order, sell_order)
+        return _price(lo, hi, ratio)
 
     def admit(self, fill):
         return self.functions["admit"](readonly(fill))
-
-    def lending(self, buyer, seller):
-        if "lending" not in self.functions:
-            return (1, 2)
-        return self._ratio(self.functions["lending"](readonly(buyer), readonly(seller)))
-
-    def pricing(self, buyer, seller):
-        if "pricing" not in self.functions:
-            return (1, 2)
-        return self._ratio(self.functions["pricing"](self._view(buyer), self._view(seller)))
-
-    @staticmethod
-    def _ratio(value):
-        if not isinstance(value, (tuple, list)) or len(value) != 2 or any(type(x) is not int for x in value):
-            raise ValueError("定价比例必须是整数分子、分母")
-        return tuple(value)
-
-    def rank_orders(self, goods):
-        """rank_orders(ids, goods) 可按订单 ID 查询 good_id。"""
-        fn = self.functions.get("rank_orders")
-        if fn is None:
-            return None
-        result = fn(tuple(goods), MappingProxyType(goods))
-        if not isinstance(result, (list, tuple)) or len(result) != 3 or any(
-            not isinstance(group, (list, tuple))
-            or any(type(i) is not int or not 0 <= i < 2**64 for i in group)
-            for group in result
-        ):
-            raise ValueError("rank_orders 必须返回现金、劳动力、一般商品三个 ID 数组")
-        return tuple(result)
 
     def order_due(self, ids):
         fn = self.functions.get("order_due")

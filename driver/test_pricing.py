@@ -1,13 +1,8 @@
-"""第 6 批验收：价格钩子（design 2.3 / SPEC §2）。
-
-跑法：uv run pytest driver/test_pricing.py -q
-
-判据来源：design 3.1「价格钩子不是策略：不产出声明、不占入口、不进排序；
-            只在成交时刻被内核调一次，读双方体量给出让价比例」、
-          SPEC §2「成交价取交集区间内该比例点」、ACCEPTANCE §4「价格钩子」。
-"""
+"""用户根据挂单报价，以及独立订单簿调试接口的价格比例测试。"""
 from __future__ import annotations
+from ese_driver import kernel
 
+from market_fixture import sample_market
 import sys
 from pathlib import Path
 
@@ -72,30 +67,34 @@ def test_single_point_intersection(b):
         assert b.quote(s, c, ratio) == 200
 
 
-def test_user_hook_reads_both_sizes(make):
-    from tick_runner import Listing, DecideDecl
+def test_user_market_reads_both_sizes(make):
+    from tick_runner import Listing
     seen = []
 
-    def decide(c):
+    def decide(c, plan):
         e = c.self_["entity_id"]
         if e == 3:
-            return DecideDecl([Listing(71, 10, 10, 20, 2, seller_id=e)])
+            plan.goods_orders[c.t].append(Listing(71, 10, 10, 20, 2, seller_id=e))
+            return plan, 1
         if e == 4:
-            return DecideDecl([Listing(71, 5, 10, 20, 2, buyer_id=e)])
-        return {}
+            plan.goods_orders[c.t].append(Listing(71, 5, 10, 20, 2, buyer_id=e))
+            return plan, 1
+        return plan, 1
 
-    def price(buyer, seller):
-        assert (buyer["entity_id"], seller["entity_id"]) == (4, 3)
-        assert set(buyer["ledger"]) == {0} and set(seller["ledger"]) == {71}
+    def quote(buyer, seller, lo, hi):
+        assert (buyer["buyer_id"], seller["seller_id"]) == (4, 3)
+        assert "ledger" not in buyer and "orders" not in seller
         with pytest.raises(TypeError):
-            buyer["orders"][0]["quantity"] = 1
-        with pytest.raises(TypeError):
-            seller["ledger"][71]["hold"] = 1
-        a, b = seller["orders"][0]["quantity"], buyer["orders"][0]["quantity"]
+            buyer["quantity"] = 1
+        a, b = seller["quantity"], buyer["quantity"]
         seen.append((a, b))
-        return a, a + b
+        return lo + round((hi - lo) * a / (a + b))
 
-    assert make(decide=decide, pricing=price).step()["accepted"][0]["price"] == 17
+    def market():
+        groups = (kernel.orders.goods, kernel.orders.loans, kernel.orders.labor)
+        return sample_market(*groups, quote=quote)
+
+    assert make(decide=decide, market=market).step()["accepted"][0]["price"] == 17
     assert seen == [(10, 5)]
 
 

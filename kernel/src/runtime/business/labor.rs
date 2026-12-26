@@ -1,5 +1,5 @@
 use super::{invalid, Business, KernelResult, Pay, State};
-use crate::runtime::TickQueues;
+use crate::runtime::{random, summary::Layoff};
 
 impl Business {
     pub(super) fn employed(&self, e: u32) -> KernelResult<i64> {
@@ -69,7 +69,7 @@ impl Business {
 }
 
 impl Pay {
-    fn accrue(&mut self, count: i64, wage: i64, tick: u32) -> KernelResult<()> {
+    pub(super) fn accrue(&mut self, count: i64, wage: i64, tick: u32) -> KernelResult<()> {
         let elapsed = tick.checked_sub(self.last).ok_or("计薪时点无效")?;
         let earned = (count as i128 * wage as i128)
             .checked_mul(elapsed as i128)
@@ -83,30 +83,6 @@ impl Pay {
 }
 
 impl State {
-    pub(super) fn hire(&mut self, a: u32, b: u32, q: i64) -> KernelResult<bool> {
-        let used: i128 = self
-            .business
-            .employment
-            .values()
-            .filter_map(|m| m.get(&a))
-            .map(|&v| i128::from(v))
-            .sum();
-        if used + i128::from(q) > i128::from(self.business.definition.households[&a].0) {
-            return Ok(false);
-        }
-        self.business.settle_segment(b, a, self.tick)?;
-        let n = self
-            .business
-            .employment
-            .entry(b)
-            .or_default()
-            .entry(a)
-            .or_default();
-        *n = n.checked_add(q).ok_or("人数溢出")?;
-        self.business.employed(b)?;
-        Ok(true)
-    }
-
     pub(super) fn post_payroll(&mut self) -> KernelResult<()> {
         let b = &mut self.business;
         if self.tick % b.definition.pay_period != 0 {
@@ -132,40 +108,97 @@ impl State {
     }
 
     pub(super) fn release_surplus(&mut self, e: u32) -> KernelResult<()> {
-        let keep = self.business.assigned(e);
-        self.layoff(e, self.business.employed(e)? - keep)
+        let count = self.business.employed(e)? - self.business.assigned(e);
+        let actual = self.business.layoff(e, count, self.tick, &mut || {
+            random::draw(self.seed, self.tick, &mut self.seq)
+        })?;
+        self.record_release(actual)
+    }
+}
+
+impl Business {
+    // 用工分支独占雇佣、计薪和在制占用。定义只读共享，不复制账本和债务。
+    pub(in crate::runtime) fn split_labor(&mut self) -> Business {
+        let mut labor = Business::new(self.definition.clone());
+        self.swap_labor(&mut labor);
+        labor
+    }
+
+    pub(in crate::runtime) fn swap_labor(&mut self, labor: &mut Business) {
+        std::mem::swap(&mut self.employment, &mut labor.employment);
+        std::mem::swap(&mut self.payroll, &mut labor.payroll);
+        std::mem::swap(&mut self.tasks, &mut labor.tasks);
+    }
+
+    pub(in crate::runtime) fn hire(
+        &mut self,
+        tick: u32,
+        a: u32,
+        b: u32,
+        q: i64,
+    ) -> KernelResult<bool> {
+        let used: i128 = self
+            .employment
+            .values()
+            .filter_map(|m| m.get(&a))
+            .map(|&v| i128::from(v))
+            .sum();
+        if used + i128::from(q) > i128::from(self.definition.households[&a].0) {
+            return Ok(false);
+        }
+        self.settle_segment(b, a, tick)?;
+        let n = self.employment.entry(b).or_default().entry(a).or_default();
+        *n = n.checked_add(q).ok_or("人数溢出")?;
+        self.employed(b)?;
+        Ok(true)
     }
 
     pub(in crate::runtime) fn execute_layoffs(
         &mut self,
-        queues: &mut TickQueues,
-    ) -> KernelResult<()> {
-        for (e, count) in std::mem::take(&mut queues.layoffs) {
-            self.layoff(e, count)?;
+        layoffs: Vec<(u32, i64)>,
+        tick: u32,
+        mut draw: impl FnMut() -> KernelResult<u64>,
+    ) -> KernelResult<Vec<Layoff>> {
+        let mut results = Vec::with_capacity(layoffs.len());
+        for (entity_id, requested) in layoffs {
+            let actual = self.layoff(entity_id, requested, tick, &mut draw)?;
+            results.push(Layoff {
+                entity_id,
+                requested,
+                actual,
+            });
         }
-        Ok(())
+        Ok(results)
     }
 
-    pub(super) fn layoff(&mut self, e: u32, count: i64) -> KernelResult<()> {
-        if !self.business.definition.enterprises.contains_key(&e) || count < 0 {
+    fn layoff(
+        &mut self,
+        e: u32,
+        count: i64,
+        tick: u32,
+        draw: &mut impl FnMut() -> KernelResult<u64>,
+    ) -> KernelResult<i64> {
+        if !self.definition.enterprises.contains_key(&e) || count < 0 {
             return Err(invalid("裁员计划无效"));
         }
-        let mut n = self.business.employed(e)?;
-        if count > n - self.business.assigned(e) {
-            return Err(invalid("在制任务占用人员不可裁员"));
+        let mut n = self.employed(e)?;
+        let available = n - self.assigned(e);
+        if available < 0 {
+            return Err(invalid("在制占用超过雇佣人数"));
         }
-        for _ in 0..count {
-            let mut i = (self.draw()? % n as u64) as i64;
-            let h = self.business.employment[&e]
+        let actual = count.min(available);
+        for _ in 0..actual {
+            let mut i = (draw()? % n as u64) as i64;
+            let h = self.employment[&e]
                 .iter()
                 .find_map(|(&h, &q)| {
                     i -= q;
                     (i < 0).then_some(h)
                 })
                 .unwrap();
-            self.business.release(e, h, 1, self.tick)?;
+            self.release(e, h, 1, tick)?;
             n -= 1;
         }
-        Ok(())
+        Ok(actual)
     }
 }

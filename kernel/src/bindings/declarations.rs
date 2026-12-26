@@ -151,13 +151,27 @@ pub(super) fn decl_listing(it: &PyDict, idx: usize, tick: u32) -> PyResult<Listi
         ))
     })?;
     Ok(Listing {
-        duration: one_of("duration")?,
+        // 劳动力期限无意义，声明值不参与解析或计算。
+        duration: if good_id == 1 {
+            None
+        } else {
+            one_of("duration")?
+        },
         good_id,
         seller_id,
         buyer_id,
         qty: num("qty", "i64")?,
-        price_min: num("price_min", "i64")?,
-        price_max: num("price_max", "i64")?,
+        // 企业购买劳动力时由内核按企业工资定价。
+        price_min: if good_id == 1 && buyer_id != 0 && !it.contains("price_min")? {
+            0
+        } else {
+            num("price_min", "i64")?
+        },
+        price_max: if good_id == 1 && buyer_id != 0 && !it.contains("price_max")? {
+            0
+        } else {
+            num("price_max", "i64")?
+        },
         deleted_at,
     })
 }
@@ -198,39 +212,6 @@ fn decl_dict<'a>(
         }
     }
     Ok(d)
-}
-
-/// 解析 `decide`（2.1 报单）的返回值：`listings` 与 `cancels` 两个键。
-///
-/// 买卖混在一份里：每条挂单自己带 `seller_id` 或 `buyer_id`，内核看哪一栏非零定方向，
-/// 不需要「这个函数是买还是卖」这类上下文（design 3.1）。
-pub(super) fn parse_decide(decl: &PyAny, tick: u32) -> PyResult<Declarations> {
-    const KEYS: [&str; 4] = ["listings", "cancels", "layoffs", "production"];
-    let d = decl_dict(decl, tick, "报单策略（decide）", &KEYS)?;
-    let mut ds = Declarations::default();
-    if let Some(v) = d.get_item("layoffs")? {
-        ds.layoffs = v.extract()?;
-    }
-    if let Some(v) = d.get_item("production")? {
-        ds.production = v.extract()?;
-    }
-    if let Some(v) = decl_get(d, "listings", tick)? {
-        let items: Vec<&PyAny> = v
-            .extract()
-            .map_err(|_| decl_type_error("decide 的 listings", "list[dict]", v, tick))?;
-        for (idx, it) in items.into_iter().enumerate() {
-            let it: &PyDict = it
-                .downcast()
-                .map_err(|_| decl_type_error(&format!("listings[{}]", idx), "dict", it, tick))?;
-            ds.listings.push(decl_listing(it, idx, tick)?);
-        }
-    }
-    if let Some(v) = decl_get(d, "cancels", tick)? {
-        ds.cancels = v
-            .extract()
-            .map_err(|_| decl_type_error("cancels", "list[int]（order_id）", v, tick))?;
-    }
-    Ok(ds)
 }
 
 /// 解析「政府」策略（2.2 制定政策）的返回值：`tax_ratio` / `gov_next`。

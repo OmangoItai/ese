@@ -1,4 +1,5 @@
 """内核整轮提交与 Python 回调的兼容性。"""
+from ese_driver import kernel
 import pytest
 
 from test_allocation import direct
@@ -30,13 +31,14 @@ def test_late_callback_error_rolls_back_whole_tick(make, tmp_path):
     assert seen == [10, 12, 10, 12]
 
 
-def test_pricing_error_preserves_value_error_boundary(make):
-    def price(a, b):
-        raise RuntimeError("pricing failed")
+def test_market_error_propagates_without_fallback(make):
+    def market():
+        goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
+        raise RuntimeError("market failed")
 
-    runner = make(pricing=price)
+    runner = make(market=market)
     before = runner.engine.snapshot()
-    with pytest.raises(ValueError, match="pricing failed"):
+    with pytest.raises(RuntimeError, match="market failed"):
         runner.step()
     assert runner.engine.snapshot() == before
 
@@ -70,7 +72,8 @@ def test_invalid_world_and_snapshot_fail_before_policy_lookup():
     with pytest.raises(ValueError):
         kernel.Engine.restore("invalid", Unavailable(), "1", True)
     with pytest.raises(ValueError, match="企业"):
-        view.configure(1, 2, {}, 0, {}, {1: ([], 0)}, {}, 0, 6, 1, (0, 1), {})
+        view.configure(1, 2, {}, 0, {}, {1: ([], 0), 4: ([], 0)}, {}, 0, 6, 1, (0, 1), {},
+                       ["Sink", "Bank", "Government", "Enterprise", "Enterprise"])
 
 
 def test_package_imports_resume_top_level_snapshot(make, tmp_path, monkeypatch):

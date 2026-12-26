@@ -1,8 +1,7 @@
-use crate::{decode_world, Cell, Ledger, World, SINK_ENTITY_ID, STATE_NAMES};
-use pyo3::exceptions::{PyIOError, PyValueError};
+use crate::{Cell, Ledger, World, SINK_ENTITY_ID, STATE_NAMES};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use std::fs;
 // ---------- PyO3：GoodView 查询面（design 1.2 / SPEC 4） ----------
 
 /// 商品目录的只读查询视图。持有 `World` 的拷贝，避免生命周期与 Python 侧可变性混在一起；
@@ -20,9 +19,9 @@ pub struct GoodView {
 impl GoodView {
     /// 从世界文件加载只读目录视图（本步只用到 goods 段，库存段一并校验）。
     #[staticmethod]
-    fn from_world_file(path: &str) -> PyResult<Self> {
-        let bytes = fs::read(path).map_err(|e| PyIOError::new_err(e.to_string()))?;
-        let world = decode_world(&bytes).map_err(PyValueError::new_err)?;
+    #[pyo3(signature=(path, *, confirm_large=false))]
+    fn from_world_file(path: &str, confirm_large: bool) -> PyResult<Self> {
+        let world = super::world::load_initial(path, confirm_large)?;
         Ok(GoodView { world })
     }
 

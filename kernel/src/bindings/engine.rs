@@ -13,46 +13,129 @@ pub(super) struct Engine {
     state: State,
     policy: PyObject,
 }
+impl Engine {
+    fn install(
+        &mut self,
+        py: Python,
+        policy: PyObject,
+        version: String,
+        clear: Option<bool>,
+        switch: bool,
+    ) -> PyResult<()> {
+        self.state
+            .mount(
+                &PythonPolicy::new(self.policy.as_ref(py)),
+                &PythonPolicy::new(policy.as_ref(py)),
+                version,
+                switch,
+                clear,
+            )
+            .map_err(|e| e.0)?;
+        self.policy = policy;
+        Ok(())
+    }
+}
 #[pymethods]
 impl Engine {
     #[new]
+    #[pyo3(signature=(builder, policy, seed, version, *, confirm_large=false, mi_period=1, mi_noise="0", gi_noise="0"))]
     fn new(
         py: Python,
-        builder: &WorldBuilder,
+        builder: &PyAny,
         policy: PyObject,
         seed: u64,
         version: String,
+        confirm_large: bool,
+        mi_period: u32,
+        mi_noise: &str,
+        gi_noise: &str,
     ) -> PyResult<Self> {
-        let state = State::new(
-            &builder.world,
+        let direct;
+        let initial;
+        let (world, threshold) =
+            if let Ok(value) = builder.extract::<PyRef<crate::loader::InitialWorld>>() {
+                initial = value;
+                (initial.world.as_ref(), initial.warning_bytes)
+            } else {
+                direct = builder.extract::<PyRef<WorldBuilder>>()?;
+                (&direct.world, 1_000_000_000)
+            };
+        crate::loader::startup(world, threshold, confirm_large)?;
+        let state = State::new_with_information(
+            world,
             seed,
             version,
             &PythonPolicy::new(policy.as_ref(py)),
+            (mi_period, mi_noise, gi_noise),
         )
         .map_err(|e| e.0)?;
         Ok(Self { state, policy })
     }
-    fn mount(&mut self, py: Python, policy: PyObject, version: String) -> PyResult<PyObject> {
-        let moves = self
-            .state
-            .mount(&PythonPolicy::new(policy.as_ref(py)), version)
-            .map_err(|e| e.0)?;
-        self.policy = policy;
-        Ok(encode_moves(py, moves))
+    #[pyo3(signature = (policy, version, *, clear=None))]
+    fn mount(
+        &mut self,
+        py: Python,
+        policy: PyObject,
+        version: String,
+        clear: Option<bool>,
+    ) -> PyResult<()> {
+        self.install(py, policy, version, clear, false)
+    }
+
+    fn _pending_switch(&self) -> Option<(bool, bool)> {
+        self.state.pending_switch()
+    }
+
+    // 仅在 P0 的工作副本上消费，失败时保留已提交世界中的原信号。
+    fn _consume_switch(&mut self) {
+        self.state.set_pending_switch(None);
+    }
+
+    // Python 已在 P0 归并同一生效轮次的请求。
+    fn _switch(
+        &mut self,
+        py: Python,
+        policy: PyObject,
+        version: String,
+        clear: bool,
+    ) -> PyResult<()> {
+        self.install(py, policy, version, Some(clear), true)
+    }
+
+    fn _fork(&self, py: Python) -> Self {
+        Self {
+            state: self.state.clone(),
+            policy: self.policy.clone_ref(py),
+        }
+    }
+    fn _edit(&mut self, py: Python, data: &str) -> PyResult<()> {
+        self.state =
+            State::edited(data, &PythonPolicy::new(self.policy.as_ref(py))).map_err(|e| e.0)?;
+        Ok(())
     }
     fn snapshot(&self) -> PyResult<String> {
         self.state.snapshot().map_err(invalid)
     }
     #[staticmethod]
+    #[pyo3(signature = (data, policy, version, full, *, control=false, before=false))]
     fn restore(
         py: Python,
         data: &str,
         policy: PyObject,
         version: String,
         full: bool,
+        control: bool,
+        before: bool,
     ) -> PyResult<Self> {
-        let state = State::restore(data, &version, &PythonPolicy::new(policy.as_ref(py)))
-            .map_err(|e| e.0)?;
+        let adapter = PythonPolicy::new(policy.as_ref(py));
+        let state = if before {
+            State::restore_before(data, &version, &adapter)
+        } else if control {
+            State::restore_control(data, &version, &adapter)
+        } else {
+            State::restore(data, &version, &adapter)
+        }
+        .map_err(|e| e.0)?;
         let _ = full; // 保留旧调用签名，自动断言由构建模式决定。
         Ok(Self { state, policy })
     }
@@ -73,9 +156,11 @@ impl Engine {
         self.state.due_at(t)
     }
     fn run_tick(&mut self, py: Python) -> PyResult<PyObject> {
-        let mut next = self.state.clone();
-        let policy = PythonPolicy::for_tick(self.policy.as_ref(py), &next)?;
-        let report = next.advance(&policy).map_err(|e| e.0)?;
+        let policy = PythonPolicy::for_tick(self.policy.as_ref(py), &self.state)?;
+        // 等待分支时不能占用 GIL。各策略入口在自己的调用线程重新获取。
+        let (next, report) = py
+            .allow_threads(|| self.state.clone().advance(&policy))
+            .map_err(|e| e.0)?;
         let result = encode_report(py, report)?;
         self.state = next;
         Ok(result.into())
@@ -85,10 +170,12 @@ impl Engine {
 fn encode_report(py: Python, report: TickReport) -> PyResult<&PyDict> {
     let out = PyDict::new(py);
     out.set_item("tick", report.tick)?;
+    out.set_item("defaults", record(py, &report.defaults)?)?;
     out.set_item("expired", report.expired)?;
     out.set_item("cleared_past", report.cleared_past)?;
     out.set_item("skipped", report.skipped)?;
     out.set_item("proposed", report.proposed)?;
+    out.set_item("layoffs", record(py, &report.layoffs)?)?;
     let accepted = PyList::empty(py);
     for entry in report.accepted {
         match entry {

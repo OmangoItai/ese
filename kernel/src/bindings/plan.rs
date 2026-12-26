@@ -1,15 +1,7 @@
 //! Python 只获得本次回调的计划句柄。队列归属和可见位置由内核确定。
-use super::{
-    channels::{Binding, Channels},
-    declarations::decl_listing,
-    invalid, record,
-};
+use super::{channels::Binding, declarations::decl_listing, integer, invalid, record};
 use crate::runtime::{Edit, Instruction, Plan, Proposal, Queue};
-use pyo3::{
-    exceptions::PyRuntimeError,
-    prelude::*,
-    types::{PyDict, PyLong},
-};
+use pyo3::{exceptions::PyRuntimeError, prelude::*, types::PyDict};
 use std::sync::{Arc, Weak};
 
 fn queue(name: &str) -> PyResult<Queue> {
@@ -25,15 +17,6 @@ fn queue(name: &str) -> PyResult<Queue> {
         "cancels" => Queue::Cancels,
         _ => return Err(invalid("未知计划队列")),
     })
-}
-
-fn integer<'py, T: FromPyObject<'py>>(d: &'py PyDict, name: &str) -> PyResult<T> {
-    let bad = || invalid(format!("计划字段 {name} 缺失或整数取值非法"));
-    d.get_item(name)?
-        .filter(|v| v.is_exact_instance_of::<PyLong>())
-        .ok_or_else(bad)?
-        .extract()
-        .map_err(|_| bad())
 }
 
 fn parse_fill(d: &PyDict) -> PyResult<Proposal> {
@@ -80,14 +63,14 @@ fn instruction(kind: Queue, tick: u32, d: &PyDict) -> PyResult<Instruction> {
 #[pyclass]
 pub(super) struct PlanHandle {
     plan: Option<Plan>,
-    owner: Weak<Channels>,
+    owner: Weak<()>,
 }
 
 impl PlanHandle {
-    pub(super) fn new(plan: Plan, channels: &Arc<Channels>) -> Self {
+    pub(super) fn new(plan: Plan, owner: &Arc<()>) -> Self {
         Self {
             plan: Some(plan),
-            owner: Arc::downgrade(channels),
+            owner: Arc::downgrade(owner),
         }
     }
 
@@ -107,6 +90,15 @@ impl PlanHandle {
 
 #[pymethods]
 impl PlanHandle {
+    fn check_write(&self) -> PyResult<()> {
+        if self.current()?.read_only() {
+            return Err(pyo3::exceptions::PyPermissionError::new_err(
+                "全局计划只读，仅 allocate 可提交修改",
+            ));
+        }
+        Ok(())
+    }
+
     fn check(&self, name: &str, tick: u32) -> PyResult<()> {
         self.current()?.check(queue(name)?, tick).map_err(invalid)
     }
@@ -135,7 +127,7 @@ impl PlanHandle {
         position: Option<usize>,
         value: Option<&PyDict>,
     ) -> PyResult<()> {
-        self.current()?;
+        self.check_write()?;
         let kind = queue(name)?;
         let value = value.map(|d| instruction(kind, tick, d)).transpose()?;
         self.plan

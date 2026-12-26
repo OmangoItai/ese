@@ -15,8 +15,10 @@ pub const SINK_ENTITY_ID: u32 = 0;
 mod bindings;
 mod catalogue;
 mod clearing;
+mod debug_market;
 mod fixed;
 mod ledger;
+mod loader;
 mod market;
 mod ordering;
 mod orders;
@@ -25,20 +27,24 @@ mod world;
 
 pub use catalogue::GoodsCatalogue;
 pub use clearing::ClearingTable;
-pub use ledger::{Cell, Ledger, Move, MoveError, GONE, HOLD, IN_TRANSIT, STATE_NAMES};
-pub use market::{
+pub use debug_market::{
     candidate_ids, good_sequence, market_phase, market_phase_into, match_good, match_good_into,
-    order_sequence, Fill, MatchOutcome, PriceHook,
+    order_sequence, MatchOutcome, PriceHook,
 };
+pub use ledger::{Cell, Ledger, Move, MoveError, GONE, HOLD, IN_TRANSIT, STATE_NAMES};
+pub use market::Fill;
 pub use orders::{Listing, Order, OrderBook, OrderStatus};
 pub use runtime::Declarations;
-pub use world::{decode_world, encode_world, Definition, World, WORLD_VERSION};
+pub use world::{
+    decode_world, encode_world, encoded_size, Definition, EntityKind, World, WORLD_VERSION,
+};
 
 pub use bindings::{GoodView, LedgerView, OrderBookView, WorldBuilder};
 
 #[pymodule]
 fn ese_kernel(_py: Python, m: &PyModule) -> PyResult<()> {
-    bindings::register(m)
+    bindings::register(m)?;
+    loader::register(m)
 }
 
 #[cfg(test)]
