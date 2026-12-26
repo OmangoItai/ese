@@ -162,4 +162,4 @@
 
 ## 8. 策略运行方式与构建
 
-**C4** 在同一版本上分别运行 `hot × market`、`hot × central`、`compiled × market`、`compiled × central`。逐组合核对 §1–7 适用的经济行为、权限、调度、切换、守恒、回滚、续跑与实验。只适用于某种模式或运行方式的行在对应路径验证，记录适用范围。缺少实现不能判为不适用。另跑[编译层验收](compiler/compiler-acceptance.md)和 [Loader 验收](loader/loader-acceptance.md)全表。热替换或重新构建本身不切换经济模式。
+**C4** 在同一版本上分别运行 `hot × market`、`hot × central`、`compiled × market`、`compiled × central`。逐组合核对 §1–7 适用的经济行为、权限、调度、切换、守恒、回滚、续跑与实验。只适用于某种模式或运行方式的行在对应路径验证，记录适用范围。缺少实现不能判为不适用。另跑[编译层验收](compiler/compiler-acceptance.md)全表和 [Loader §7.1–7.3](loader/loader-acceptance.md#71-实施阶段)的 M0–M3 与共用项。官方模板覆盖小型社会，M6 的三个模板另行验收。热替换或重新构建本身不切换经济模式。

@@ -18,7 +18,7 @@
 | 如何生成和加载世界 | [Loader 设计与分篇索引](loader/loader.md)和[本轮 M0–M3 验收](loader/loader-acceptance.md#71-实施阶段) |
 | 如何安排 Loader 后续工作 | 先查 [M4–M8 任务与依赖](PLAN.md#loader-后续任务)，再按交付名称查 [Loader §7.4](loader/loader-acceptance.md#74-后续验收范围) |
 | 如何求解产出和配置资源（M4、M5） | [产业结构求解](loader/loader-schema.md#45-后续扩展主动求解产业结构)和[产业检查](loader/loader-schema.md#42-产业检查) |
-| 如何交付官方模板（M3、M6） | [模板发布与基准](loader/loader-schema.md#43-模板解析与发布)和[四个官方模板](loader/loader-schema.md#46-官方社会模板体系)。M3 先交付工业社会，M6 补齐其余三个 |
+| 如何交付官方模板（M3、M6） | 先读[模板发布与基准](loader/loader-schema.md#43-模板解析与发布)及[施工规格 §1–2](loader/loader-templates.md#1-通用设计原则)。M3 做[小型社会](loader/loader-templates.md#3-小型社会)，M6 按[§4–6](loader/loader-templates.md#4-农业社会)分别交付农业、工业和现代工业社会 |
 | 如何做经济分析和总报告（M7、M8） | [经济分析与报告](loader/loader-schema.md#47-经济分析与报告)。从首个模板开始保存参数依据，M7 生成图表，M8 最后统一撰写一份报告 |
 
 **撮合由用户决定。** 目标接口中，默认市场的 `market()` 读取挂单并返回已配对、已定价的有序拟成交。中央计划由 `allocate()` 经 `kernel.plan` 安排五类指令。内核校验并按队列执行，需要准入时调用用户的银行策略 `admit`。七个宏观入口均可读 `kernel` 信息，`mi` 与 `gi` 在每轮结束时发布，下一轮可见。当前实现与目标的差距查 PLAN。
