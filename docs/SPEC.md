@@ -69,7 +69,7 @@ print(report["fingerprint"], report["replay_match"])
 
 载入文件时沿用文件中的精度、机构 ID、主体登记和全部一般商品的初始单价。世界文件版本为 9，旧文件须用原始声明重新生成。直接构造时 `entity_kinds` 的下标即主体 ID，登记须与两家机构及家庭、企业明细一一对应。
 
-**逐轮运行**。`runner.tick` 是下一轮编号。执行第 1 轮后，`save(1, path)` 保存该轮末状态。恢复时提供相同版本和匹配的策略。示例使用临时目录，长期保存时换成自己的新路径。
+**逐轮运行**。`runner.tick` 是下一轮编号。执行第 1 轮后，`save(1, path)` 保存该轮末状态。示例沿用相同版本和策略。更换策略、版本或运行方式后，可以加载能解码且通过恢复校验的旧档，仍须提供当前模式所需的入口。示例使用临时目录，长期保存时换成自己的新路径。
 
 ```python
 from pathlib import Path
@@ -194,6 +194,150 @@ with TemporaryDirectory() as folder:
 随机规则使用独立的预览种子。家庭、企业分别按批内位置等距取样，起点随机，每类最多取 `sample_size` 个样本。估算指标的 `status` 为 `estimated`，`sample_size` 和 `seed` 给出实际样本量和预览种子。`interval` 用样本最小值与最大值按同一口径推算，未改的原始记录和机构资产按实际数值计入。该区间不表示统计置信水平。正式生成后的检查使用实际记录。
 
 调用 `w.enable_industry_checks()` 可检查投入来源。按需传入统计期 `period=(起点, 终点)`（不含终点）、排程 `schedule`、产能 `capacity`、产量目标 `targets` 和期末在手库存 `closing_on_hand`。排程使用 `ese.loader.industry_checks` 中的 `Start` 和 `FinalUse`，到货时间按产出商品 ID 指定。产能按配方 ID 提供 `Capacity(企业数, 期间单企开工倍数)`。这些检查参数中的商品数量用存储整数。查看 `w.preview().industry` 和构建后的 `w.last_industry`，后者从实际生成记录汇总。缺口保留在报告里，检查不会调整资产或排程。
+
+#### 小型社会
+
+随附模板 `small` 的默认版本为 1，别名为 `小型社会` 和 `Small Society`。[参数依据](../ese/loader/small.py)和[核算表](loader/loader-templates.md#31-m3-独立核算表)给出两户家庭、一个农场和一个面包坊的基准。每户每周期使用 3 份面包。统计期为第 1 至 30 轮，每 5 轮开工一次。排程只用于资源核对，世界文件不预置雇佣、交易或消费。
+
+```python
+from ese.loader import World
+
+options = dict(version=1, seed=42, precision=2, rate_precision=6)
+w = World.preset("小型社会", **options)
+assert w.validate().template.key == "small"
+assert w.preview().scale["population"].value == 6
+built = w.build()
+assert [f.produced for f in w.last_industry.flows] == [7200, 3600]
+
+late = World.preset("small", first_wheat_arrival=7, **options)
+late.build()
+assert (6, 2, -1200) in late.last_industry.inventory
+```
+
+小麦和面包的商品 ID 依次为 2、3。精度为 2 时，`-1200` 表示第 6 轮面包坊缺 12 份小麦。首批小麦默认第 5 轮到货。可用 `households=1` 改户数，或用 `batches={"S01": {"count": 0}}` 移除农场。模板按 `preset` 合并后的户数汇总需求，供给仍按原计划核对。之后手工追加主体时，如要修改排程，可重新调用 `enable_industry_checks`。查看 `labor_gap`、`unserved_inputs` 和 `outputs` 判断缺口。
+
+#### 农业、工业和现代工业社会
+
+三个模板的默认版本均为 1。稳定键、中文名和英文名指向同一份声明。每户 3 人，每 5 轮开工一次，统计期为第 1 至 30 轮。每家企业预存一批原料。见[声明与参数依据](../ese/loader/societies.py)和[各组投入产出表](loader/loader-templates.md#4-农业社会)。
+
+| 稳定键 | 中文名 / 英文名 | 户数 / 企业数 | 只改首批的对照参数 | 第 6 轮缺口 |
+|---|---|---:|---|---|
+| `agrarian` | 农业社会 / Agrarian Society | 100 / 20 | `first_paddy_starts=9`，稻田少开工 1 家 | 稻谷 40 份 |
+| `industrial` | 工业社会 / Industrial Society | 1,000 / 100 | `first_steel_arrival=7`，钢材延迟 2 轮 | 钢材 750 份 |
+| `modern-industrial` | 现代工业社会 / Modern Industrial Society | 10,000 / 1,000 | `first_wind_arrival=7`，只延迟风电 2 轮 | 电能包 25,000 份 |
+
+下面用名册把商品 ID 转成名称。库存按事件记录，同一轮多次取用同一商品时，取当轮最低余额核对缺口。精度为 2 时，100 个存储单位等于 1 份。
+
+```python
+from ese.loader import World
+
+options = dict(version=1, seed=42, precision=2, rate_precision=6)
+base = World.preset("现代工业社会", **options)
+late = World.preset("modern-industrial", first_wind_arrival=7, **options)
+assert base.build().fingerprint == late.build().fingerprint
+assert base.last_industry.labor_gap == 0
+names = late.roster()
+low = min(q for t, g, q in late.last_industry.inventory
+          if t == 6 and names.name("good", g) == "电能包")
+assert low == -25_000 * 100
+```
+
+对照参数只改变检查排程，初始世界不预置交易或雇佣。稻田首轮开工数可取 0 至 10，钢材和风电首批到货轮次至少为 5。钢材迟到影响 20 家企业、780 人的生产任务。电能包按总量核对，不指定下游获配顺序。两项延迟到第 7 轮都能补齐，期间总量平衡仍可能伴随分时缺口。
+
+用 `households` 改户数，家庭需求按户数汇总。用 `batches={"D03": {"count": 24}}` 减少风电企业，原开工计划和目标保留，查看 `last_industry.over_capacity` 和 `outputs` 核对产能不足。商品和产业用表中中文名作键，配方和企业批次各以表中代号为键。调用 `enable_industry_checks` 时可用 `recipe_batches={"D02": "D02", "D03": "D03"}` 将配方限定到对应企业批次。三个模板已按各自全部代号绑定，燃气和风力分别计 50 家和 25 家。未绑定的配方按企业产品范围查找来源。
+
+#### 从需求求产出并配置企业
+
+`solve_industry` 只在显式调用时求解。用 `industry_inputs` 从已有世界读取商品、定点精度和配方，也可直接传入 `ese.loader.industry_checks.IndustryInputs`。有多条生产路径时，用 `paths={商品 ID: 配方 ID}` 指定其中一条。当前只解固定的单产出路径。
+
+下面按小型社会的一期核算。普通世界声明用实际值，**产业模型和排程用存储整数**。精度为 2 时，12 份小麦写成 1200，工资 2 写成 200。人数、轮次和开工倍数不缩放。
+
+```python
+from ese.loader import (World, industry_inputs, solve_industry, configure_industry,
+                        FirmPlan, Payroll, Trade)
+from ese.loader.industry_checks import Start, FinalUse
+
+base = World(seed=42, precision=2, rate_precision=6, pay_period=5,
+             tax_ratio=(0, 1), initial_mi={"小麦": 2.5, "面包": 10})
+base.bank(money=60, stock={})
+base.government(money=0, stock={})
+base.good("小麦", delivery=1)
+base.good("面包", delivery=1)
+base.recipe({}, {"小麦": 12}, workers=3, duration=3)
+base.recipe({"小麦": 12}, {"面包": 6}, workers=3, duration=3)
+base.households(2, people_per_household=3, money=60)
+
+model = industry_inputs(base, period=(1, 6), population=6,
+                        opening={2: 1200, 3: 0}, closing_on_hand={2: 1200, 3: 0})
+solution = solve_industry(model, per_capita={2: 0, 3: 100})
+assert solution.output == {2: 1200, 3: 600}
+assert solution.consumption == {2: 1200, 3: 0}
+assert solution.multiples == {0: 1, 1: 1}
+assert solve_industry(model, final_demand={2: 0, 3: 600}).output == solution.output
+
+schedule = (Start(1, 0, 1, {2: 5}), Start(1, 1, 1, {3: 5}), FinalUse(5, 3, 600))
+firms = {
+    0: FirmPlan("farm", per_firm=1, utilization=1, wage=200, stock={}, money=3000,
+                events=(Payroll(5, 3, 4), Trade(5, "sale", 2, 1200, 250))),
+    1: FirmPlan("bakery", per_firm=1, utilization=1, wage=200,
+                stock="required", money="required",
+                events=(Trade(4, "purchase", 2, 1200, 250), Payroll(5, 3, 4),
+                        Trade(5, "sale", 3, 600, 1000))),
+}
+candidate = configure_industry(base, solution, firms=firms, schedule=schedule, rounding="ceil")
+assert candidate.status == "solved" and candidate.labor_peak == 6
+assert candidate.required_stock[1] == {2: 1200}
+assert candidate.cash[1].required == 5400
+w = candidate.world
+assert w.validate().ok and w.preview().industry == candidate.industry
+first = w.build()
+candidate.batches[1].set(stock={"小麦": "11.99"})
+w.build()
+assert w.last_industry.flows[0].before_first_arrival_gap == 1
+assert first.world.n_entities == 7
+```
+
+- 每种商品都要写明期初库存、期末库存和需求，零也要写。最终需求与人均需求二选一，支持精确分数。求解按「总产出 = 中间消耗 + 最终需求 + 期末库存 − 期初库存」逐项平衡，返回有理数。存在多组非负解时返回一组可行解。传入产能或排程时另行核对，缺口不改变原目标。
+- 配置从尚无企业的新建或模板声明出发，沿用其中的家庭和机构。每条所选配方对应一个专用批次。单企可完整开工的倍数为 `floor(per_firm × utilization)`，企业数按 `ceil` 或 `floor` 取整。`available` 列出取整后的期间产能，`industry` 核对给定排程和实际可供人口。若目标需要非整数倍开工，须重新审视输入条件。
+- 库存和现金按企业批次给总量。显式选择 `"required"` 时，库存按首批到货前的投入、资金按最低累计余额推导。优先分配完整的备料，余量按批内序号分摊。候选期初汇总与原模型不符时会列出差异。
+- `Trade` 依次写扣款或回款轮、采购或销售、商品 ID、数量和单价。销售按世界税率计净收入。`Payroll` 写实付轮、人数和计薪轮数。同轮按声明顺序核算。示例面包坊先付 30 料款、24 工资，随后才收到 60 货款。资金按批次核算，`cash[配方 ID].entries` 保留逐笔余额和缺口。排程和收付款都是外部假设，初始世界不预置运行期行为。
+- `status` 区分 `solved`、`missing`、`infeasible` 和 `resource_gap`。查 `missing`、`conflicts`、`capacity_gaps`（求解）及各项报告定位原因。无法生成声明时 `world` 为空。可保留的短缺随候选返回，修改后用预览和正式构建重查产业情况。求解、配置与现金流报告均为调用时的结果。
+
+#### 通用经济分析
+
+对模板、手工声明和加载的世界都可调用 `w.analyze()`。当前修订已构建或刚加载时，读取正式初始记录。尚未构建或修改后，自动做一次独立预览，可用 `sample_size` 和 `seed` 指定抽样上限与预览种子。分析不会触发正式构建或运行模拟。
+
+```python
+from pathlib import Path
+from ese.loader import World
+
+w = World.preset("小型社会", version=1, seed=42, precision=2, rate_precision=6)
+draft = w.analyze(sample_size=100, seed=7)
+assert draft.source == "preview" and draft.fingerprint is None
+built = w.build()
+report = w.analyze()
+assert report.source == "generated" and report.fingerprint == built.fingerprint
+assert report.input_output[2].consumed == 72
+assert report.totals["gross_output"].value == 540
+assert report.paths[1].inputs == {2: 12}
+
+folder = Path("reports/M7")
+folder.mkdir(parents=True, exist_ok=True)
+(folder / "small.html").write_text(report.to_html(), encoding="utf-8")
+(folder / "industry.svg").write_text(report.network_svg(), encoding="utf-8")
+```
+
+HTML 内含投入产出表、产业关系图、现金分布、计划金额和用工图，可离线打开。SVG 可单独保存。数据口径如下。
+
+| 字段 | 来源与单位 |
+|---|---|
+| `scale`、`money`、`wages`、`stock`、`initial_mi` | 与预览同名指标一致，按实际单位显示。正式统计从生成记录读取，家庭存款只计一次 |
+| `input_output[商品 ID]` | `opening` 是期初库存指标。期间产出、中间消耗、最终使用、期末在途与在手库存依排程核算，按各商品的份数列示。差额为期末在手减去在手目标 |
+| `paths[配方 ID]` | `inputs`、`outputs` 是每倍用量和产量。`starts`、`completions` 分别为计划开工与期内完工倍数。`suppliers` 给出候选企业 ID 区间，未知为 `None`，无候选为 `()`。图中相同商品连接上下游配方，候选关系不能证明发生了交易 |
+| `totals` | `cash` 为期初总现金，`labor_peak` 为计划并发用工峰值。`gross_output`、`intermediate`、`final_use` 按初始单价乘以全统计期的计划数量后汇总，单位为货币 |
+| `industry`、`industry_status`、`missing` | 原产业检查保留存储整数。未启用检查时状态为 `not_run`。缺少统计期、排程或其他必要资料时列出缺项，受影响的数值为 `None`，表格留空 |
+
+估算指标沿用预览的 `status`、`sample_size`、`seed` 和 `interval`。估算合计值按分项区间同口径折算，样本量合计只含抽样分项。库存和人口估算不充当缺口检查的确定输入。即使已有正式初始记录，排程中的数量也只表示计划。世界文件不保存基准排程，加载后可用 `enable_industry_checks()` 重新提供。
 
 ### 轮界热替换
 
@@ -346,7 +490,9 @@ assert factory_runner.ledger_of(6)[71]["hold"] == 3
 
 破产裁决生效后，涉及该企业的当轮及未来指令、挂单和挂撤单请求失效。已有交付、债权债务、在制任务及工资按[持续履约规则](kernel/kernel-business.md#48-破产裁决与持续履约)处理。
 
-**[排程续跑](kernel/kernel-snapshot.md#72-接口与等价测试)**　`save` 保存当前模式、各决策作用域及下次调用的绝对轮次，以及已提交、尚未执行的五队列和预定挂撤单请求。恢复时须提供匹配的作用域。缺少调度或排程信息的旧存档无法完整续跑，加载时会报错。
+**[排程续跑](kernel/kernel-snapshot.md#72-接口与等价测试)**　`save` 保存当前模式、各决策作用域及下次调用的绝对轮次，以及已提交、尚未执行的五队列和预定挂撤单请求。恢复时，成员名单相同的域沿用原调用轮次，新域在首个可决策轮调用。缺少调度或排程信息的旧存档无法完整续跑，加载时会报错。
+
+延时生产在开工时记录每倍产出、每倍用工和生产耗时。中断期间只改配方表时，已有任务仍按开工记录完工，后续新开工采用新配方。加载没有开工记录的旧任务时，使用存档中对应的配方补齐这三项。旧档若已改过配方，无法从中追溯改动前的数值。
 
 `load` 不触发决策，也不重放已生效的切换。续跑时，指令按原执行轮次、来源和队内顺序处理。决策函数到期后，可按当前作用域查询和修改尚未执行的排程。例如第 1 轮返回间隔 30，安排第 2、3 轮执行。在第 2 轮末存档并恢复后，第 3 轮只执行该轮安排，第 31 轮再次调用决策函数。
 
@@ -477,6 +623,30 @@ assert groups["放行"][0]["fingerprint"] != groups["拒绝"][0]["fingerprint"]
 
 本例的准入决定会改变实际交易。检查策略接入时先确认用例触发了差异，不要求所有策略或种子都产生不同结果。
 
+编译对照实验中，`strategies` 传完整策略源码，`entry` 指定其中唯一的顶层函数名。每个对照组提供一个同名函数的源码，沿用原来的装饰器和其他函数。驱动在临时工程中逐组构建，每组的所有种子复用同一个原生程序。下例沿用第 1 节的 `world`，中央计划的商品指令也需经过准入。
+
+```python
+from driver.ese_driver import experiment
+
+program = """
+from ese import kernel
+
+def allocate():
+    kernel.plan.goods[1].add(seller_id=3, buyer_id=4, good_id=71, qty=1, price=10)
+    return 30
+
+def admit(fill):
+    return True
+"""
+groups = experiment(
+    world=world, strategies=program, mode="central", runtime="compiled",
+    entry="admit", seeds=[42, 43], ticks=2,
+    alternatives={"放行": "def admit(fill): return True",
+                  "拒绝": "def admit(fill): return False"},
+)
+assert groups["放行"][0]["fingerprint"] != groups["拒绝"][0]["fingerprint"]
+```
+
 ## 5. 编译策略与原生运行
 
 ### C0 运行方式与策略构建
@@ -555,12 +725,24 @@ with TemporaryDirectory() as folder:
 
 原生程序新建时可传 `--mi-period 7 --mi-noise 0.05 --gi-noise 0.03`，语义与[公开行情](#公开行情)相同。使用 `--load` 时只沿用存档中的统计配置，不能再传这三个参数。跨运行方式续跑须使用含本版统计和清算数据的运行存档。初始世界文件仍为 v9。
 
-程序将 `status`、`tick`、`mode` 和逐轮 `reports` 写到标准输出。可选的 `--log` 以 JSON 行追加已完成的逐轮报告。传入 `--save` 时，运行完成保存轮末状态，中断或终止则保存当前 P0 和下一条宏的位置。`--interrupt` 在首次进入业务前暂停。宏内可调用 `kernel.save_as(path)` 另存，在函数返回后取状态。输出路径不能覆盖来源世界或存档。
+程序在标准输出中给出 `status`、`tick`、`mode`、逐轮 `reports` 和[运行报告](#3-流水与报告)的各字段。原生 JSON 的 `bankrupt` 中，企业和商品 ID 作为对象键时是字符串。传入 `--save` 时，运行完成保存轮末状态，中断或终止则保存当前 P0 和下一条宏的位置。`--interrupt` 在首次进入业务前暂停。宏内可调用 `kernel.save_as(path)` 另存，在函数返回后取状态。输出路径不能覆盖来源世界或存档。
+
+命令行可分别指定三个追加写入的 JSONL 文件，路径须彼此独立，且与存档分开。
+
+| 选项 | 内容 |
+|---|---|
+| `--log` | 每个已完成轮次的报告 |
+| `--moves` | 七列资产流水，须在策略源码中定义 `kind(template)` |
+| `--default-log` | 逐笔借款违约事件 |
+
+开启资产流水时，从本次追加位置独立重放两次，核对末态账格。未开启时 `replay_match` 为 `null`。P0 人工修改账格不产生资产流水，此时应使用存档恢复。
+
+需要在运行途中手动暂停时，启动原生程序时加 `--control-stdin --save paused.json`。向标准输入写入一行 `interrupt`，程序会在下一个 P0 先应用待生效切换，再暂停并保存。到该轮界前收到的多次请求合并为一次。可用 `--load paused.json --ticks 10` 从尚未处理的宏继续执行 10 轮。
 
 `status` 为 `paused` 或 `terminated` 时，可加载对应 P0 存档继续。中断宏内的 `kernel.run()` 在当前函数返回后直接检查下一条宏。发生异常时，程序以非零状态退出，将原因写到标准错误，并保留来源存档。
 
 
-也可从 Python 调用 `driver.ese_driver.run(world={"path": path}, strategies=exe, runtime="compiled", mode="market", seed=7, ticks=1)`，其中 `exe` 为 `build_native` 返回的可执行文件路径对象。该调用返回原生程序的 `status`、`tick`、`mode` 和 `reports`。宏随程序构建，日志为原生逐轮报告。续跑和分支另存使用上述命令行选项。
+也可从 Python 调用 `driver.ese_driver.run(world={"path": path}, strategies=exe, runtime="compiled", mode="market", seed=7, ticks=1)`，其中 `exe` 为 `build_native` 返回的可执行文件路径对象。返回值与原生程序输出一致。宏随程序构建。Python 的 `log` 和 `default_log` 分别对应 `--moves` 和 `--default-log`。如需原有的逐轮日志，使用命令行 `--log`。续跑和分支另存使用上述命令行选项。
 
 ### C2 原生扩展
 

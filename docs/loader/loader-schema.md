@@ -18,19 +18,20 @@ built = w.build()
 w.export("world.bin")
 ```
 
-声明批次并修改：
+以下示例假设用户已注册名为“工业基础数据”的模板，含银行、政府、至少三种可生产商品及其初始单价和配方。这里先预估千万户规模所需资源，确认可用内存充足后再执行最后一行。
 
 ```python
 from ese.loader import World, sample, uniform
 
 w = World.preset("工业基础数据", seed=42, precision=2, rate_precision=6)
-w.households(10_000_000, money=5000)
+w.households(10_000_000, people_per_household=3, money=5000)
 firms = w.enterprises(
     1_000_000, products=sample(3), stock_per_product=100,
     wage=uniform(80, 120), money=uniform(10_000, 50_000),
 )
 firms[:10].set(wage=120)
-initial = w.build()
+print(w.estimate())
+initial = w.build(confirm_large=True)
 ```
 
 手工构建：

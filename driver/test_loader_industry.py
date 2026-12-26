@@ -122,6 +122,76 @@ def test_shortfall_is_visible_and_kept():
     assert not meets_benchmark(w.last_industry, Scale(42, 2, 3), Scale(42, 2, 1))
 
 
+def test_recipe_batches_split_shared_output_and_preserve_delivery_times():
+    w = World(seed=42, precision=0, rate_precision=6, pay_period=5,
+              tax_ratio=(0, 1), initial_mi={"power": 1})
+    w.bank(money=0, stock={})
+    w.government(money=0, stock={})
+    w.good("power", delivery=1)
+    for qty in (2, 1):
+        w.recipe({}, {"power": qty}, workers=1, duration=1)
+    w.enterprises(2, key="gas", products=["power"], wage=1, money=10)
+    wind = w.enterprises(3, key="wind", products=["power"], wage=1, money=10)
+    paths = {"recipe:0": "gas", "recipe:1": "wind"}
+    w.enable_industry_checks(
+        recipe_batches=paths, period=(1, 6), capacity={0: Capacity(2, 1), 1: Capacity(3, 1)},
+        schedule=(Start(1, 0, 2, {2: 3}), Start(1, 1, 3, {2: 4}), FinalUse(3, 2, 7)),
+        targets={2: 7}, closing_on_hand={2: 0})
+    paths.clear()
+    # Adding a household shifts the enterprise IDs after the checks were enabled.
+    w.household(people_per_household=5, money=10)
+    preview = w.preview()
+    w.build()
+    report = w.last_industry
+    assert report == preview.industry
+    assert report.sources == ((0, (range(4, 6),)), (1, (range(6, 9),)))
+    assert report.inventory == ((3, 2, 4), (3, 2, -3), (4, 2, 0))
+    assert report.outputs[0].gap == report.flows[0].balance_error == 0
+    wind[1].set(products=[])
+    w.build()
+    report = w.last_industry
+    assert report == w.preview().industry
+    assert report.sources[1] == (1, (range(6, 7), range(8, 9)))
+    assert report.over_capacity == ((1, 1),)
+    assert report.outputs[0].gap == 1
+    assert report.flows[0].produced == 7  # Keep the original schedule.
+
+
+def test_empty_bound_batch_cannot_borrow_other_suppliers():
+    reserve = dict(kind="Enterprise", count=2, industry="mines", wage=2, money=500)
+    w = fixture_template(batches={"supply": {"count": 0}}, append={"batches": {"extra": reserve}},
+                         industry_checks={"recipe_batches": {"mine": "supply"}})
+    w.build()
+    assert w.last_industry == w.preview().industry
+    assert w.last_industry.sources == ((0, ()), (1, (range(5, 6),)))
+    assert w.last_industry.unserved_inputs == (2,)
+    assert w.last_industry.outputs[0].gap == 600
+
+
+@pytest.mark.parametrize("bindings,code", [
+    ({"unknown": "supply"}, "REFERENCE"), ({"mine": "unknown"}, "REFERENCE"),
+    ({"mine": "homes"}, "REFERENCE"), ({"mine": 2}, "SCHEMA"), ([], "SCHEMA"),
+])
+def test_invalid_binding_preserves_prior_checks_and_build(bindings, code):
+    w = fixture_template()
+    built = w.build()
+    report = w.last_industry
+    with pytest.raises(ValidationError, match=code):
+        w.enable_industry_checks(recipe_batches=bindings)
+    assert w.build() is built and w.last_industry is report
+
+
+def test_offline_binding_uses_final_placements(tmp_path):
+    w = World.load(fixture_template().export(tmp_path / "base.bin"))
+    w.enterprises(2, key="new", money=10, products=[2], wage=1)
+    w.household(people_per_household=2, money=10)
+    w.enable_industry_checks(recipe_batches={"recipe:0": "new"})
+    preview = w.preview()
+    assert w.build().batches[0].ids == range(8, 10)
+    assert w.last_industry.sources == preview.industry.sources == (
+        (0, (range(8, 10),)), (1, (range(7, 8),)))
+
+
 def test_loaded_preview_combines_original_and_edited_records(tmp_path):
     w = World.load(fixture_template().export(tmp_path / "industry.bin"))
     assert w.preview().industry_status == "not_run"

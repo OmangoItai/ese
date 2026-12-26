@@ -257,7 +257,13 @@ class TemplateCatalog:
                     world._decls[ref.declaration_ordinal].source = source
             if "industry_checks" in data:
                 path = "industry_checks"
-                world.enable_industry_checks(**data[path])
+                checks = data[path]
+                # Bundled scenarios need the final IDs, counts and precision.
+                # Explicit checks still override the scenario field by field.
+                if "_scenario" in checks:
+                    make_checks, *args = checks.pop("_scenario")
+                    checks = {**make_checks(world._plan(), *args), **checks}
+                world.enable_industry_checks(**checks)
         except TypeError as exc:
             fail("TEMPLATE", f"模板参数缺失或无效，{exc}", source=source, field_path=path)
         except ValidationError as exc:

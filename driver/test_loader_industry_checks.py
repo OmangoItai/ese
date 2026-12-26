@@ -135,6 +135,9 @@ def test_joint_output_requires_a_common_firm_without_expanding_ranges():
     report = check_industry(data)
     assert report.sources[0] == (0, (range(5, 6), range(9, 12)))
     assert report.unserved_inputs == ()
+    bound = check_industry(replace(data, recipe_ranges={0: range(4, 10)}))
+    assert bound.sources[0] == (0, (range(5, 6), range(9, 10)))
+    assert bound.sources[1] == report.sources[1]
     missing = check_industry(replace(data, suppliers={2: (range(3, 5),), 3: (range(5, 6),)}))
     assert missing.unserved_inputs == (2,)
 
@@ -165,6 +168,8 @@ def test_large_period_totals_and_sparse_timeline():
     ({"recipes": {0: Recipe({99: 1}, {2: 1}, 1, 1)}, "period": None}, "REFERENCE"),
     ({"opening": {7: 1}}, "REFERENCE"),
     ({"suppliers": {2: (range(3, 10), range(8, 9))}}, "SCHEMA"),
+    ({"recipe_ranges": {0: range(3, 10, 2)}}, "SCHEMA"),
+    ({"recipe_ranges": {9: range(3, 10)}}, "REFERENCE"),
     ({"schedule": (Start(1, 0, 1, {2: 1}),)}, "SCHEMA"),
     ({"schedule": (Start(1, 0, 1, {3: 2}),)}, "REFERENCE"),
     ({"schedule": (FinalUse(6, 3, 1),)}, "SCHEMA"),

@@ -602,9 +602,9 @@ pub fn method(
 
 pub fn kernel(host: &mut dyn Host, name: &str, args: Vec<Value>, kw: Keywords) -> V {
     let x = host.call(name, args, kw)?;
-    Ok(if name == "kernel.state" {
-        x
-    } else {
-        x.freeze()
+    Ok(match name {
+        // Catalogue queries return detached lists, not handles to the index.
+        "kernel.state" | "kernel.good.getLabelById" | "kernel.good.getIdByLabel" => x,
+        _ => x.freeze(),
     })
 }

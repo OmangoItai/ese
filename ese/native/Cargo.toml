@@ -10,3 +10,4 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 tempfile = "3"
 same-file = "1"
+sha2 = "0.10"

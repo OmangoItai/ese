@@ -3,14 +3,19 @@
 use crate::{
     decode, error,
     policy::{Native, Signal},
-    runtime::{Policy, State},
-    views, world, Context, Json, Program, Res,
+    report::Reports,
+    runtime::{Policy, State, TickReport},
+    world, Context, Json, Program, Res,
 };
 use serde_json::json;
 use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 #[derive(Default)]
@@ -19,6 +24,8 @@ pub struct Options {
     pub load: Option<PathBuf>,
     pub save: Option<PathBuf>,
     pub log: Option<PathBuf>,
+    pub moves: Option<PathBuf>,
+    pub default_log: Option<PathBuf>,
     pub mode: Option<bool>,
     pub ticks: u32,
     pub seed: u64,
@@ -27,6 +34,9 @@ pub struct Options {
     pub gi_noise: Option<String>,
     pub version: Option<String>,
     pub interrupt: bool,
+    /// Requests received during business are consumed once at the next P0.
+    pub interrupt_requested: Arc<AtomicBool>,
+    pub control_stdin: bool,
     pub confirm_large: bool,
 }
 
@@ -41,6 +51,8 @@ impl Options {
                 "--load" => options.load = Some(value()?.into()),
                 "--save" => options.save = Some(value()?.into()),
                 "--log" => options.log = Some(value()?.into()),
+                "--moves" => options.moves = Some(value()?.into()),
+                "--default-log" => options.default_log = Some(value()?.into()),
                 "--version" => options.version = Some(value()?),
                 "--seed" => options.seed = value()?.parse().map_err(error)?,
                 "--mi-noise" => options.mi_noise = Some(value()?),
@@ -51,6 +63,7 @@ impl Options {
                 }
                 "--ticks" => options.ticks = value()?.parse().map_err(error)?,
                 "--interrupt" => options.interrupt = true,
+                "--control-stdin" => options.control_stdin = true,
                 "--confirm-large" => options.confirm_large = true,
                 "--mode" => {
                     options.mode = Some(match value()?.as_str() {
@@ -77,7 +90,7 @@ impl Options {
         }
         Ok(options)
     }
-    fn check_path(&self, path: &Path) -> Res<()> {
+    pub(crate) fn check_path(&self, path: &Path) -> Res<()> {
         if path.exists() {
             for source in [&self.load, &self.world].into_iter().flatten() {
                 if same_file::is_same_file(path, source).map_err(error)? {
@@ -87,8 +100,22 @@ impl Options {
         }
         Ok(())
     }
-    fn write(&self, path: &Path, data: &str) -> Res<()> {
+    pub(crate) fn check_save(&self, path: &Path) -> Res<()> {
         self.check_path(path)?;
+        if path.exists() {
+            for log in [&self.log, &self.moves, &self.default_log]
+                .into_iter()
+                .flatten()
+            {
+                if same_file::is_same_file(path, log).map_err(error)? {
+                    return Err("存档与日志必须使用不同文件".into());
+                }
+            }
+        }
+        Ok(())
+    }
+    fn write(&self, path: &Path, data: &str) -> Res<()> {
+        self.check_save(path)?;
         let parent = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -299,53 +326,125 @@ impl Frame {
         self.next_macro = 0;
         self.applied = None;
         self.before = None;
-        Ok(Step::Report(views::report(report)))
+        Ok(Step::Report(report))
     }
 }
 
 enum Step {
     Stop(&'static str),
-    Report(Json),
+    Report(TickReport),
 }
 
 pub fn run(program: &dyn Program, options: Options) -> Res<Json> {
     let version = options.version.as_deref().unwrap_or("1");
     let mut frame = Frame::load(&options, program, version)?;
     let mut status = "completed";
-    let mut log = if let Some(path) = &options.log {
-        options.check_path(path)?;
-        Some(
-            fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
-                .map_err(error)?,
-        )
-    } else {
-        None
-    };
-    let mut reports = vec![];
+    let mut reports = Reports::new(program, &options, &frame.state)?;
     for i in 0..options.ticks {
-        match frame.step(program, version, &options, i == 0 && options.interrupt)? {
-            Step::Report(r) => {
-                if let Some(writer) = log.as_mut() {
-                    writeln!(writer, "{r}").map_err(error)?;
-                }
-                reports.push(r);
-            }
+        let requested = options.interrupt_requested.swap(false, Ordering::Relaxed);
+        let manual = requested || (i == 0 && options.interrupt);
+        match frame.step(program, version, &options, manual)? {
+            Step::Report(r) => reports.record(program, &frame.state, r)?,
             Step::Stop(s) => {
                 status = s;
                 break;
             }
         }
     }
-    if let Some(writer) = log.as_mut() {
-        writer.sync_all().map_err(error)?;
-    }
+    // An uncommitted P0 edit belongs to its checkpoint, not the last completed tick.
+    let committed = frame.before.as_ref().unwrap_or(&frame.state);
+    let result = reports.finish(committed, status, frame.central)?;
     if let Some(path) = &options.save {
         options.write(path, &frame.snapshot()?)?;
     }
-    Ok(
-        json!({"status":status,"tick":frame.state.tick(),"reports":reports,"mode":if frame.central{"central"}else{"market"}}),
-    )
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Requests(Arc<AtomicBool>);
+
+    impl Program for Requests {
+        fn entries(&self) -> &'static [&'static str] {
+            &["market", "allocate", "regulate"]
+        }
+        fn decisions(&self) -> &'static [crate::Rule] {
+            &[]
+        }
+        fn priority(&self) -> &'static [(u32, u64)] {
+            &[]
+        }
+        fn macros(&self) -> &'static [crate::Macro] {
+            &[("interrupt", "at_eleven", "pause")]
+        }
+        fn invoke(&self, ctx: &mut Context<'_>, name: &str, _: Vec<Json>) -> Res<Json> {
+            let tick = ctx.call("kernel.tick", &[], &Default::default())?;
+            match name {
+                "market" => Ok(json!([[], [], []])),
+                "allocate" => Ok(json!(1)),
+                "regulate" => {
+                    if tick == 10 {
+                        // Two requests during business, before the next P0.
+                        self.0.store(true, Ordering::Relaxed);
+                        self.0.store(true, Ordering::Relaxed);
+                        let mode = ctx.call("kernel.mode", &[], &Default::default())?;
+                        let target = if mode == "market" {
+                            "central"
+                        } else {
+                            "market"
+                        };
+                        ctx.call(
+                            "kernel.switch",
+                            &[json!(target), json!("keep")],
+                            &Default::default(),
+                        )?;
+                    }
+                    Ok(json!({"tax_ratio":[0,1]}))
+                }
+                "at_eleven" => Ok(json!(tick == 11)),
+                "pause" => Ok(Json::Null),
+                _ => Err(name.into()),
+            }
+        }
+    }
+
+    #[test]
+    fn switch_then_manual_pause_then_conditional_breakpoint() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("initial");
+        let mut world = crate::World::new(3);
+        world.configure(crate::tests::definition()).unwrap();
+        fs::write(&path, crate::encode_world(&world).unwrap()).unwrap();
+        for central in [false, true] {
+            let mut options = Options {
+                world: Some(path.clone()),
+                mode: Some(central),
+                ticks: 11,
+                ..Default::default()
+            };
+            let program = Requests(options.interrupt_requested.clone());
+            for cursor in 0..=1 {
+                let save = tmp.path().join(format!("pause-{central}-{cursor}"));
+                options.save = Some(save.clone());
+                let result = run(&program, options).unwrap();
+                assert_eq!(result["status"], "paused");
+                assert_eq!(result["tick"], 11);
+                let checkpoint: Json = serde_json::from_slice(&fs::read(&save).unwrap()).unwrap();
+                assert_eq!(checkpoint["next_macro"], cursor);
+                assert_eq!(checkpoint["state"]["custom"], !central);
+                assert!(!program.0.load(Ordering::Relaxed));
+                options = Options {
+                    load: Some(save),
+                    ticks: 1,
+                    interrupt_requested: program.0.clone(),
+                    ..Default::default()
+                };
+            }
+            let result = run(&program, options).unwrap();
+            assert_eq!(result["status"], "completed");
+            assert_eq!(result["tick"], 12);
+        }
+    }
 }

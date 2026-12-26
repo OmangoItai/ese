@@ -106,7 +106,7 @@ _OPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.FloorDiv: "
         ast.In: "in", ast.NotIn: "not in"}
 _NUMBERS = {"int", "float"}
 _ENTRIES = {"market": 0, "allocate": 0, "regulate": 0, "admit": 1, "order_due": 1,
-            "order_debts": 2, "declare_bankruptcy": 1}
+            "order_debts": 2, "declare_bankruptcy": 1, "kind": 1}
 _CONTEXT_RETURNS = {"market", "order_due", "order_debts", "declare_bankruptcy"}
 _UNKNOWN = "unknown"
 
@@ -706,6 +706,15 @@ class Translator:
                 bound.setdefault("tax_ratio", Expr("Value::Tuple(vec![Value::Int(0),Value::Int(1)])"))
                 if "gov_next" not in bound or bound["gov_next"].kind == "none":
                     bound["gov_next"] = Expr("Value::map(vec![])")
+            if name == "Fill":
+                # 辅助函数传来的可选参数可能直到运行时才是 None。与热端一样省略它们。
+                fields = vec(f"(Value::str({quote(k)}),{bound[k].rust})" for k in params[:required])
+                setup.append(f"let mut fields={fields};")
+                for key in ("ask_order", "bid_order", "duration"):
+                    if key in bound:
+                        value = bound[key].rust
+                        setup.append(f"if {value}!=Value::None {{ fields.push((Value::str({quote(key)}),{value})); }}")
+                return finish("Value::map(fields)", "map", False)
             pairs = vec(f"(Value::str({quote(key)}),{x.rust})" for key, x in bound.items() if x.kind != "none")
             return finish(f"Value::map({pairs})", "map", False)
         if name in self.external or name.startswith(("numpy.", "scipy.")):
@@ -742,7 +751,7 @@ class Translator:
                 kind = _UNKNOWN
             elif name in ("kernel.good.getLabelById", "kernel.good.getIdByLabel"):
                 self.bind(node, ("good_id" if name.endswith("ById") else "label_id",), 1, 1, args, kw)
-                kind = "tuple"
+                kind = "list"
             elif name == "kernel.save_as":
                 self.bind(node, ("path",), 1, 1, args, kw)
             elif name == "kernel.run":

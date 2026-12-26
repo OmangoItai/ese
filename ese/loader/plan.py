@@ -245,6 +245,15 @@ def _setting(name):
     return property(lambda self: self._settings[name])
 
 
+def _collect(errors, check, *args):
+    """Keep checking independent declarations. Callers discard partial results."""
+    try:
+        return check(*args)
+    except ValidationError as exc:
+        errors.extend(exc.report.errors)
+        return None
+
+
 class Draft:
     """Keep declarations separate from ID assignments and published results."""
 
@@ -546,13 +555,22 @@ class Draft:
             d.fields.update(clean)
         self._touch()
 
-    def _holdings(self, items, path):
+    def _holdings(self, items, path, errors=None):
+        # A valid recipe output remains a known source even when a sibling
+        # symbol is invalid. Do not manufacture downstream "missing" errors.
+        issues = [] if errors is None else errors
         result = {}
         for symbol, qty in items:
-            good_id = self._resolve(symbol, path)
+            good_id = _collect(issues, self._resolve, symbol, path)
+            if good_id is None:
+                continue
             if good_id in result:
-                fail("REFERENCE", "重复商品引用", field_path=path, actual=symbol)
+                issues.append(Diagnostic("Error", "REFERENCE", "重复商品引用", field_path=path,
+                                         actual=symbol, expected="每个商品只引用一次"))
+                continue
             result[good_id] = qty
+        if errors is None and issues:
+            raise ValidationError(Report(tuple(issues)))
         return tuple(StaticHolding(g, result[g]) for g in sorted(result))
 
     def _batch(self, d, first_id, outputs, sources):
@@ -570,10 +588,15 @@ class Draft:
         if d.kind == "Household":
             fields = HouseholdFields(plan("people_per_household"), money, labels)
         else:
+            errors = []
+
             def products(symbols):
                 sampling = isinstance(symbols, rules.Sample)
                 requested = symbols.candidates if sampling else symbols
-                ids = outputs if requested is None else {self._resolve(s, "products") for s in requested}
+                ids = outputs if requested is None else {
+                    _collect(errors, self._resolve, s, "products") for s in requested}
+                if None in ids:
+                    return None  # The candidate count is unknown.
                 missing = ids - outputs
                 if missing:
                     fail("REFERENCE", "企业产品缺少产出配方", batch_key=d.key,
@@ -589,8 +612,12 @@ class Draft:
             def stock(entries):
                 return {x.good_id: x.qty for x in self._holdings(entries, "stock")}
 
-            selected = _map_rules(plan("products", cls=FieldPlan), products)
-            explicit = _map_rules(plan("stock", cls=FieldPlan), stock)
+            selected = _map_rules(plan("products", cls=FieldPlan),
+                                  lambda rule: _collect(errors, products, rule))
+            explicit = _map_rules(plan("stock", cls=FieldPlan),
+                                  lambda rule: _collect(errors, stock, rule))
+            if errors:
+                raise ValidationError(Report(tuple(errors)))
             per_product = plan("stock_per_product", None)
             if per_product.base is not None or per_product.segments:
                 _check_stock(d, explicit, selected, per_product)
@@ -660,6 +687,7 @@ class Draft:
         prices = {}
         for raw, value in self.initial_mi.items():
             symbol = resolve(None, self._symbol, raw, "initial_mi")
+            price = resolve(None, self._price_rule, value)
             if symbol is None:
                 continue
             good = resolve(None, self._resolve, symbol, "initial_mi")
@@ -668,7 +696,6 @@ class Draft:
             if good in prices:
                 record(None, Diagnostic("Error", "REFERENCE", "同一商品重复定价",
                                         field_path="initial_mi", actual=symbol))
-            price = resolve(None, self._price_rule, value)
             prices[good] = InitialPricePlan(good, price, 0)
         goods = []
         for i, d in enumerate(self._groups["Good"], 2):
@@ -682,9 +709,11 @@ class Draft:
         outputs = set()
         for i, d in enumerate(self._groups["Recipe"]):
             inputs = resolve(d, self._holdings, d.fields["inputs"], "inputs")
-            produced = resolve(d, self._holdings, d.fields["outputs"], "outputs")
-            if produced is not None:
-                outputs.update(o.good_id for o in produced)
+            output_errors = []
+            produced = self._holdings(d.fields["outputs"], "outputs", output_errors)
+            for error in output_errors:
+                record(d, error)
+            outputs.update(o.good_id for o in produced)
             recipes.append(RecipePlan(d.key, i, inputs, produced, d.fields["workers"],
                                       d.fields["duration"], sources.setdefault(d.source, len(sources))))
 

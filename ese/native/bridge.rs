@@ -195,6 +195,15 @@ impl Host for Invocation<'_, '_> {
             };
             return Ok(Value::Int(numeric::fixed(x, precision)?.into()));
         }
+        // Serialization erases the distinction between an order view and a user-built copy.
+        if matches!(name, "kernel.pricing" | "kernel.lending")
+            && args
+                .iter()
+                .chain(kw.iter().map(|(_, v)| v))
+                .any(|v| !matches!(v, Value::View(_)))
+        {
+            return Err("只能使用本次 market 的原始挂单".into());
+        }
         let mut params = args.iter().map(json_value).collect::<Res<Vec<_>>>()?;
         let mut named = serde_json::Map::new();
         for (key, x) in kw {
@@ -272,9 +281,19 @@ impl Program for Strategies {
 }
 
 pub fn main() {
-    match host::Options::parse(std::env::args().skip(1))
-        .and_then(|options| host::run(&Strategies, options))
-    {
+    match host::Options::parse(std::env::args().skip(1)).and_then(|options| {
+        if options.control_stdin {
+            let request = options.interrupt_requested.clone();
+            std::thread::spawn(move || {
+                for line in std::io::stdin().lines().map_while(Result::ok) {
+                    if line.trim() == "interrupt" {
+                        request.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+        host::run(&Strategies, options)
+    }) {
         Ok(report) => println!("{report}"),
         Err(message) => {
             eprintln!("{message}");

@@ -7,13 +7,18 @@ import warnings
 
 from ese_kernel import InitialWorld, loader as _native
 
+from .cashflow import Payroll, Trade
+from .configuration import FirmPlan, configure_industry
 from .errors import Diagnostic, Report, ValidationError, fail
 from .industry import IndustryMixin, allocate_industries
 from .offline import OfflineMixin
 from .plan import Batch, Draft, ExpansionPlan, ObjectRef, U32, U64, _uint
 from .roster import Roster
+from .solver import industry_inputs, solve_industry
 from .rules import (choice, lognormal, maximum, minimum, normal, ref, sample, uniform,
                     maximum as max, minimum as min)
+from .small import register as _register_small
+from .societies import register as _register_societies
 from .templates import Parameter, TemplateCatalog, TemplateMixin
 
 
@@ -228,8 +233,13 @@ class World(IndustryMixin, TemplateMixin, OfflineMixin, _CoreWorld):
     """Editable declarations, with one build and export path for all sources."""
 
 
+_register_small(World.templates)
+_register_societies(World.templates)
+
+
 __all__ = ["World", "BuildResult", "Batch", "BatchView", "ObjectRef", "Diagnostic",
            "Report", "ValidationError", "ResourceEstimate", "LoadLimits",
            "Roster", "Parameter", "TemplateCatalog", "allocate_industries",
+           "industry_inputs", "solve_industry", "configure_industry", "FirmPlan", "Trade", "Payroll",
            "choice", "lognormal", "normal", "ref", "sample", "uniform",
            "min", "max", "minimum", "maximum"]

@@ -116,6 +116,8 @@ def finish():
 def test_control_cursor_log_and_rebuild_with_different_strategy(project, binary_world, tmp_path):
     binary = build_native(BASE + MACROS, project)
     paused, stop, log, branch = (tmp_path / s for s in ("paused", "stop", "log", "branch"))
+    assert "kind" in execute(binary, "--world", binary_world, "--mode", "market",
+                             "--moves", tmp_path / "moves", fail=True)
     report = execute(binary, "--world", binary_world, "--mode", "market", "--ticks", 6,
                      "--save", paused, "--log", log)
     assert (report["status"], report["tick"]) == ("paused", 2)
@@ -296,6 +298,51 @@ def admit(fill):
     binary = build_native(restricted, project)
     assert "kernel.gov" in execute(binary, "--world", binary_world, "--mode", "market",
                                    "--ticks", 1, fail=True)
+
+
+def test_trial_quotes_require_original_views(project, tmp_path):
+    source = """
+from ese import decide, kernel, Fill
+
+@decide(labels=[2], mode="once")
+def group(subjects, plan):
+    plan.goods_orders[1].add(buyer_id=3, good_id=71, qty=1, price_min=3, price_max=7, deleted_at=2)
+    plan.goods_orders[1].add(seller_id=6, good_id=71, qty=1, price_min=3, price_max=7, deleted_at=2)
+    plan.loan_orders[1].add(seller_id=4, good_id=0, qty=10, price_min=1, price_max=3,
+                            duration=5, deleted_at=2)
+    plan.loan_orders[1].add(buyer_id=6, good_id=0, qty=10, price_min=1, price_max=3,
+                            duration=3, deleted_at=2)
+    return plan, 30
+
+def copy_row(row):
+    copied = {}
+    for key in row:
+        copied[key] = row[key]
+    return copied
+
+def market():
+    buy, sell = kernel.orders.goods
+    lender, borrower = kernel.orders.loans
+    case = kernel.gi.households[3].population
+    price = kernel.pricing(copy_row(buy) if case == 2 else buy, sell)
+    rate = kernel.lending(buy=borrower, sell=copy_row(lender) if case == 3 else lender)
+    return ([Fill(6, 3, 71, 1, price, ask_order=sell["order_id"], bid_order=buy["order_id"])],
+            [Fill(4, 6, 0, 10, rate, 3, ask_order=lender["order_id"], bid_order=borrower["order_id"])], [])
+
+def admit(fill):
+    return True
+"""
+    binary = build_native(source, project)
+    definition = world({3: [2], 4: [2], 6: [2]})
+    for case in (1, 2, 3):
+        definition["households"][3] = (case, 30)
+        path = tmp_path / f"quotes-{case}"
+        build_world(definition).write(str(path))
+        result = execute(binary, "--world", path, "--mode", "market", "--ticks", 1, fail=case != 1)
+        if case == 1:
+            assert [f["price"] for f in result["reports"][0]["accepted"]] == [2, 5]
+        else:
+            assert "原始挂单" in result
 
 
 def test_rebuild_reschedules_only_changed_domains_and_keeps_unconsumed_rows(project, binary_world, tmp_path):

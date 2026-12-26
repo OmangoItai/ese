@@ -31,6 +31,31 @@ pub(crate) struct Task {
     workers: i64,
     due: u32,
 }
+
+// The public task view stays unchanged. Only the checkpoint needs the terms
+// in force when the inputs were consumed, before any later P0 intervention.
+#[derive(Clone, Serialize, Deserialize)]
+struct StartedRecipe {
+    outputs: Basket,
+    workers: i64,
+    duration: u32,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct ActiveTask {
+    #[serde(flatten)]
+    task: Task,
+    #[serde(default)]
+    started: Option<Arc<StartedRecipe>>,
+}
+
+impl ActiveTask {
+    fn terms(&self) -> KernelResult<&StartedRecipe> {
+        self.started
+            .as_deref()
+            .ok_or_else(|| invalid("缺少开工配方"))
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Pay {
     enterprise: u32,
@@ -50,7 +75,7 @@ pub(super) struct Business {
     employment: Map<u32, Basket>,
     payroll: Vec<Pay>,
     income: Map<u32, i128>,
-    tasks: Vec<Task>,
+    tasks: Vec<ActiveTask>,
     pub(super) inputs: Map<u32, i128>,
     pub(super) outputs: Map<u32, i128>,
 }
@@ -126,7 +151,12 @@ impl Business {
                         .filter_map(move |(&h, &q)| (e == c || e == h).then_some((c, h, q)))
                 })
                 .collect(),
-            production: self.tasks.iter().filter(|t| t.enterprise == e).collect(),
+            production: self
+                .tasks
+                .iter()
+                .map(|job| &job.task)
+                .filter(|t| t.enterprise == e)
+                .collect(),
             payroll: self
                 .payroll
                 .iter()
@@ -139,5 +169,28 @@ impl Business {
 impl State {
     pub(super) fn hold(&self, e: u32, g: u32) -> i64 {
         self.ledger.balance(Cell::new(e, g, HOLD))
+    }
+}
+
+// Standalone reports read the committed values, never the noisy public view.
+// The Python driver obtains these same fields from its snapshot.
+#[allow(dead_code)]
+impl State {
+    pub(crate) fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    pub(crate) fn report_ledger(&self) -> &crate::Ledger {
+        &self.ledger
+    }
+
+    pub(crate) fn bankrupt_outstanding(&self) -> Map<u32, i128> {
+        let mut totals: Map<_, _> = self.business.bankrupt.iter().map(|&e| (e, 0)).collect();
+        for debt in self.business.debts.values() {
+            if let Some(amount) = totals.get_mut(&debt.debtor) {
+                *amount += i128::from(debt.outstanding);
+            }
+        }
+        totals
     }
 }

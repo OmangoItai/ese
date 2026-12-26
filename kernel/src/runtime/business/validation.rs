@@ -68,7 +68,8 @@ impl State {
             }
         }
         let mut assigned = Map::<u32, i128>::new();
-        for t in &b.tasks {
+        for job in &b.tasks {
+            let t = &job.task;
             if t.due < self.tick
                 || t.batches <= 0
                 || t.workers < 0
@@ -77,15 +78,17 @@ impl State {
             {
                 return Err(invalid("在制任务无效"));
             }
-            let (_, outputs, staff, duration) = &b.definition.recipes[&t.recipe];
-            if staff.checked_mul(t.batches) != Some(t.workers)
-                || *duration == 0
+            let terms = job.terms()?;
+            if terms.workers.checked_mul(t.batches) != Some(t.workers)
+                || terms.duration == 0
                 || t.due
-                    .checked_sub(*duration)
+                    .checked_sub(terms.duration)
                     .map_or(true, |start| start == 0 || start >= self.tick)
-                || outputs
-                    .keys()
-                    .any(|g| !b.definition.enterprises[&t.enterprise].0.contains(g))
+                || terms.outputs.is_empty()
+                || terms
+                    .outputs
+                    .iter()
+                    .any(|(g, &q)| q <= 0 || !b.definition.enterprises[&t.enterprise].0.contains(g))
             {
                 return Err(invalid("在制任务配方或用工无效"));
             }

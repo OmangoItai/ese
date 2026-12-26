@@ -114,6 +114,7 @@ impl State {
     // 手动干预只解码状态并恢复函数槽位。存档的完整一致性校验仍由 restore 执行。
     pub(crate) fn edited<P: Policy>(data: &str, policy: &P) -> Result<Self, P::Error> {
         let mut state: Self = serde_json::from_str(data).map_err(invalid)?;
+        state.business.bind_legacy_tasks()?;
         let scopes = state.configured_scopes(policy, state.custom)?;
         if state.custom != policy.custom()?
             || state
@@ -168,6 +169,7 @@ impl State {
         if state.version != WORLD_VERSION {
             return Err(invalid("存档世界版本不一致").into());
         }
+        state.business.bind_legacy_tasks()?;
         state.validate(control)?;
         state.schedule.validate_snapshot(&state)?;
         if (!before && state.custom != policy.custom()?)

@@ -379,8 +379,9 @@ impl State {
                 .ok_or("在制占用溢出")?;
         }
         seq = 0;
-        for t in &b.tasks {
-            if t.due.checked_sub(b.definition.recipes[&t.recipe].3) != Some(tick) {
+        for job in &b.tasks {
+            let t = &job.task;
+            if t.due.checked_sub(job.terms()?.duration) != Some(tick) {
                 continue;
             }
             basis.active.insert(t.enterprise);

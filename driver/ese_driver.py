@@ -24,10 +24,11 @@ def run(*, seed, ticks, world, strategies, mode, runtime, log=False, default_log
         raise ValueError("请指定 JSONL 路径")
     if runtime == "compiled":
         from ese.compiler.adapter import run_native
-        if macros or default_log or on_terminate:
+        if macros or on_terminate:
             raise ValueError("原生宏须随程序构建。原生日志和存档由原生程序写入")
         return run_native(strategies, world, mode=mode, ticks=ticks, seed=seed, version=version,
-                          log=log, build_world=build_world, mi_period=mi_period, mi_noise=mi_noise, gi_noise=gi_noise)
+                          log=log, default_log=default_log, build_world=build_world,
+                          mi_period=mi_period, mi_noise=mi_noise, gi_noise=gi_noise)
     path = Path(log) if log else None
     offset = path.stat().st_size if path and path.exists() else 0
     runner = TickRunner(world, strategies, mode=mode, runtime=runtime, seed=seed, version=version, log=path,
@@ -56,9 +57,20 @@ def experiment(*, world, strategies, entry, alternatives, seeds, ticks, mode, ru
     seeds = tuple(seeds)
     if len(set(seeds)) < 2:
         raise ValueError("实验需要多个不同种子")
-    reports = {}
-    for label, fn in alternatives.items():
-        variant = dict(strategies, **{entry: fn})
-        reports[label] = [run(seed=seed, ticks=ticks, world=world, strategies=variant, mode=mode, runtime=runtime,
-                              check=True, mi_period=mi_period, mi_noise=mi_noise, gi_noise=gi_noise) for seed in seeds]
-    return reports
+    def group(variant):
+        return [run(seed=seed, ticks=ticks, world=world, strategies=variant, mode=mode,
+                    runtime=runtime, check=True, mi_period=mi_period, mi_noise=mi_noise,
+                    gi_noise=gi_noise) for seed in seeds]
+
+    if runtime == "compiled":
+        from tempfile import TemporaryDirectory
+        from ese.compiler import validate_config
+        from ese.compiler.adapter import build_native
+        from ese.compiler.experiment import variants
+
+        validate_config(runtime=runtime, mode=mode)
+        sources = variants(strategies, entry, alternatives)
+        # Consume each binary before rebuilding in the same temporary Cargo project.
+        with TemporaryDirectory() as folder:
+            return {name: group(build_native(source, folder)) for name, source in sources.items()}
+    return {name: group(dict(strategies, **{entry: fn})) for name, fn in alternatives.items()}

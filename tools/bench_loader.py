@@ -132,13 +132,18 @@ def benchmark(w, path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--case", choices=["fixed", "generated", "sparse"], default="fixed")
+    presets = ("small", "agrarian", "industrial", "modern-industrial")
+    parser.add_argument("--case", choices=["fixed", "generated", "sparse", *presets], default="fixed")
     parser.add_argument("--chunk", type=int, default=10_000)
     args = parser.parse_args()
     print(platform.platform(), platform.python_version(), "v", ese_kernel.WORLD_VERSION)
     if args.case == "sparse":
         sparse()
     else:
+        if args.case in presets:
+            world = World.preset(args.case, version=1, seed=42, precision=2,
+                                 rate_precision=6, batch_size=args.chunk)
+        else:
+            world = fixed() if args.case == "fixed" else generated(args.chunk)
         with TemporaryDirectory() as folder:
-            benchmark(fixed() if args.case == "fixed" else generated(args.chunk),
-                      args.out or Path(folder) / "initial.bin")
+            benchmark(world, args.out or Path(folder) / "initial.bin")

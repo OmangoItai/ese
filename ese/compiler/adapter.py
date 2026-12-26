@@ -25,7 +25,7 @@ def build_native(source, directory, *, filename="strategy.py", roster=None, exte
 
 
 def run_native(program, world, *, mode, ticks, seed, version, log, build_world, mi_period=1,
-               mi_noise=0, gi_noise=0):
+               mi_noise=0, gi_noise=0, default_log=None):
     """Use an already compiled program. The subprocess does not import Python."""
     from subprocess import run
     from tempfile import TemporaryDirectory
@@ -52,7 +52,9 @@ def run_native(program, world, *, mode, ticks, seed, version, log, build_world, 
                    "--mi-period", str(mi_period), "--mi-noise", str(mi_noise),
                    "--gi-noise", str(gi_noise)]
         if log:
-            command.extend(["--log", Path(log)])
+            command.extend(["--moves", Path(log)])
+        if default_log is not None:
+            command.extend(["--default-log", Path(default_log)])
         result = run(command, capture_output=True, encoding="utf8")
         if result.returncode:
             raise ValueError(result.stderr.strip())

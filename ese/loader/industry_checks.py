@@ -56,6 +56,8 @@ class IndustryInputs:
     population: int | None = None
     capacity: Mapping[int, Capacity] | None = None
     targets: Mapping[int, int] | None = None
+    recipe_ranges: Mapping[int, range] | None = None
+    precision: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,9 +137,19 @@ def _intersection(left, right):
 
 
 def _validate(data):
-    goods = set(data.goods)
+    if data.precision is not None:
+        _uint(data.precision, "precision", 38)
+    if not isinstance(data.goods, (tuple, list)) or not isinstance(data.recipes, Mapping):
+        fail("SCHEMA", "需要商品序列和配方映射", field_path="goods/recipes")
+    for path in ("opening", "closing_on_hand", "targets", "suppliers", "capacity"):
+        value = getattr(data, path)
+        if value is not None and not isinstance(value, Mapping):
+            fail("SCHEMA", "需要映射", field_path=path)
+    if data.schedule is not None and not isinstance(data.schedule, (tuple, list)):
+        fail("SCHEMA", "排程须是有序事件序列", field_path="schedule")
     for g in data.goods:
         _uint(g, "goods", low=2)
+    goods = set(data.goods)
     if len(goods) != len(data.goods):
         fail("SCHEMA", "重复商品", field_path="goods")
 
@@ -161,6 +173,8 @@ def _validate(data):
     products = set()
     for r, recipe in data.recipes.items():
         _uint(r, "recipe_id")
+        if not isinstance(recipe, Recipe) or not isinstance(recipe.inputs, Mapping) or not isinstance(recipe.outputs, Mapping):
+            fail("SCHEMA", "配方投入产出须为映射", field_path=f"recipes[{r}]")
         if not recipe.outputs:
             fail("SCHEMA", "配方输出不能为空", field_path="outputs")
         for path in ("inputs", "outputs"):
@@ -170,18 +184,31 @@ def _validate(data):
         products.update(recipe.outputs)
         _uint(recipe.workers, "workers", I64)
         _uint(recipe.duration, "duration")
+
+    def interval_end(ids, previous, path):
+        if (not isinstance(ids, range) or ids.step != 1 or ids.start < previous
+                or ids.stop < ids.start):
+            fail("SCHEMA", "企业区间须升序且不重叠", field_path=path)
+        return _uint(ids.stop, path)
+
     for g, intervals in (data.suppliers or {}).items():
         reference(g, "suppliers")
+        if not isinstance(intervals, (tuple, list)):
+            fail("SCHEMA", "企业区间须为有序序列", field_path="suppliers")
         if intervals and g not in products:
             fail("REFERENCE", "企业产品缺少产出配方", field_path="suppliers", actual=str(g))
         previous = 1
         for ids in intervals:
-            if (not isinstance(ids, range) or ids.step != 1 or ids.start < previous
-                    or ids.stop < ids.start):
-                fail("SCHEMA", "企业区间须升序且不重叠", field_path="suppliers")
-            previous = _uint(ids.stop, "suppliers")
+            previous = interval_end(ids, previous, "suppliers")
+    if data.recipe_ranges is not None and not isinstance(data.recipe_ranges, Mapping):
+        fail("SCHEMA", "需要配方到企业区间的映射", field_path="recipe_ranges")
+    for r, ids in (data.recipe_ranges or {}).items():
+        recipe_id(r)
+        interval_end(ids, 1, "recipe_ranges")
     for r, cap in (data.capacity or {}).items():
         recipe_id(r)
+        if not isinstance(cap, Capacity):
+            fail("SCHEMA", "需要 Capacity", field_path=f"capacity[{r}]")
         _uint(cap.firms, "firms")
         _uint(cap.per_firm, "per_firm", U64)
     if data.population is not None:
@@ -207,6 +234,8 @@ def _validate(data):
             recipe = data.recipes[event.recipe_id]
             _uint(event.multiples, "multiples", U64, 1)
             finish = _uint(event.tick + recipe.duration, "finish", U64)
+            if event.arrivals is not None and not isinstance(event.arrivals, Mapping):
+                fail("SCHEMA", "到货时间须按商品登记", field_path="arrivals")
             for g, arrival in (event.arrivals or {}).items():
                 reference(g, "arrivals")
                 if g not in recipe.outputs:
@@ -241,19 +270,31 @@ def _capacity(data, scheduled, completed, sources, missing):
             tuple(excess) if data.capacity is not None and not unknown else None)
 
 
+def recipe_sources(recipes, suppliers, recipe_ranges=None):
+    """Intersect all output suppliers with any assigned production batch."""
+    if suppliers is None:
+        return None
+    sources = {}
+    for r, recipe in sorted(recipes.items()):
+        spans = (tuple(i for i in suppliers.get(g, ()) if i) for g in sorted(recipe.outputs))
+        candidates = reduce(_intersection, spans)
+        if recipe_ranges is not None and r in recipe_ranges:
+            candidates = _intersection(candidates, (recipe_ranges[r],))
+        sources[r] = candidates
+    return sources
+
+
 def check_industry(data: IndustryInputs) -> IndustryReport:
     """Evaluate declared quantities, preserving deficits rather than rescheduling."""
     _validate(data)
     missing = {key for key in ("suppliers", "period", "schedule", "population",
                                "capacity", "targets") if getattr(data, key) is None}
-    sources = source_rows = unserved = None
-    if data.suppliers is not None:
-        sources = {}
+    sources = recipe_sources(data.recipes, data.suppliers, data.recipe_ranges)
+    source_rows = unserved = None
+    if sources is not None:
         inputs, supported = set(), set()
-        for r, recipe in sorted(data.recipes.items()):
+        for r, recipe in data.recipes.items():
             inputs.update(recipe.inputs)
-            sources[r] = reduce(_intersection, (tuple(i for i in data.suppliers.get(g, ()) if i)
-                                                for g in sorted(recipe.outputs)))
             if sources[r]:
                 supported.update(recipe.outputs)
         source_rows = tuple(sources.items())

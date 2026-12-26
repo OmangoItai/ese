@@ -56,7 +56,8 @@ impl State {
                 }
             }
         }
-        for t in &b.tasks {
+        for job in &b.tasks {
+            let t = &job.task;
             cases
                 .get_mut(&t.enterprise)
                 .ok_or("在制企业无效")?
@@ -235,8 +236,8 @@ impl State {
                 && self.ledger.holdings(e).is_empty()
                 && !b.employment.contains_key(&e)
         });
-        for t in &b.tasks {
-            done.remove(&t.enterprise);
+        for job in &b.tasks {
+            done.remove(&job.task.enterprise);
         }
         for p in &b.payroll {
             if p.earned != 0 {

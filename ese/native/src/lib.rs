@@ -42,6 +42,7 @@ mod control;
 mod information;
 mod plan;
 mod policy;
+mod report;
 mod views;
 
 pub use control::{run, Options};

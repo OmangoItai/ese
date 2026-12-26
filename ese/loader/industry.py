@@ -96,11 +96,37 @@ def _suppliers(batches, baseline):
         first = b.first_entity_id
         for n, products in _spans(b.count, b.fields.products):
             if not isinstance(products, tuple):
-                return None  # Sampled products have no confirmed supplier IDs yet.
+                if products.k and products.k != len(products.candidates):
+                    return None  # A strict random subset has no confirmed supplier IDs yet.
+                products = (c.good_id for c in products.candidates) if products.k else ()
             for good in products:
                 result[good].append(range(first, first + n))
             first += n
     return {g: tuple(sorted(runs, key=lambda r: r.start)) for g, runs in result.items()}
+
+
+def _recipe_ranges(plan, bindings):
+    """Resolve stable keys against this revision's actual entity placements."""
+    recipes = {r.key: r.recipe_id for r in plan.recipes}
+    firms = {b.key: b for b in plan.batches if b.kind == "Enterprise"}
+    result = {}
+    for key, batch_key in bindings.items():
+        if _text(key, "recipe_batches") not in recipes:
+            fail("REFERENCE", "未登记的配方键", field_path="recipe_batches", actual=key)
+        path = f"recipe_batches[{key}]"
+        if _text(batch_key, path) not in firms:
+            fail("REFERENCE", "未登记的企业批次", field_path=path,
+                 batch_key=batch_key, actual=batch_key)
+        batch = firms[batch_key]
+        start = batch.first_entity_id
+        result[recipes[key]] = range(start, start + batch.count)
+    return result
+
+
+def _placed_plan(plan, targets):
+    """Offline expansions use patch-local IDs until merged into the loaded world."""
+    return replace(plan, batches=tuple(replace(b, first_entity_id=first)
+                                       for b, first in zip(plan.batches, targets)))
 
 
 def _inputs(plan, policy, suppliers, population, opening):
@@ -110,6 +136,9 @@ def _inputs(plan, policy, suppliers, population, opening):
 
     recipes = {r.recipe_id: Recipe(basket(r.inputs), basket(r.outputs), r.workers, r.duration)
                for r in plan.recipes}
+    if "recipe_batches" in policy:
+        policy = policy.copy()
+        policy["recipe_ranges"] = _recipe_ranges(plan, policy.pop("recipe_batches"))
     return IndustryInputs(tuple(g.good_id for g in plan.goods), recipes, suppliers,
                           population=population, opening=opening, **policy)
 
@@ -215,16 +244,24 @@ class IndustryMixin:
         return tuple(rows)
 
     def enable_industry_checks(self, *, period=None, schedule=None, capacity=None,
-                               targets=None, closing_on_hand=None):
-        """All quantities here are resolved storage integers. Missing inputs stay unknown."""
+                               targets=None, closing_on_hand=None, recipe_batches=None):
+        """Quantities are storage integers. Missing inputs stay unknown.
+
+        recipe_batches optionally restricts a recipe key to one enterprise batch
+        key. Unbound recipes retain all firms listing every required output.
+        """
         policy = deepcopy(dict(period=period, schedule=schedule, capacity=capacity,
                                targets=targets, closing_on_hand=closing_on_hand))
-        plan = self._plan() if self._loaded is None else self._edit_plan()[0]
+        if recipe_batches is not None:
+            if not isinstance(recipe_batches, Mapping):
+                fail("SCHEMA", "需要配方键到企业批次键的映射", field_path="recipe_batches")
+            policy["recipe_batches"] = dict(recipe_batches)
+        plan = self._plan() if self._loaded is None else _placed_plan(*self._edit_plan())
         check_industry(_inputs(plan, policy, None, None, None))
         self._checks = policy
         self._touch()
 
-    def preview(self, *, sample_size=10_000, seed=0):
+    def _preview_data(self, sample_size, seed, *, analysis=False):
         from . import _call
         baseline = None
         if self._loaded is None:
@@ -233,25 +270,34 @@ class IndustryMixin:
         else:
             plan, targets = self._edit_plan()
             sampling = plan
-            plan = replace(plan, batches=tuple(replace(b, first_entity_id=id)
-                                               for b, id in zip(plan.batches, targets)))
+            plan = _placed_plan(plan, targets)
             baseline = _call(_native.statistics, self._loaded, list(self._updates), True)
         report = preview(plan, sample_size=sample_size, seed=seed, estimate=self.estimate(),
                          baseline=baseline, sampler=plan_sampler(sampling, baseline))
-        if self._checks is not None:
+        inputs = None
+        if analysis or self._checks is not None:
             opening = {g: int(metric.value * 10 ** plan.precision)
                        for g, metric in report.stock.items() if metric.status == "exact"}
             pop = report.scale["population"]
-            inputs = _inputs(plan, self._checks, _suppliers(plan.batches, baseline),
+            inputs = _inputs(plan, self._checks or {}, _suppliers(plan.batches, baseline),
                              int(pop.value) if pop.status == "exact" else None, opening)
+        if self._checks is not None:
             report = replace(report, industry=check_industry(inputs))
-        return report
+        return plan, inputs, report
+
+    def preview(self, *, sample_size=10_000, seed=0):
+        return self._preview_data(sample_size, seed)[2]
+
+    def analyze(self, *, sample_size=10_000, seed=0):
+        """Analyze the current build, or use an isolated preview before building."""
+        from .analysis import analyze
+        return analyze(self, sample_size=sample_size, seed=seed)
 
     def build(self, *, confirm_large=False):
         from . import _call
         if self._checks is None or self._cache is not None:
             return super().build(confirm_large=confirm_large)
-        plan = self._plan() if self._loaded is None else self._edit_plan()[0]
+        plan = self._plan() if self._loaded is None else _placed_plan(*self._edit_plan())
         result = super().build(confirm_large=confirm_large)
         try:
             stats = _call(_native.statistics, result.world, [], False)
