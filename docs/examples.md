@@ -61,7 +61,7 @@ assert state["business"]["outputs"] == {"71": 4}
 
 ## 2. 市场配对与撤单
 
-先删除一张尚未登记的预约。两张当轮挂单的报价交集为 9 到 11。市场把原始订单视图传给[定价函数](../design/python-policy.md)，取默认中点 10，成交一件。第 2 轮，卖方用已经分配的订单号撤销余量。
+先删除一张尚未登记的预约。两张当轮挂单的报价交集为 9 到 11。市场把原始订单视图传给[定价函数](design/python-policy.md)，取默认中点 10，成交一件。第 2 轮，卖方用已经分配的订单号撤销余量。
 
 ```python
 @decide(labels=["工业"], mode="once")
@@ -145,4 +145,4 @@ assert sim.ledger_of(6)[71]["hold"] == 8
 assert sim.tick == 33
 ```
 
-[决策权限与队列字段](../design/kernel/kernel-policy.md)列出各入口可用的操作。[模式切换](SPEC.md#切换经济模式)说明如何在一次运行内改用另一种分配方式。
+[决策权限与队列字段](design/kernel/kernel-policy.md)列出各入口可用的操作。[模式切换](SPEC.md#切换经济模式)说明如何在一次运行内改用另一种分配方式。

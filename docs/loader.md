@@ -64,7 +64,7 @@ for warning in generated.report.warnings:
     print(warning.batch_key, warning.batch_index, warning.field_path, warning.count)
 ```
 
-- `uniform(a, b)` 用于人口时在闭区间内抽整数。连续量还可用 `normal(mu, sigma)` 和 `lognormal(mu, sigma)`。普通数值与表达式在写入时舍入一次，含正态或对数正态的表达式按[软件 binary64 规则](../design/loader/loader-numerics.md#44-确定性的采样算法)逐步求值。
+- `uniform(a, b)` 用于人口时在闭区间内抽整数。连续量还可用 `normal(mu, sigma)` 和 `lognormal(mu, sigma)`。普通数值与表达式在写入时舍入一次，含正态或对数正态的表达式按[软件 binary64 规则](design/loader/loader-numerics.md#44-确定性的采样算法)逐步求值。
 - `variables` 中的变量可用 `ref("变量名")` 引用。支持四则运算和 `minimum`、`maximum`。分布只能直接赋给字段或变量。用 `bounds` 指定闭区间，单边留空写 `None`。变量先截取再供下游读取。手工值越界、除零或算术溢出会报错。
 - 批内编号从 0 起算。改变 `batch_size` 只影响分块。需要跨声明重排复现时，给批次和商品显式指定稳定的 `key`。加载后追加随机规则须在 `World.load` 显式提供种子。
 
@@ -119,7 +119,7 @@ with TemporaryDirectory() as folder:
 
 ## 小型社会
 
-随附模板 `small` 的默认版本为 1，别名为 `小型社会` 和 `Small Society`。[参数依据](../ese/loader/small.py)和[核算表](../design/loader/loader-templates.md#31-m3-独立核算表)给出两户家庭、一个农场和一个面包坊的基准。每户每周期使用 3 份面包。统计期为第 1 至 30 轮，每 5 轮开工一次。排程只用于资源核对，世界文件不预置雇佣、交易或消费。
+随附模板 `small` 的默认版本为 1，别名为 `小型社会` 和 `Small Society`。[参数依据](../ese/loader/small.py)和[核算表](design/loader/loader-templates.md#31-m3-独立核算表)给出两户家庭、一个农场和一个面包坊的基准。每户每周期使用 3 份面包。统计期为第 1 至 30 轮，每 5 轮开工一次。排程只用于资源核对，世界文件不预置雇佣、交易或消费。
 
 ```python
 from ese.loader import World
@@ -140,7 +140,7 @@ assert (6, 2, -1200) in late.last_industry.inventory
 
 ## 农业、工业和现代工业社会
 
-三个模板的默认版本均为 1。稳定键、中文名和英文名指向同一份声明。每户 3 人，每 5 轮开工一次，统计期为第 1 至 30 轮。每家企业预存一批原料。见[声明与参数依据](../ese/loader/societies.py)和[各组投入产出表](../design/loader/loader-templates.md#4-农业社会)。
+三个模板的默认版本均为 1。稳定键、中文名和英文名指向同一份声明。每户 3 人，每 5 轮开工一次，统计期为第 1 至 30 轮。每家企业预存一批原料。见[声明与参数依据](../ese/loader/societies.py)和[各组投入产出表](design/loader/loader-templates.md#4-农业社会)。
 
 | 稳定键 | 中文名 / 英文名 | 户数 / 企业数 | 只改首批的对照参数 | 第 6 轮缺口 |
 |---|---|---:|---|---|
@@ -227,20 +227,46 @@ assert first.world.n_entities == 7
 
 ### 产业平衡方程没有非负解时怎么看
 
-当前版本的 `solve_industry` 在找不到非负产出方案时返回 `status="infeasible"`。你可以查看 `conflicts` 中的 `balance[商品 ID]`，核对相应商品的配方、需求和期初期末库存。
-
-**[T1](PLAN.md#t1-loader-产业平衡诊断临时任务) 计划增加两个只读字段，当前版本尚未提供。** Loader 会先找一组所有商品产出都非负的解。只有确认这样的解不存在，Loader 才会允许产出取负值，再解一次原方程。主状态仍为 `infeasible`，`output` 仍为空。你可以根据 `solution.signed_status` 判断下一步该查什么。
+`solve_industry` 先求所有商品产出都非负的解。只有确认这样的解不存在，Loader 才会允许产出取负值，再解一次原方程。此时 `status` 仍为 `infeasible`，`output`、`consumption` 和 `multiples` 都为空。先看 `conflicts` 中的 `balance[商品 ID]`，再用两个只读字段 `signed_status` 和 `signed_output` 区分以下情况。
 
 | `solution.signed_status` | 怎样理解结果 |
 |---|---|
 | `unique` | 方程只有一组解，至少有一种商品的产出为负。用 `solution.signed_output[商品 ID]` 查看该商品的产出，单位与 `solution.output` 相同 |
-| `multiple` | `solution.signed_output` 只列出一组解。换一组解时，出现负数的商品可能不同 |
+| `multiple` | `solution.signed_output` 列出把自由变量设为零后的一组解。换一组解时，出现负数的商品可能不同 |
 | `inconsistent` | 即使允许负产出，各商品的平衡条件仍互相矛盾。请核对投入比例、需求和库存目标。`solution.signed_output` 为空 |
 | `not_run` | Loader 没有启动诊断。按原有 `status` 和报告查看结果，`solution.signed_output` 为空 |
 
 **为什么算出 −25 吨，停产后却只多出 20 吨？** 计算多余库存时，要按选定的生产方案重新核算中间消耗。假设精度为零，每个存储单位代表 1 吨粮食。期初有 100 吨，计划消费 60 吨，期末要留 20 吨。每生产 5 吨粮食要用掉 1 吨粮食作种子。若总产出为 `x` 吨，库存平衡要求 `100 + x − x/5 − 60 = 20`，解得 `x = −25` 吨。
 
 如果本期停产，就无需留出种子。消费后还剩 40 吨，比期末目标多 **20 吨**。若有买家，你可以把这 20 吨计入出口，将最终需求从 60 吨调到 80 吨。若选择储存，也可以只把期末目标调到 40 吨。任选一种调整后重新调用 `solve_industry`，所需产出都是零。Loader 不会替你处置库存，`configure_industry` 也不会把负产出当作开工计划。
+
+```python
+from dataclasses import replace
+from ese.loader import solve_industry
+from ese.loader.industry_checks import FinalUse, IndustryInputs, Recipe, check_industry
+
+grain = IndustryInputs(
+    goods=(2,), recipes={0: Recipe(inputs={2: 1}, outputs={2: 5}, workers=1, duration=1)},
+    precision=0, period=(1, 6), opening={2: 100}, closing_on_hand={2: 20},
+)
+solution = solve_industry(grain, final_demand={2: 60})
+assert solution.status == "infeasible" and solution.conflicts == ("balance[2]",)
+assert solution.signed_status == "unique" and solution.signed_output[2] == -25
+assert not solution.output and not solution.multiples
+
+# 停产时，排程只有消费，没有开工和种子消耗。
+idle = replace(grain, schedule=(FinalUse(tick=5, good_id=2, qty=60),))
+flow = check_industry(idle).flows[0]
+assert flow.produced == flow.consumed == 0
+assert flow.on_hand == 40 and flow.balance_error == 20
+
+# 出口和增加储备是两个独立方案，每次只调整一项。
+export = solve_industry(grain, final_demand={2: 60 + flow.balance_error})
+storage = solve_industry(replace(grain, closing_on_hand={2: flow.on_hand}), final_demand={2: 60})
+for adjusted in (export, storage):
+    assert adjusted.status == "solved" and adjusted.output == {2: 0}
+    assert adjusted.signed_status == "not_run" and not adjusted.signed_output
+```
 
 ## 通用经济分析
 

@@ -72,7 +72,7 @@ for arrival in (6, 7):
 
 ## 总体架构
 
-[Loader](design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](design/compiler/compiler.md)共用同一套 [Rust 内核](design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
+[Loader](docs/design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](docs/design/compiler/compiler.md)共用同一套 [Rust 内核](docs/design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
 
 ![世界声明与策略经装载、热替换或编译后进入 Rust 内核](docs/images/zh-CN/architecture.svg)
 
@@ -82,7 +82,7 @@ for arrival in (6, 7):
 
 | 目的 | 入口 |
 |---|---|
-| 复算研究 | [研究目录](research/README.md) · [复算程序](research/loader/reproduce.py) |
+| 复算研究 | [经济学实验与运行方法](research/README.md) · [社会模板复算程序](research/loader/reproduce.py) |
 | 使用引擎 | [快速开始](docs/quickstart.md) · [手册](docs/README.md) · [API 速查](docs/api.md) |
-| 理解规则 | [设计规格](design/README.md) · [验收算例](design/ACCEPTANCE.md) |
+| 理解规则 | [设计规格](docs/design/README.md) · [验收算例](docs/design/ACCEPTANCE.md) |
 | 参与开发 | [开发入口](docs/AISTART.md) · [任务单](docs/PLAN.md) · [验收工具](tools/README.md) |

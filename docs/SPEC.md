@@ -67,7 +67,7 @@ print(report["fingerprint"], report["replay_match"])
 | `seed`、`ticks` | 随机种子与执行轮数。`ticks` 是非负整数，0 轮只生成初始状态摘要 |
 | `log` | 默认 `False`。开启时传 JSONL 路径并提供 `strategies["kind"]`，不能用 `True` 代替路径 |
 | `default_log` | 可选的借款违约 JSONL 路径，须与资产流水分开，无需提供 `kind` |
-| `version`、`check` | 策略版本默认 `"1"`。`check` 是保留的兼容参数，自动核账由[构建模式](../design/kernel/kernel-invariants.md)决定 |
+| `version`、`check` | 策略版本默认 `"1"`。`check` 是保留的兼容参数，自动核账由[构建模式](design/kernel/kernel-invariants.md)决定 |
 
 示例中的 `goods` 按 (商品 ID, 标签 ID 列表, 运输轮数) 填写，`holdings` 按 (主体 ID, 商品 ID, 数量) 填写。商品 ID 0 表示现金，1 表示劳动力，一般商品从 2 起。直接声明时把家庭现金只写在 `households[id] = (人口, 整户存款)`，重复写入 `holdings` 会报错。传入定点存储整数。金额、工资、商品数量和单价使用 `precision`，每轮利率使用 `rate_precision`。人数、倍数和轮次不缩放。
 
@@ -103,11 +103,11 @@ with TemporaryDirectory() as folder:
 
 启动、恢复、切回或热替换默认市场时，`strategies` 必须提供可调用的 `market`。挂载失败时保留原模式、策略与排程。
 
-- 每轮撤单、登记后调用一次无参 `market()`。通过 `kernel.orders.goods`、`kernel.orders.loans` 和 `kernel.orders.labor` 读三组有效挂单，空组为 `()`。字段见[三类订单的只读视图](../design/kernel/kernel-state.md#三类订单的只读视图)。七个宏观入口可读 `kernel.tick`、`kernel.mi`、`kernel.gi`、`kernel.gov`、`kernel.good`、`kernel.orders` 和全局五队列 `kernel.plan`。仅 `allocate()` 可写全局计划。各阶段的读取时点见[决策通道](../design/kernel/kernel-policy.md#52-决策通道)。
+- 每轮撤单、登记后调用一次无参 `market()`。通过 `kernel.orders.goods`、`kernel.orders.loans` 和 `kernel.orders.labor` 读三组有效挂单，空组为 `()`。字段见[三类订单的只读视图](design/kernel/kernel-state.md#三类订单的只读视图)。七个宏观入口可读 `kernel.tick`、`kernel.mi`、`kernel.gi`、`kernel.gov`、`kernel.good`、`kernel.orders` 和全局五队列 `kernel.plan`。仅 `allocate()` 可写全局计划。各阶段的读取时点见[决策通道](design/kernel/kernel-policy.md#52-决策通道)。
 - 按相同分类返回三组有序 `Fill`，无拟成交的组返回空序列。用 `ask_order` 和 `bid_order` 指定卖单和买单 ID。每笔填写最终 `price`，借贷另填买单的 `duration`，由同一卖单满足整张买单。
-- 内核按 [§4.1](../design/kernel/kernel-market.md) 校验整份结果，保留各组顺序，商品可跨标的交错。不会补配、重新定价或冻结库存。非法返回或策略异常使整轮回滚。
+- 内核按 [§4.1](design/kernel/kernel-market.md) 校验整份结果，保留各组顺序，商品可跨标的交错。不会补配、重新定价或冻结库存。非法返回或策略异常使整轮回滚。
 
-市场可以直接给价，也可以把本次收到的原始挂单按买方、卖方顺序传给 `kernel.pricing(buy_order, sell_order)` 或 `kernel.lending(buy_order, sell_order)`。结果为存储整数或 `None`。比例函数通过 `strategies` 的同名键挂载，未配置时取交集中点，详见 [Python 定价与定息](../design/python-policy.md)。
+市场可以直接给价，也可以把本次收到的原始挂单按买方、卖方顺序传给 `kernel.pricing(buy_order, sell_order)` 或 `kernel.lending(buy_order, sell_order)`。结果为存储整数或 `None`。比例函数通过 `strategies` 的同名键挂载，未配置时取交集中点，详见 [Python 定价与定息](design/python-policy.md)。
 
 `admit(fill)` 逐笔审批市场拟成交和直接安排的商品交易。直接借贷、雇佣免审。内核仍逐笔检查资源，成功时才记账并扣减适用的挂单余量。
 
@@ -135,7 +135,7 @@ TickRunner(world, dict(strategies, market=observe_market),
            runtime="hot", mode="market", mi_period=7).run(2)
 ```
 
-借贷平均期限以约分后的整数对表示。旧写法 `kernel.mi[71]` 仍可读取有报价商品的均价。其余字段见[三类市场字段](../design/kernel/kernel-information.md#三类市场字段)。
+借贷平均期限以约分后的整数对表示。旧写法 `kernel.mi[71]` 仍可读取有报价商品的均价。其余字段见[三类市场字段](design/kernel/kernel-information.md#三类市场字段)。
 
 ### 全局信息
 
@@ -159,7 +159,7 @@ TickRunner(world, dict(strategies, market=inspect_market),
            runtime="hot", mode="market").run(3)
 ```
 
-`g.enterprises[e].capacity[r]` 表示该企业仅开工配方 `r` 的上限，不能把多个配方的上限相加。未变化的基础数值沿用原读数，启用噪声后汇总也按同一份已发布明细计算。查询范围见[全局信息](../design/kernel/kernel-information.md#全局信息-gi)。
+`g.enterprises[e].capacity[r]` 表示该企业仅开工配方 `r` 的上限，不能把多个配方的上限相加。未变化的基础数值沿用原读数，启用噪声后汇总也按同一份已发布明细计算。查询范围见[全局信息](design/kernel/kernel-information.md#全局信息-gi)。
 
 ### 查询商品标签
 
@@ -194,7 +194,7 @@ assert runner.ledger_of(4)[71]["hold"] == 2
 ```
 
 - `@decide(entity_id=4)` 优先于标签。多个挂载项竞争时，须给实际命中的标签配置 `priority`，数值最大者优先。同一挂载项只计一次，不同挂载项并列最高时挂载失败。
-- 标签可用数字 ID。使用文本时，在策略配置中传入 `roster=名册路径`，对应 [UTF-8 CSV 名册](../design/loader/loader-schema.md#33-名称与名册) 的 `kind,id,name` 三列。只查 `entity_label`。恢复时仍需提供文本所用的名册。
+- 标签可用数字 ID。使用文本时，在策略配置中传入 `roster=名册路径`，对应 [UTF-8 CSV 名册](design/loader/loader-schema.md#33-名称与名册) 的 `kind,id,name` 三列。只查 `entity_label`。恢复时仍需提供文本所用的名册。
 - `kernel.subjects` 是本次调用的有效主体 ID 元组，按升序去重，排除清算后退出的成员。宏观入口返回空元组。
 - `each` 接收一个主体的只读视图，`once` 用 `subjects[id]` 读取作用域内的成员。第 1 节的普通函数首参为 `DecisionCtx`，通过 `c.self_` 读取该主体。三种写法均用第二个参数 `plan` 安排域内指令。
 
@@ -202,7 +202,7 @@ assert runner.ledger_of(4)[71]["hold"] == 2
 
 默认市场中，到期的各作用域 `decide` 与 `regulate` 可同时执行。各域读取清算后的状态，只能查询和修改本次调用的 `plan`。内核汇齐结果后，按各域本轮最小主体 ID 升序合并增量，保留域内提交顺序。
 
-商品与雇佣的 `admit` 可能重叠，当轮交付的 `order_due` 也可能在雇佣结束前调用。策略应避免依赖并行回调的先后次序。同一队列仍按 FIFO 执行，详见[单轮依赖图](../design/kernel/kernel-tick.md#31-默认市场调度)。
+商品与雇佣的 `admit` 可能重叠，当轮交付的 `order_due` 也可能在雇佣结束前调用。策略应避免依赖并行回调的先后次序。同一队列仍按 FIFO 执行，详见[单轮依赖图](design/kernel/kernel-tick.md#31-默认市场调度)。
 
 ### 查询和修改主体计划
 
@@ -240,9 +240,9 @@ assert factory_runner.ledger_of(6)[71]["hold"] == 3
 
 `runner.step()["layoffs"]` 按指令顺序返回裁员记录。每项含企业 `entity_id`、请求人数 `requested` 和实际人数 `actual`。每次最多裁减当时未被在制任务占用的人数，实际为零也记录。差额不结转，裁员记录不写入资产流水。
 
-破产裁决生效后，涉及该企业的当轮及未来指令、挂单和挂撤单请求失效。已有交付、债权债务、在制任务及工资按[持续履约规则](../design/kernel/kernel-business.md#48-破产裁决与持续履约)处理。
+破产裁决生效后，涉及该企业的当轮及未来指令、挂单和挂撤单请求失效。已有交付、债权债务、在制任务及工资按[持续履约规则](design/kernel/kernel-business.md#48-破产裁决与持续履约)处理。
 
-**[排程续跑](../design/kernel/kernel-snapshot.md#72-接口与等价测试)**　`save` 保存当前模式、各决策作用域及下次调用的绝对轮次，以及已提交、尚未执行的五队列和预定挂撤单请求。恢复时，成员名单相同的域沿用原调用轮次，新域在首个可决策轮调用。缺少调度或排程信息的旧存档无法完整续跑，加载时会报错。
+**[排程续跑](design/kernel/kernel-snapshot.md#72-接口与等价测试)**　`save` 保存当前模式、各决策作用域及下次调用的绝对轮次，以及已提交、尚未执行的五队列和预定挂撤单请求。恢复时，成员名单相同的域沿用原调用轮次，新域在首个可决策轮调用。缺少调度或排程信息的旧存档无法完整续跑，加载时会报错。
 
 延时生产在开工时记录每倍产出、每倍用工和生产耗时。中断期间只改配方表时，已有任务仍按开工记录完工，后续新开工采用新配方。加载没有开工记录的旧任务时，使用存档中对应的配方补齐这三项。旧档若已改过配方，无法从中追溯改动前的数值。
 
@@ -333,7 +333,7 @@ assert liquidation.ledger_of(2)[0]["hold"] == 20
 assert liquidation.ledger_of(4)[71]["hold"] == 2
 ```
 
-实物抵债用 `SettleInKind(e, debt_id, good_id, qty, amount)`，核销用 `WriteOff(e, debt_id, amount)`，整笔转让债权用 `AssignClaim(e, recipient_id, debt_id)`。现金还款仍只通过 `order_debts` 执行。拍卖占用本轮可安排的库存，须经准入、资源检查和计税，跳过后不自动重拍。其余处置不产生市场成交。详见[持续清算与终止](../design/kernel/kernel-business.md#持续清算与终止)。
+实物抵债用 `SettleInKind(e, debt_id, good_id, qty, amount)`，核销用 `WriteOff(e, debt_id, amount)`，整笔转让债权用 `AssignClaim(e, recipient_id, debt_id)`。现金还款仍只通过 `order_debts` 执行。拍卖占用本轮可安排的库存，须经准入、资源检查和计税，跳过后不自动重拍。其余处置不产生市场成交。详见[持续清算与终止](design/kernel/kernel-business.md#持续清算与终止)。
 
 ## 3. 流水与报告
 
@@ -348,7 +348,7 @@ assert liquidation.ledger_of(4)[71]["hold"] == 2
 
 从起始快照和本次追加的起始字节偏移重放，逐格比较末态余额。流水只重建账格，完整续跑使用存档。
 
-沿用第 1 节的世界和策略，只把税率改成 10% 并开启流水。该策略用 `kind=str` 原样记录[搬运模板名](../design/kernel/encoding.md#3-资产流水与结果)。先把两件商品和 20 货款转为在途，政府当轮收到 2，次轮交货并支付净额 18。
+沿用第 1 节的世界和策略，只把税率改成 10% 并开启流水。该策略用 `kind=str` 原样记录[搬运模板名](design/kernel/encoding.md#3-资产流水与结果)。先把两件商品和 20 货款转为在途，政府当轮收到 2，次轮交货并支付净额 18。
 
 ```python
 import json
@@ -370,7 +370,7 @@ with TemporaryDirectory() as folder:
     ]
 ```
 
-**[借款违约事件](../design/kernel/kernel-business.md#借款违约)** 在原到期轮偿债后按笔判定，整轮提交后追加到 `runner.defaults`。每笔含 `tick`、`debt_id`、`creditor_id`、`debtor_id`、`default_amount`，金额为该笔未偿余额。欠薪不记，补付不撤销。传 `default_log="defaults.jsonl"` 可另存为每笔一行的文件。事件不进入存档或资产流水，恢复时可指定同一路径继续追加，不读取或补发历史事件。
+**[借款违约事件](design/kernel/kernel-business.md#借款违约)** 在原到期轮偿债后按笔判定，整轮提交后追加到 `runner.defaults`。每笔含 `tick`、`debt_id`、`creditor_id`、`debtor_id`、`default_amount`，金额为该笔未偿余额。欠薪不记，补付不撤销。传 `default_log="defaults.jsonl"` 可另存为每笔一行的文件。事件不进入存档或资产流水，恢复时可指定同一路径继续追加，不读取或补发历史事件。
 
 | `run` 报告字段 | 读取方法 |
 |---|---|

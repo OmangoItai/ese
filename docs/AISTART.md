@@ -2,16 +2,16 @@
 
 ## 1 按任务选读
 
-先看 [PLAN 当前待办](PLAN.md#当前待办)，确认获准范围。按[设计索引](../design/README.md)选读对应规则和验收行。[使用文档](README.md)说明现行调用，[历史记录](PLAN.md#历史记录)用于追溯。
+先看 [PLAN 当前待办](PLAN.md#当前待办)，确认获准范围。按[设计索引](design/README.md)选读对应规则和验收行。[使用文档](README.md)说明现行调用，[历史记录](PLAN.md#历史记录)用于追溯。
 
 | 工作 | 入口和验收 |
 |---|---|
-| 调度、经济规则、信息与存档 | [内核](../design/kernel/kernel.md) · [驱动契约](../design/interfaces.md) · [全局场景](../design/ACCEPTANCE.md) |
-| 声明、采样、模板、产业求解与分析 | [Loader](../design/loader/loader.md) · [分项验收](../design/loader/loader-acceptance.md) |
-| 编译策略、原生依赖与运行方式 | [编译层](../design/compiler/compiler.md) · [编译验收](../design/compiler/compiler-acceptance.md) |
+| 调度、经济规则、信息与存档 | [内核](design/kernel/kernel.md) · [驱动契约](design/interfaces.md) · [全局场景](design/ACCEPTANCE.md) |
+| 声明、采样、模板、产业求解与分析 | [Loader](design/loader/loader.md) · [分项验收](design/loader/loader-acceptance.md) |
+| 编译策略、原生依赖与运行方式 | [编译层](design/compiler/compiler.md) · [编译验收](design/compiler/compiler-acceptance.md) |
 | 复核研究 | [成果与复算](../research/README.md) · [M8 数据来源](../research/loader/README.md#6-数据来源与复算) |
 
-`kernel/src` 提供 Rust 内核、Loader 和绑定。`driver` 提供 Python 热替换、实验、夹具和验收。`ese/loader` 管理声明与经济分析，`ese/compiler` 生成工程，`ese/native` 连接同一内核。按影响同步各层、测试、手册和引用。可按批次查表，例如 `rg '^\| 14b \|' design/ACCEPTANCE.md`。
+`kernel/src` 提供 Rust 内核、Loader 和绑定。`driver` 提供 Python 热替换、实验、夹具和验收。`ese/loader` 管理声明与经济分析，`ese/compiler` 生成工程，`ese/native` 连接同一内核。按影响同步各层、测试、手册和引用。可按批次查表，例如 `rg '^\| 14b \|' docs/design/ACCEPTANCE.md`。
 
 ## 2 协作约定
 

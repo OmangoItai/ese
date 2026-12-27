@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="578" viewBox="0 0 1200 578" role="img" aria-labelledby="title description" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" style="font-variant-numeric:tabular-nums">
+<title id="title">从一次丰收到三种蛛网路径</title><desc id="description">先横向调整下期产量，再竖向确定成交价。黑点是均衡点，空心圆是成交点。发散组的坐标范围更大。</desc>
+<rect width="1200" height="100%" fill="#fff"/>
+<text x="32.00" y="48.00" font-size="30" fill="#142f40" text-anchor="start" font-weight="700">从一次丰收到三种蛛网路径</text>
+<text x="32.00" y="84.00" font-size="18" fill="#4a6272" text-anchor="start" font-weight="400">先横向调整下期产量，再竖向确定成交价。黑点是均衡点，空心圆是成交点。发散组的坐标范围更大。</text>
+<line x1="32.00" x2="1168.00" y1="108.00" y2="108.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="850.00" x2="890.00" y1="40.00" y2="40.00" stroke="#3e5667" stroke-width="2.5"/>
+<text x="902.00" y="46.00" font-size="17" fill="#142f40" text-anchor="start" font-weight="400">需求曲线</text>
+<line x1="1010.00" x2="1050.00" y1="40.00" y2="40.00" stroke="#8d669c" stroke-width="2.5" stroke-dasharray="6 5"/>
+<text x="1062.00" y="46.00" font-size="17" fill="#142f40" text-anchor="start" font-weight="400">供给曲线</text>
+<text x="32.00" y="151.00" font-size="23" fill="#00796e" text-anchor="start" font-weight="700">收敛</text>
+<text x="101.00" y="151.00" font-size="18" fill="#4a6272" text-anchor="start" font-weight="400">r = 0.5</text>
+<text x="384.00" y="151.00" font-size="17" fill="#00796e" text-anchor="end" font-weight="700">第 10 期偏离   1</text>
+<line x1="128.00" x2="128.00" y1="188.00" y2="476.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="96.00" x2="384.00" y1="444.00" y2="444.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="88.00" y="449.00" font-size="15" fill="#4a6272" text-anchor="end" font-weight="400">32,256</text>
+<text x="128.00" y="502.00" font-size="15" fill="#4a6272" text-anchor="middle" font-weight="400">32,256</text>
+<line x1="240.00" x2="240.00" y1="188.00" y2="476.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="96.00" x2="384.00" y1="332.00" y2="332.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="88.00" y="337.00" font-size="15" fill="#4a6272" text-anchor="end" font-weight="400">32,768</text>
+<text x="240.00" y="502.00" font-size="15" fill="#4a6272" text-anchor="middle" font-weight="400">32,768</text>
+<line x1="352.00" x2="352.00" y1="188.00" y2="476.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="96.00" x2="384.00" y1="220.00" y2="220.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="88.00" y="225.00" font-size="15" fill="#4a6272" text-anchor="end" font-weight="400">33,280</text>
+<text x="352.00" y="502.00" font-size="15" fill="#4a6272" text-anchor="middle" font-weight="400">33,280</text>
+<line x1="96.00" x2="96.00" y1="188.00" y2="476.00" stroke="#4a6272" stroke-width="1"/>
+<line x1="96.00" x2="384.00" y1="476.00" y2="476.00" stroke="#4a6272" stroke-width="1"/>
+<text x="32.00" y="193.00" font-size="16" fill="#142f40" text-anchor="start" font-weight="400">价格 P</text>
+<text x="240.00" y="543.00" font-size="17" fill="#142f40" text-anchor="middle" font-weight="400">数量 Q（件）</text>
+<line x1="96.00" x2="384.00" y1="188.00" y2="476.00" stroke="#3e5667" stroke-width="2.2"/>
+<line x1="168.00" x2="312.00" y1="476.00" y2="188.00" stroke="#8d669c" stroke-width="2.5" stroke-dasharray="6 5"/>
+<line x1="352.00" x2="184.00" y1="444.00" y2="444.00" stroke="#00796e" stroke-width="2.6"/>
+<path d="M262.00,444.00 L273.00,449.00 L273.00,439.00Z" fill="#00796e"/>
+<line x1="184.00" x2="184.00" y1="444.00" y2="276.00" stroke="#00796e" stroke-width="2.6"/>
+<path d="M184.00,354.00 L179.00,365.00 L189.00,365.00Z" fill="#00796e"/>
+<line x1="184.00" x2="268.00" y1="276.00" y2="276.00" stroke="#00796e" stroke-width="2.6"/>
+<path d="M232.00,276.00 L221.00,271.00 L221.00,281.00Z" fill="#00796e"/>
+<line x1="268.00" x2="268.00" y1="276.00" y2="360.00" stroke="#00796e" stroke-width="2.6"/>
+<path d="M268.00,324.00 L273.00,313.00 L263.00,313.00Z" fill="#00796e"/>
+<line x1="268.00" x2="226.00" y1="360.00" y2="360.00" stroke="#00796e" stroke-width="2.6"/>
+<path d="M241.00,360.00 L252.00,365.00 L252.00,355.00Z" fill="#00796e"/>
+<line x1="226.00" x2="226.00" y1="360.00" y2="318.00" stroke="#00796e" stroke-width="2.6"/>
+<path d="M226.00,333.00 L221.00,344.00 L231.00,344.00Z" fill="#00796e"/>
+<line x1="226.00" x2="247.00" y1="318.00" y2="318.00" stroke="#00796e" stroke-width="2.6"/>
+<path d="M242.50,318.00 L231.50,313.00 L231.50,323.00Z" fill="#00796e"/>
+<line x1="247.00" x2="247.00" y1="318.00" y2="339.00" stroke="#00796e" stroke-width="2.6"/>
+<path d="M247.00,334.50 L252.00,323.50 L242.00,323.50Z" fill="#00796e"/>
+<line x1="247.00" x2="236.50" y1="339.00" y2="339.00" stroke="#00796e" stroke-width="2.6"/>
+<line x1="236.50" x2="236.50" y1="339.00" y2="328.50" stroke="#00796e" stroke-width="2.6"/>
+<line x1="236.50" x2="241.75" y1="328.50" y2="328.50" stroke="#00796e" stroke-width="2.6"/>
+<line x1="241.75" x2="241.75" y1="328.50" y2="333.75" stroke="#00796e" stroke-width="2.6"/>
+<line x1="241.75" x2="239.12" y1="333.75" y2="333.75" stroke="#00796e" stroke-width="2.6"/>
+<line x1="239.12" x2="239.12" y1="333.75" y2="331.12" stroke="#00796e" stroke-width="2.6"/>
+<line x1="239.12" x2="240.44" y1="331.12" y2="331.12" stroke="#00796e" stroke-width="2.6"/>
+<line x1="240.44" x2="240.44" y1="331.12" y2="332.44" stroke="#00796e" stroke-width="2.6"/>
+<line x1="240.44" x2="239.78" y1="332.44" y2="332.44" stroke="#00796e" stroke-width="2.6"/>
+<line x1="239.78" x2="239.78" y1="332.44" y2="331.78" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="352.00" cy="444.00" r="4.5" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="184.00" cy="276.00" r="4.5" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="268.00" cy="360.00" r="4.5" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="226.00" cy="318.00" r="4.5" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="247.00" cy="339.00" r="4.5" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="240.00" cy="332.00" r="5.4" fill="#142f40" stroke="white" stroke-width="2.6"/>
+<circle data-period="1" cx="352.00" cy="444.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="2" cx="184.00" cy="276.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="3" cx="268.00" cy="360.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="4" cx="226.00" cy="318.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="5" cx="247.00" cy="339.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="6" cx="236.50" cy="328.50" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="7" cx="241.75" cy="333.75" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="8" cx="239.12" cy="331.12" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="9" cx="240.44" cy="332.44" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="10" cx="239.78" cy="331.78" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<text x="420.00" y="151.00" font-size="23" fill="#2859b2" text-anchor="start" font-weight="700">等幅</text>
+<text x="489.00" y="151.00" font-size="18" fill="#4a6272" text-anchor="start" font-weight="400">r = 1</text>
+<text x="772.00" y="151.00" font-size="17" fill="#2859b2" text-anchor="end" font-weight="700">第 10 期偏离   512</text>
+<line x1="516.00" x2="516.00" y1="188.00" y2="476.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="484.00" x2="772.00" y1="444.00" y2="444.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="476.00" y="449.00" font-size="15" fill="#4a6272" text-anchor="end" font-weight="400">32,256</text>
+<text x="516.00" y="502.00" font-size="15" fill="#4a6272" text-anchor="middle" font-weight="400">32,256</text>
+<line x1="628.00" x2="628.00" y1="188.00" y2="476.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="484.00" x2="772.00" y1="332.00" y2="332.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="476.00" y="337.00" font-size="15" fill="#4a6272" text-anchor="end" font-weight="400">32,768</text>
+<text x="628.00" y="502.00" font-size="15" fill="#4a6272" text-anchor="middle" font-weight="400">32,768</text>
+<line x1="740.00" x2="740.00" y1="188.00" y2="476.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="484.00" x2="772.00" y1="220.00" y2="220.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="476.00" y="225.00" font-size="15" fill="#4a6272" text-anchor="end" font-weight="400">33,280</text>
+<text x="740.00" y="502.00" font-size="15" fill="#4a6272" text-anchor="middle" font-weight="400">33,280</text>
+<line x1="484.00" x2="484.00" y1="188.00" y2="476.00" stroke="#4a6272" stroke-width="1"/>
+<line x1="484.00" x2="772.00" y1="476.00" y2="476.00" stroke="#4a6272" stroke-width="1"/>
+<text x="420.00" y="193.00" font-size="16" fill="#142f40" text-anchor="start" font-weight="400">价格 P</text>
+<text x="628.00" y="543.00" font-size="17" fill="#142f40" text-anchor="middle" font-weight="400">数量 Q（件）</text>
+<line x1="484.00" x2="772.00" y1="188.00" y2="476.00" stroke="#3e5667" stroke-width="2.2"/>
+<line x1="484.00" x2="772.00" y1="476.00" y2="188.00" stroke="#8d669c" stroke-width="2.5" stroke-dasharray="6 5"/>
+<line x1="740.00" x2="516.00" y1="444.00" y2="444.00" stroke="#2859b2" stroke-width="2.6"/>
+<path d="M622.00,444.00 L633.00,449.00 L633.00,439.00Z" fill="#2859b2"/>
+<line x1="516.00" x2="516.00" y1="444.00" y2="220.00" stroke="#2859b2" stroke-width="2.6"/>
+<path d="M516.00,326.00 L511.00,337.00 L521.00,337.00Z" fill="#2859b2"/>
+<line x1="516.00" x2="740.00" y1="220.00" y2="220.00" stroke="#2859b2" stroke-width="2.6"/>
+<path d="M634.00,220.00 L623.00,215.00 L623.00,225.00Z" fill="#2859b2"/>
+<line x1="740.00" x2="740.00" y1="220.00" y2="444.00" stroke="#2859b2" stroke-width="2.6"/>
+<path d="M740.00,338.00 L745.00,327.00 L735.00,327.00Z" fill="#2859b2"/>
+<circle cx="740.00" cy="444.00" r="4.5" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="516.00" cy="220.00" r="4.5" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="628.00" cy="332.00" r="5.4" fill="#142f40" stroke="white" stroke-width="2.6"/>
+<circle data-period="1" cx="740.00" cy="444.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="2" cx="516.00" cy="220.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="3" cx="740.00" cy="444.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="4" cx="516.00" cy="220.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="5" cx="740.00" cy="444.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="6" cx="516.00" cy="220.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="7" cx="740.00" cy="444.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="8" cx="516.00" cy="220.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="9" cx="740.00" cy="444.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="10" cx="516.00" cy="220.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<text x="808.00" y="151.00" font-size="23" fill="#bd4e20" text-anchor="start" font-weight="700">发散</text>
+<text x="877.00" y="151.00" font-size="18" fill="#4a6272" text-anchor="start" font-weight="400">r = 1.5</text>
+<text x="1160.00" y="151.00" font-size="17" fill="#bd4e20" text-anchor="end" font-weight="700">第 10 期偏离   19,683</text>
+<line x1="904.00" x2="904.00" y1="188.00" y2="476.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="872.00" x2="1160.00" y1="444.00" y2="444.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="864.00" y="449.00" font-size="15" fill="#4a6272" text-anchor="end" font-weight="400">13,085</text>
+<text x="904.00" y="502.00" font-size="15" fill="#4a6272" text-anchor="middle" font-weight="400">13,085</text>
+<line x1="1016.00" x2="1016.00" y1="188.00" y2="476.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="872.00" x2="1160.00" y1="332.00" y2="332.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="864.00" y="337.00" font-size="15" fill="#4a6272" text-anchor="end" font-weight="400">32,768</text>
+<text x="1016.00" y="502.00" font-size="15" fill="#4a6272" text-anchor="middle" font-weight="400">32,768</text>
+<line x1="1128.00" x2="1128.00" y1="188.00" y2="476.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="872.00" x2="1160.00" y1="220.00" y2="220.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="864.00" y="225.00" font-size="15" fill="#4a6272" text-anchor="end" font-weight="400">52,451</text>
+<text x="1128.00" y="502.00" font-size="15" fill="#4a6272" text-anchor="middle" font-weight="400">52,451</text>
+<line x1="872.00" x2="872.00" y1="188.00" y2="476.00" stroke="#4a6272" stroke-width="1"/>
+<line x1="872.00" x2="1160.00" y1="476.00" y2="476.00" stroke="#4a6272" stroke-width="1"/>
+<text x="808.00" y="193.00" font-size="16" fill="#142f40" text-anchor="start" font-weight="400">价格 P</text>
+<text x="1016.00" y="543.00" font-size="17" fill="#142f40" text-anchor="middle" font-weight="400">数量 Q（件）</text>
+<line x1="872.00" x2="1160.00" y1="188.00" y2="476.00" stroke="#3e5667" stroke-width="2.2"/>
+<line x1="872.00" x2="1160.00" y1="428.00" y2="236.00" stroke="#8d669c" stroke-width="2.5" stroke-dasharray="6 5"/>
+<line x1="1018.91" x2="1011.63" y1="334.91" y2="334.91" stroke="#bd4e20" stroke-width="2.6"/>
+<line x1="1011.63" x2="1011.63" y1="334.91" y2="327.63" stroke="#bd4e20" stroke-width="2.6"/>
+<line x1="1011.63" x2="1022.56" y1="327.63" y2="327.63" stroke="#bd4e20" stroke-width="2.6"/>
+<line x1="1022.56" x2="1022.56" y1="327.63" y2="338.56" stroke="#bd4e20" stroke-width="2.6"/>
+<line x1="1022.56" x2="1006.17" y1="338.56" y2="338.56" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1008.36,338.56 L1019.36,343.56 L1019.36,333.56Z" fill="#bd4e20"/>
+<line x1="1006.17" x2="1006.17" y1="338.56" y2="322.17" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1006.17,324.36 L1001.17,335.36 L1011.17,335.36Z" fill="#bd4e20"/>
+<line x1="1006.17" x2="1030.75" y1="322.17" y2="322.17" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1024.46,322.17 L1013.46,317.17 L1013.46,327.17Z" fill="#bd4e20"/>
+<line x1="1030.75" x2="1030.75" y1="322.17" y2="346.75" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1030.75,340.46 L1035.75,329.46 L1025.75,329.46Z" fill="#bd4e20"/>
+<line x1="1030.75" x2="993.88" y1="346.75" y2="346.75" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1006.31,346.75 L1017.31,351.75 L1017.31,341.75Z" fill="#bd4e20"/>
+<line x1="993.88" x2="993.88" y1="346.75" y2="309.88" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M993.88,322.31 L988.88,333.31 L998.88,333.31Z" fill="#bd4e20"/>
+<line x1="993.88" x2="1049.19" y1="309.88" y2="309.88" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1027.53,309.88 L1016.53,304.88 L1016.53,314.88Z" fill="#bd4e20"/>
+<line x1="1049.19" x2="1049.19" y1="309.88" y2="365.19" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1049.19,343.53 L1054.19,332.53 L1044.19,332.53Z" fill="#bd4e20"/>
+<line x1="1049.19" x2="966.22" y1="365.19" y2="365.19" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1001.70,365.19 L1012.70,370.19 L1012.70,360.19Z" fill="#bd4e20"/>
+<line x1="966.22" x2="966.22" y1="365.19" y2="282.22" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M966.22,317.70 L961.22,328.70 L971.22,328.70Z" fill="#bd4e20"/>
+<line x1="966.22" x2="1090.67" y1="282.22" y2="282.22" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1034.44,282.22 L1023.44,277.22 L1023.44,287.22Z" fill="#bd4e20"/>
+<line x1="1090.67" x2="1090.67" y1="282.22" y2="406.67" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M1090.67,350.44 L1095.67,339.44 L1085.67,339.44Z" fill="#bd4e20"/>
+<line x1="1090.67" x2="904.00" y1="406.67" y2="406.67" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M991.33,406.67 L1002.33,411.67 L1002.33,401.67Z" fill="#bd4e20"/>
+<line x1="904.00" x2="904.00" y1="406.67" y2="220.00" stroke="#bd4e20" stroke-width="2.6"/>
+<path d="M904.00,307.33 L899.00,318.33 L909.00,318.33Z" fill="#bd4e20"/>
+<circle cx="1022.56" cy="338.56" r="4.5" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="1006.17" cy="322.17" r="4.5" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="1030.75" cy="346.75" r="4.5" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="993.88" cy="309.88" r="4.5" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="1049.19" cy="365.19" r="4.5" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="966.22" cy="282.22" r="4.5" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="1090.67" cy="406.67" r="4.5" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="904.00" cy="220.00" r="4.5" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="1016.00" cy="332.00" r="5.4" fill="#142f40" stroke="white" stroke-width="2.6"/>
+<circle data-period="1" cx="1018.91" cy="334.91" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="2" cx="1011.63" cy="327.63" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="3" cx="1022.56" cy="338.56" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="4" cx="1006.17" cy="322.17" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="5" cx="1030.75" cy="346.75" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="6" cx="993.88" cy="309.88" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="7" cx="1049.19" cy="365.19" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="8" cx="966.22" cy="282.22" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="9" cx="1090.67" cy="406.67" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="10" cx="904.00" cy="220.00" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+</svg>

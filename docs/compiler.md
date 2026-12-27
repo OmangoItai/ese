@@ -1,6 +1,6 @@
 # 编译策略与原生运行
 
-[使用文档](README.md) · [运行模拟](SPEC.md) · [API 速查](api.md) · [编译范围](../design/compiler/compiler.md)
+[使用文档](README.md) · [运行模拟](SPEC.md) · [API 速查](api.md) · [编译范围](design/compiler/compiler.md)
 
 本页四节可分别运行。示例将编译产物放在 `build/`。C2 另需 Clang 和 `llvm-ar`，把 C 代码保存为工作目录的 `scale.c`。用 `uv run python tools/check_docs.py --examples docs/compiler.md` 可在临时目录自动准备该文件，编译并执行全部示例。
 
@@ -33,7 +33,7 @@ assert json.loads(subprocess.check_output([exe])) == [[0, 6, 9], 15]
 
 只生成工程时用 `generate_project(source, directory, filename=...)`，再用 `build_project(directory)` 构建。使用独立的工程目录，同一目录重新构建会更新生成文件。Cargo 优先使用离线缓存，缺包时按本机 Cargo 配置重试。编译期间无需导入用户策略。文件名、行号、列号和原因随错误一起报告。
 
-普通函数支持位置和具名实参、常量、分支、循环、解包、短路布尔运算、下标和切片。可调用 `len`、`min`、`max`、`sum`、`range`、`enumerate` 和列表的 `append`。空容器须能从写入或调用上下文推断用途。动态导入、反射、生成器和未映射调用在构建时拒绝。详见[自动转译范围](../design/compiler/compiler.md#首版自动转译范围)。
+普通函数支持位置和具名实参、常量、分支、循环、解包、短路布尔运算、下标和切片。可调用 `len`、`min`、`max`、`sum`、`range`、`enumerate` 和列表的 `append`。空容器须能从写入或调用上下文推断用途。动态导入、反射、生成器和未映射调用在构建时拒绝。详见[自动转译范围](design/compiler/compiler.md#首版自动转译范围)。
 
 策略入口、装饰器和宏可随普通函数一起构建。主体标签写成文本时传入 `roster` 名册路径。需要世界、`kernel` 通道、排程或宏的模拟请使用下节的内核执行入口。
 
@@ -90,7 +90,7 @@ with TemporaryDirectory() as folder:
 
 新建须选择 `--mode market` 或 `--mode central`。读取初始世界的预计资源达到 1,000,000,000 字节时，先核实可用资源，确认继续才加 `--confirm-large`。当前模式分别需要无参 `market()` 或 `allocate()`。续跑使用 `--load`，沿用存档的模式和随机状态。`--ticks` 是本次继续执行的轮数，省略为 0。`--version` 指定本次策略版本，默认 `1`。修改源码后重新构建即可加载可恢复的旧档。
 
-原生程序新建时可传 `--mi-period 7 --mi-noise 0.05 --gi-noise 0.03`，语义与[公开行情](SPEC.md#公开行情)相同。使用 `--load` 时只沿用存档中的统计配置，不能再传这三个参数。跨运行方式续跑须使用含本版统计和清算数据的运行存档。初始世界文件仍为 v9。完整参数及排斥条件见[原生命令行](../design/compiler/compiler.md#5-原生命令行与结果)。
+原生程序新建时可传 `--mi-period 7 --mi-noise 0.05 --gi-noise 0.03`，语义与[公开行情](SPEC.md#公开行情)相同。使用 `--load` 时只沿用存档中的统计配置，不能再传这三个参数。跨运行方式续跑须使用含本版统计和清算数据的运行存档。初始世界文件仍为 v9。完整参数及排斥条件见[原生命令行](design/compiler/compiler.md#5-原生命令行与结果)。
 
 程序在标准输出中给出 `status`、`tick`、`mode`、逐轮 `reports` 和[运行报告](SPEC.md#3-流水与报告)的各字段。原生 JSON 的 `bankrupt` 中，企业和商品 ID 作为对象键时是字符串。传入 `--save` 时，运行完成保存轮末状态，中断或终止则保存当前 P0 和下一条宏的位置。`--interrupt` 在首次进入业务前暂停。宏内可调用 `kernel.save_as(path)` 另存，在函数返回后取状态。输出路径不能覆盖来源世界或存档。
 
@@ -149,7 +149,7 @@ exe = compile_program(source, "build/scale_c", filename="policy.py", extensions=
 assert json.loads(subprocess.check_output([exe])) == 42
 ```
 
-构建前用 `ese.compiler.extensions.target_platform()` 取得当前 Rust 主机三元组。扩展参数可以按名称或位置绑定。以上例子把两个标量传给 C 函数，经末尾的输出指针取得乘积。非零状态码使调用失败。使用数组、Rust crate、C++ 或静态库时，按[完整注册与 ABI 约定](../design/compiler/compiler.md#原生扩展)配置。引入者需自行验证原生依赖的安全性和确定性。
+构建前用 `ese.compiler.extensions.target_platform()` 取得当前 Rust 主机三元组。扩展参数可以按名称或位置绑定。以上例子把两个标量传给 C 函数，经末尾的输出指针取得乘积。非零状态码使调用失败。使用数组、Rust crate、C++ 或静态库时，按[完整注册与 ABI 约定](design/compiler/compiler.md#原生扩展)配置。引入者需自行验证原生依赖的安全性和确定性。
 
 ## C3 NumPy、SciPy 与定点写入
 
@@ -211,4 +211,4 @@ with TemporaryDirectory() as folder:
 
 `kernel.fixed(x, precision="p")` 对应金额与商品数量，`precision="r"` 对应每轮利率。转换按实际输入的精确值缩放，最终只舍入一次，恰好居中取偶。结果须在 `i64` 范围内。人数、生产倍数、期限直接填整数。指令仍须通过内核的权限和业务校验。
 
-未映射的函数和不支持的参数会在构建时报告源码位置。运行中出现越界、维度不符、除零、整数溢出、非有限值或奇异矩阵时，策略调用失败，整轮回滚。关于求解时的主元选择和累加顺序，见[数值函数契约](../design/compiler/compiler.md#数值函数契约)。
+未映射的函数和不支持的参数会在构建时报告源码位置。运行中出现越界、维度不符、除零、整数溢出、非有限值或奇异矩阵时，策略调用失败，整轮回滚。关于求解时的主元选择和累加顺序，见[数值函数契约](design/compiler/compiler.md#数值函数契约)。

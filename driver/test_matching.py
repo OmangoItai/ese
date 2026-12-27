@@ -1,7 +1,7 @@
 """当前内核撮合实现的回归测试。
 
 覆盖挂单方向、候选集、报价交集、排序和部分成交。
-目标设计由用户的 market 策略配对，见 design/kernel/kernel-market.md §4.1。
+目标设计由用户的 market 策略配对，见 docs/design/kernel/kernel-market.md §4.1。
 运行命令为 uv run pytest driver/test_matching.py -q。
 """
 from __future__ import annotations

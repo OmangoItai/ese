@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="514" viewBox="0 0 1200 514" role="img" aria-labelledby="title description" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" style="font-variant-numeric:tabular-nums">
+<title id="title">同样偏离 512，十期后相差多远？</title><desc id="description">三组共用对数纵轴，每上升一格，偏离均衡价的绝对值扩大 8 倍。横轴为经济期。</desc>
+<rect width="1200" height="100%" fill="#fff"/>
+<text x="32.00" y="48.00" font-size="30" fill="#142f40" text-anchor="start" font-weight="700">同样偏离 512，十期后相差多远？</text>
+<text x="32.00" y="84.00" font-size="18" fill="#4a6272" text-anchor="start" font-weight="400">三组共用对数纵轴，每上升一格，偏离均衡价的绝对值扩大 8 倍。横轴为经济期。</text>
+<line x1="32.00" x2="1168.00" y1="108.00" y2="108.00" stroke="#dce5ea" stroke-width="1"/>
+<line x1="110.00" x2="924.00" y1="440.00" y2="440.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="92.00" y="446.00" font-size="17" fill="#4a6272" text-anchor="end" font-weight="400">1</text>
+<line x1="110.00" x2="924.00" y1="383.00" y2="383.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="92.00" y="389.00" font-size="17" fill="#4a6272" text-anchor="end" font-weight="400">8</text>
+<line x1="110.00" x2="924.00" y1="326.00" y2="326.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="92.00" y="332.00" font-size="17" fill="#4a6272" text-anchor="end" font-weight="400">64</text>
+<line x1="110.00" x2="924.00" y1="269.00" y2="269.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="92.00" y="275.00" font-size="17" fill="#4a6272" text-anchor="end" font-weight="400">512</text>
+<line x1="110.00" x2="924.00" y1="212.00" y2="212.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="92.00" y="218.00" font-size="17" fill="#4a6272" text-anchor="end" font-weight="400">4,096</text>
+<line x1="110.00" x2="924.00" y1="155.00" y2="155.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="92.00" y="161.00" font-size="17" fill="#4a6272" text-anchor="end" font-weight="400">32,768</text>
+<text x="110.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">1</text>
+<text x="200.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">2</text>
+<text x="290.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">3</text>
+<text x="380.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">4</text>
+<text x="470.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">5</text>
+<text x="560.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">6</text>
+<text x="650.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">7</text>
+<text x="740.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">8</text>
+<text x="830.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">9</text>
+<text x="920.00" y="478.00" font-size="18" fill="#4a6272" text-anchor="middle" font-weight="400">10</text>
+<line x1="110.00" x2="200.00" y1="269.00" y2="288.00" stroke="#00796e" stroke-width="3.2"/>
+<line x1="200.00" x2="290.00" y1="288.00" y2="307.00" stroke="#00796e" stroke-width="3.2"/>
+<line x1="290.00" x2="380.00" y1="307.00" y2="326.00" stroke="#00796e" stroke-width="3.2"/>
+<line x1="380.00" x2="470.00" y1="326.00" y2="345.00" stroke="#00796e" stroke-width="3.2"/>
+<line x1="470.00" x2="560.00" y1="345.00" y2="364.00" stroke="#00796e" stroke-width="3.2"/>
+<line x1="560.00" x2="650.00" y1="364.00" y2="383.00" stroke="#00796e" stroke-width="3.2"/>
+<line x1="650.00" x2="740.00" y1="383.00" y2="402.00" stroke="#00796e" stroke-width="3.2"/>
+<line x1="740.00" x2="830.00" y1="402.00" y2="421.00" stroke="#00796e" stroke-width="3.2"/>
+<line x1="830.00" x2="920.00" y1="421.00" y2="440.00" stroke="#00796e" stroke-width="3.2"/>
+<circle cx="200.00" cy="288.00" r="4.8" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="290.00" cy="307.00" r="4.8" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="380.00" cy="326.00" r="4.8" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="470.00" cy="345.00" r="4.8" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="560.00" cy="364.00" r="4.8" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="650.00" cy="383.00" r="4.8" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="740.00" cy="402.00" r="4.8" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="830.00" cy="421.00" r="4.8" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle cx="920.00" cy="440.00" r="4.8" fill="white" stroke="#00796e" stroke-width="2.6"/>
+<circle data-period="1" cx="110.00" cy="269.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="2" cx="200.00" cy="288.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="3" cx="290.00" cy="307.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="4" cx="380.00" cy="326.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="5" cx="470.00" cy="345.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="6" cx="560.00" cy="364.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="7" cx="650.00" cy="383.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="8" cx="740.00" cy="402.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="9" cx="830.00" cy="421.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<circle data-period="10" cx="920.00" cy="440.00" r="10" fill="none" stroke="#00796e" stroke-width="3" opacity="0"/>
+<text x="952.00" y="447.00" font-size="20" fill="#00796e" text-anchor="start" font-weight="700">收敛</text>
+<text x="1156.00" y="447.00" font-size="23" fill="#00796e" text-anchor="end" font-weight="700">1</text>
+<line x1="110.00" x2="200.00" y1="269.00" y2="269.00" stroke="#2859b2" stroke-width="3.2"/>
+<line x1="200.00" x2="290.00" y1="269.00" y2="269.00" stroke="#2859b2" stroke-width="3.2"/>
+<line x1="290.00" x2="380.00" y1="269.00" y2="269.00" stroke="#2859b2" stroke-width="3.2"/>
+<line x1="380.00" x2="470.00" y1="269.00" y2="269.00" stroke="#2859b2" stroke-width="3.2"/>
+<line x1="470.00" x2="560.00" y1="269.00" y2="269.00" stroke="#2859b2" stroke-width="3.2"/>
+<line x1="560.00" x2="650.00" y1="269.00" y2="269.00" stroke="#2859b2" stroke-width="3.2"/>
+<line x1="650.00" x2="740.00" y1="269.00" y2="269.00" stroke="#2859b2" stroke-width="3.2"/>
+<line x1="740.00" x2="830.00" y1="269.00" y2="269.00" stroke="#2859b2" stroke-width="3.2"/>
+<line x1="830.00" x2="920.00" y1="269.00" y2="269.00" stroke="#2859b2" stroke-width="3.2"/>
+<circle cx="200.00" cy="269.00" r="4.8" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="290.00" cy="269.00" r="4.8" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="380.00" cy="269.00" r="4.8" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="470.00" cy="269.00" r="4.8" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="560.00" cy="269.00" r="4.8" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="650.00" cy="269.00" r="4.8" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="740.00" cy="269.00" r="4.8" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="830.00" cy="269.00" r="4.8" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle cx="920.00" cy="269.00" r="4.8" fill="white" stroke="#2859b2" stroke-width="2.6"/>
+<circle data-period="1" cx="110.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="2" cx="200.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="3" cx="290.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="4" cx="380.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="5" cx="470.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="6" cx="560.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="7" cx="650.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="8" cx="740.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="9" cx="830.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<circle data-period="10" cx="920.00" cy="269.00" r="10" fill="none" stroke="#2859b2" stroke-width="3" opacity="0"/>
+<text x="952.00" y="276.00" font-size="20" fill="#2859b2" text-anchor="start" font-weight="700">等幅</text>
+<text x="1156.00" y="276.00" font-size="23" fill="#2859b2" text-anchor="end" font-weight="700">512</text>
+<line x1="110.00" x2="200.00" y1="269.00" y2="257.89" stroke="#bd4e20" stroke-width="3.2"/>
+<line x1="200.00" x2="290.00" y1="257.89" y2="246.77" stroke="#bd4e20" stroke-width="3.2"/>
+<line x1="290.00" x2="380.00" y1="246.77" y2="235.66" stroke="#bd4e20" stroke-width="3.2"/>
+<line x1="380.00" x2="470.00" y1="235.66" y2="224.54" stroke="#bd4e20" stroke-width="3.2"/>
+<line x1="470.00" x2="560.00" y1="224.54" y2="213.43" stroke="#bd4e20" stroke-width="3.2"/>
+<line x1="560.00" x2="650.00" y1="213.43" y2="202.31" stroke="#bd4e20" stroke-width="3.2"/>
+<line x1="650.00" x2="740.00" y1="202.31" y2="191.20" stroke="#bd4e20" stroke-width="3.2"/>
+<line x1="740.00" x2="830.00" y1="191.20" y2="180.09" stroke="#bd4e20" stroke-width="3.2"/>
+<line x1="830.00" x2="920.00" y1="180.09" y2="168.97" stroke="#bd4e20" stroke-width="3.2"/>
+<circle cx="200.00" cy="257.89" r="4.8" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="290.00" cy="246.77" r="4.8" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="380.00" cy="235.66" r="4.8" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="470.00" cy="224.54" r="4.8" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="560.00" cy="213.43" r="4.8" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="650.00" cy="202.31" r="4.8" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="740.00" cy="191.20" r="4.8" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="830.00" cy="180.09" r="4.8" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle cx="920.00" cy="168.97" r="4.8" fill="white" stroke="#bd4e20" stroke-width="2.6"/>
+<circle data-period="1" cx="110.00" cy="269.00" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="2" cx="200.00" cy="257.89" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="3" cx="290.00" cy="246.77" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="4" cx="380.00" cy="235.66" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="5" cx="470.00" cy="224.54" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="6" cx="560.00" cy="213.43" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="7" cx="650.00" cy="202.31" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="8" cx="740.00" cy="191.20" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="9" cx="830.00" cy="180.09" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<circle data-period="10" cx="920.00" cy="168.97" r="10" fill="none" stroke="#bd4e20" stroke-width="3" opacity="0"/>
+<text x="952.00" y="175.97" font-size="20" fill="#bd4e20" text-anchor="start" font-weight="700">发散</text>
+<text x="1156.00" y="175.97" font-size="23" fill="#bd4e20" text-anchor="end" font-weight="700">19,683</text>
+<circle cx="110.00" cy="269.00" r="5" fill="white" stroke="#142f40" stroke-width="2.6"/>
+</svg>

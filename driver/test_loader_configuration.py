@@ -140,6 +140,8 @@ def test_missing_conditions_fractional_starts_and_zero_capacity_do_not_publish()
     result = candidate(base, fractional)
     assert result.status == "infeasible" and "multiples[1]" in result.conflicts
     assert result.world is None
+    assert fractional.status == "solved" and fractional.multiples[1] == Fraction(301, 200)
+    assert fractional.signed_status == "not_run" and fractional.signed_output == {}
     result = candidate(base, solution, mill_capacity=0)
     assert result.status == "resource_gap" and result.world is None
     assert "capacity[1]" in result.conflicts

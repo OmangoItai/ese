@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-SECTIONS = ("docs", "design", "research", "tools")
+SECTIONS = ("docs", "research", "tools")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 LINK = re.compile(r"""\]\((<[^>]+>|[^)\s]+)(?:\s+["'][^)]*["'])?\)|(?:href|src)=["']([^"']+)["']""")
 HEADING = re.compile(r"^#{1,6} +(.*)$")
@@ -73,9 +73,10 @@ def check_readme(root: Path, *, sync=False):
     """Keep the inline translation in sync and return the line where English starts."""
     home = root / "README.md"
     text = home.read_text(encoding="utf-8")
-    title, intro, sections = text.partition("\n\n" + ZH_SECTION)
+    # The title, introduction and cover image are shared by both languages.
+    preface, intro, sections = text.partition("\n\n" + ZH_SECTION)
     current, divider, english = sections.partition("\n</details>\n\n" + EN_SECTION)
-    if (not intro or "\n" in title or not divider or not english.endswith("\n</details>\n")
+    if (not intro or not preface.startswith("# ") or not divider or not english.endswith("\n</details>\n")
             or text.count('<details name="ese-language"') != 2):
         raise ValueError("README.md: expected inline 简体中文 and English sections, English open")
 
@@ -86,8 +87,8 @@ def check_readme(root: Path, *, sync=False):
     if current != chinese:
         if not sync:
             raise ValueError("README.md: stale Chinese section, run tools/check_docs.py --sync-readme")
-        home.write_text(title + intro + chinese + divider + english, encoding="utf-8", newline="\n")
-    return (title + intro + chinese + divider).count("\n") + 1
+        home.write_text(preface + intro + chinese + divider + english, encoding="utf-8", newline="\n")
+    return (preface + intro + chinese + divider).count("\n") + 1
 
 
 def check_links(root: Path):

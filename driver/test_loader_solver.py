@@ -4,9 +4,9 @@ from fractions import Fraction
 
 import pytest
 
-from ese.loader import ValidationError, World
+from ese.loader import (FirmPlan, ValidationError, World, configure_industry,
+                        industry_inputs, solve_industry)
 from ese.loader.industry_checks import Capacity, FinalUse, IndustryInputs, Recipe, Start
-from ese.loader.solver import industry_inputs, solve_industry
 
 
 def chain(**changes):
@@ -53,14 +53,90 @@ def test_cycle_of_two_intermediate_goods():
     assert result.consumption == {2: Fraction(8, 7), 3: Fraction(18, 7)}
 
 
+def _balance_world(*goods):
+    base = World(seed=42, precision=0, rate_precision=6, pay_period=1,
+                 tax_ratio=(0, 1), initial_mi=dict.fromkeys(goods, 1))
+    base.bank(money=0, stock={})
+    base.government(money=0, stock={})
+    for good in goods:
+        base.good(good, delivery=0)
+    return base
+
+
+def _check_diagnosis(base, result, conflict, status, expected):
+    assert result.status == "infeasible" and result.conflicts == (conflict,)
+    assert result.output == result.consumption == result.multiples == {}
+    assert result.signed_status == status
+    assert list(result.signed_output.items()) == list(expected.items())
+    assert all(isinstance(q, Fraction) for q in result.signed_output.values())
+    with pytest.raises(TypeError):
+        result.signed_output[2] = 0
+    with pytest.raises(AttributeError):
+        result.signed_status = "not_run"
+    firms = {r: FirmPlan(str(r), 1, 1, 0, {}, 0, ()) for r in result.paths.values()}
+    candidate = configure_industry(base, result, firms=firms, schedule=(), rounding="ceil")
+    assert candidate.status == "infeasible" and candidate.conflicts == result.conflicts
+    assert candidate.world is None and not candidate.batches
+
+
 def test_singular_balance_distinguishes_a_feasible_family_from_a_contradiction():
-    data = chain(recipes={0: Recipe({3: 1}, {2: 1}, 1, 1),
-                          1: Recipe({2: 1}, {3: 1}, 1, 1)},
-                 closing_on_hand={2: 1, 3: 0})
+    base = _balance_world("a", "b")
+    base.recipe({"b": 1}, {"a": 1}, workers=1, duration=1)
+    base.recipe({"a": 1}, {"b": 1}, workers=1, duration=1)
+    data = industry_inputs(base, period=(1, 6), opening={2: 3, 3: 0},
+                           closing_on_hand={2: 1, 3: 0})
     result = solve_industry(data, final_demand={2: 0, 3: 2})
-    assert result.status == "solved"
-    assert result.output[3] == result.output[2] + 2 and result.output[2] >= 0
-    assert solve_industry(data, final_demand={2: 0, 3: 3}).status == "infeasible"
+    assert result.status == "solved" and result.output == {2: 0, 3: 2}
+    assert result.signed_status == "not_run" and result.signed_output == {}
+    impossible = solve_industry(data, final_demand={2: 0, 3: 3})
+    _check_diagnosis(base, impossible, "balance[3]", "inconsistent", {})
+
+
+def test_signed_family_zeroes_free_variables_in_good_id_order():
+    base = _balance_world("a", "b", "c")
+    base.recipe({"b": 1}, {"a": 1}, workers=1, duration=1)
+    base.recipe({"a": 1}, {"b": 1}, workers=1, duration=1)
+    base.recipe({}, {"c": 1}, workers=1, duration=1)
+    data = industry_inputs(base, period=(1, 6), opening={2: 3, 3: 0, 4: 1},
+                           closing_on_hand={2: 1, 3: 0, 4: 0})
+    result = solve_industry(replace(data, goods=(4, 3, 2)), final_demand={4: 0, 3: 2, 2: 0})
+    _check_diagnosis(base, result, "balance[4]", "multiple", {2: -2, 3: 0, 4: -1})
+    x = result.signed_output
+    assert (x[2] - x[3], x[3] - x[2], x[4]) == (-2, 2, -1)
+
+
+def test_signed_solution_swaps_rows_when_first_coefficient_is_zero():
+    base = _balance_world("a", "b")
+    base.recipe({"a": 1, "b": 1}, {"a": 1}, workers=1, duration=1)
+    base.recipe({"a": 1}, {"b": 2}, workers=1, duration=1)
+    data = industry_inputs(base, period=(1, 6), opening={2: 1, 3: 0},
+                           closing_on_hand={2: 0, 3: 0})
+    result = solve_industry(data, final_demand={2: 0, 3: 3})
+    _check_diagnosis(base, result, "balance[3]", "unique", {2: -1, 3: 2})
+    x = result.signed_output
+    assert (x[2] - x[2] - x[3] / 2, x[3] - x[2]) == (-1, 3)
+
+
+def test_signed_grain_solution_is_exact_and_cleared_after_demand_change():
+    base = _balance_world("grain")
+    base.recipe({"grain": 1}, {"grain": 5}, workers=1, duration=1)
+    data = industry_inputs(base, period=(1, 6), opening={2: 100}, closing_on_hand={2: 20})
+    for demand, expected in [(60, -25), (79, Fraction(-5, 4))]:
+        result = solve_industry(data, final_demand={2: demand})
+        _check_diagnosis(base, result, "balance[2]", "unique", {2: expected})
+        x = result.signed_output[2]
+        assert 100 + x - x / 5 - demand == 20
+    adjusted = solve_industry(data, final_demand={2: 80})
+    assert adjusted.status == "solved" and adjusted.output == {2: 0}
+    assert adjusted.signed_status == "not_run" and adjusted.signed_output == {}
+
+
+def test_signed_solution_enforces_digit_limit_after_division():
+    data = IndustryInputs((2,), {0: Recipe({2: 1}, {2: 5}, 1, 1)}, period=(1, 6),
+                          precision=0, opening={2: 1}, closing_on_hand={2: 0})
+    # Both demand and RHS fit. Dividing the negative RHS by 4/5 exceeds the limit.
+    with pytest.raises(ValidationError, match="NUMERIC balance"):
+        solve_industry(data, final_demand={2: Fraction(1, 10**4096 - 1)})
 
 
 def test_negative_output_cannot_be_clamped_to_zero():
@@ -120,6 +196,7 @@ def test_no_implicit_allocation_of_co_products():
 def test_missing_is_not_zero_or_infeasible(changes, options):
     result = solve_industry(chain(**changes), **options)
     assert result.status == "missing" and result.missing
+    assert result.signed_status == "not_run" and result.signed_output == {}
 
 
 def test_capacity_gap_preserves_unconstrained_demand_and_output():
@@ -127,6 +204,7 @@ def test_capacity_gap_preserves_unconstrained_demand_and_output():
     result = solve_industry(data, final_demand={2: 0, 3: 4})
     assert result.status == "resource_gap"
     assert result.output == {2: 6, 3: 4} and result.capacity_gaps == {2: 3}
+    assert result.signed_status == "not_run" and result.signed_output == {}
 
 
 @pytest.mark.parametrize("arrival,status", [(3, "solved"), (4, "resource_gap")])

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="234"
+     viewBox="0 0 1120 234" role="img" fill="#14343d"
+     font-family="system-ui, Microsoft YaHei, PingFang SC, sans-serif"
+     style="font-variant-numeric:tabular-nums">
+<title>农业和制造业的全年未治理排放量</title>
+<desc>农业排放 50 克，制造业排放 10 克，合计 60 克。</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<g font-size="26" font-weight="700">
+  <text x="32" y="42">农业和制造业的全年未治理排放量</text>
+  <text x="1088" y="42" text-anchor="end">合计 60 克</text>
+</g>
+<text x="32" y="76" font-size="17" fill="#49636d">两部门排放同一种固体污染物。核算包括生产中间品的排放，不计家庭直接排放。</text>
+<line x1="32" y1="98" x2="1088" y2="98" stroke="#dae4e7"/>
+<g font-size="20" font-weight="700">
+  <g fill="#08796b">
+    <rect x="32" y="122" width="880.00" height="44"/>
+    <text x="32" y="201">农业 50 克（83.3%）</text>
+  </g>
+  <g fill="#bf4d23">
+    <rect x="912.00" y="122" width="176.00" height="44"/>
+    <text x="1088" y="201" text-anchor="end">制造业 10 克（16.7%）</text>
+  </g>
+</g>
+</svg>

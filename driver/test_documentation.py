@@ -13,12 +13,13 @@ def test_delivered_links():
     check_docs.check_links(check_docs.ROOT)
 
 
-def test_readme_language_switch_and_sync(tmp_path, capfd):
+@pytest.mark.parametrize("preface", ["# ESE", "# ESE\n\n简介\n\n![封面](cover.png)"])
+def test_readme_language_switch_and_sync(tmp_path, capfd, preface):
     home = tmp_path / "README.md"
     source = tmp_path / "README.zh-CN.md"
     chinese = "```python\nprint('zh')\n```\n"
     english = "```python\nprint('en')\n```\n"
-    original = (f"# ESE\n\n{check_docs.ZH_SECTION}旧稿\n\n</details>\n\n"
+    original = (f"{preface}\n\n{check_docs.ZH_SECTION}旧稿\n\n</details>\n\n"
                 f"{check_docs.EN_SECTION}{english}\n</details>\n")
     home.write_text(original, encoding="utf-8")
     source.write_text("# ESE\n\n[English](README.md) · **简体中文**\n\n" + chinese, encoding="utf-8")

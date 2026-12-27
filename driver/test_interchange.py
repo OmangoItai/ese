@@ -1,4 +1,4 @@
-"""Each v9 example in design/kernel/encoding.md is an interchange contract."""
+"""Each v9 example in docs/design/kernel/encoding.md is an interchange contract."""
 from hashlib import sha256
 from inspect import getsource
 import json
@@ -11,7 +11,7 @@ from ese_driver import decide, kernel, run
 from test_native import execute
 from tick_runner import TickRunner, build_world
 
-CHECKPOINT = Path(__file__).resolve().parents[1] / "design/vectors/small-v9-t1.json"
+CHECKPOINT = Path(__file__).resolve().parents[1] / "docs/design/vectors/small-v9-t1.json"
 OPTIONS = dict(mode="central", seed=42, mi_period=2, mi_noise="0.05", gi_noise="0.05")
 HASHES = [
     "439fff4e2ed8d0afe598b5c5867598ec49f266250e35f443b952e051a2be5704",

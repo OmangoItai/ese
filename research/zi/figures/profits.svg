@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="580" viewBox="0 0 1120 580" role="img" font-family="system-ui, Microsoft YaHei, PingFang SC, sans-serif" style="font-variant-numeric:tabular-nums">
+<title>买卖双方的累计亏损</title><desc>按市场和组别汇总六个种子的逐笔亏损。只计亏损额的绝对值，盈利不抵扣亏损。</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="30.00" y="42.00" fill="#14343d" text-anchor="start" font-size="26" font-weight="700">买卖双方的累计亏损</text>
+<text x="30.00" y="76.00" fill="#49636d" text-anchor="start" font-size="17" font-weight="400">按市场和组别汇总六个种子的逐笔亏损。只计亏损额的绝对值，盈利不抵扣亏损。</text>
+<line x1="30.00" y1="98.00" x2="1090.00" y2="98.00" stroke="#dae4e7" stroke-width="1"/>
+<rect x="746.00" y="27.00" width="16.00" height="16.00" fill="#275dcc"/>
+<text x="771.00" y="41.00" fill="#14343d" text-anchor="start" font-size="17" font-weight="400">买方</text>
+<rect x="930.00" y="27.00" width="16.00" height="16.00" fill="#954c98"/>
+<text x="955.00" y="41.00" fill="#14343d" text-anchor="start" font-size="17" font-weight="400">卖方</text>
+<text x="33.00" y="135.00" fill="#49636d" text-anchor="start" font-size="17" font-weight="400">市场</text>
+<text x="105.00" y="135.00" fill="#49636d" text-anchor="start" font-size="17" font-weight="400">组别</text>
+<text x="188.00" y="135.00" fill="#49636d" text-anchor="start" font-size="17" font-weight="400">累计亏损（货币单位）</text>
+<text x="846.00" y="135.00" fill="#49636d" text-anchor="end" font-size="17" font-weight="400">买方</text>
+<text x="960.00" y="135.00" fill="#49636d" text-anchor="end" font-size="17" font-weight="400">卖方</text>
+<text x="1085.00" y="135.00" fill="#49636d" text-anchor="end" font-size="17" font-weight="400">合计</text>
+<line x1="188.00" y1="153.00" x2="188.00" y2="528.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="188.00" y="555.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">0</text>
+<line x1="298.80" y1="153.00" x2="298.80" y2="528.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="298.80" y="555.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">3,000</text>
+<line x1="409.60" y1="153.00" x2="409.60" y2="528.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="409.60" y="555.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">6,000</text>
+<line x1="520.40" y1="153.00" x2="520.40" y2="528.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="520.40" y="555.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">9,000</text>
+<line x1="631.20" y1="153.00" x2="631.20" y2="528.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="631.20" y="555.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">12,000</text>
+<line x1="742.00" y1="153.00" x2="742.00" y2="528.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="742.00" y="555.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">15,000</text>
+<text x="50.00" y="204.00" fill="#14343d" text-anchor="middle" font-size="20" font-weight="700">A</text>
+<text x="105.00" y="184.00" fill="#bf4d23" text-anchor="start" font-size="17" font-weight="700">ZI-U</text>
+<rect x="188.00" y="167.00" width="221.67" height="22.00" fill="#275dcc"/>
+<rect x="409.67" y="167.00" width="73.13" height="22.00" fill="#954c98"/>
+<text x="846.00" y="184.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">6,002</text>
+<text x="960.00" y="184.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">1,980</text>
+<text x="1085.00" y="184.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="700">7,982</text>
+<text x="105.00" y="224.00" fill="#08796b" text-anchor="start" font-size="17" font-weight="700">ZI-C</text>
+<text x="846.00" y="224.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">0</text>
+<text x="960.00" y="224.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">0</text>
+<text x="1085.00" y="224.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="700">0</text>
+<line x1="30.00" y1="246.00" x2="1090.00" y2="246.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="50.00" y="300.00" fill="#14343d" text-anchor="middle" font-size="20" font-weight="700">B</text>
+<text x="105.00" y="280.00" fill="#bf4d23" text-anchor="start" font-size="17" font-weight="700">ZI-U</text>
+<rect x="188.00" y="263.00" width="240.03" height="22.00" fill="#275dcc"/>
+<rect x="428.03" y="263.00" width="59.76" height="22.00" fill="#954c98"/>
+<text x="846.00" y="280.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">6,499</text>
+<text x="960.00" y="280.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">1,618</text>
+<text x="1085.00" y="280.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="700">8,117</text>
+<text x="105.00" y="320.00" fill="#08796b" text-anchor="start" font-size="17" font-weight="700">ZI-C</text>
+<text x="846.00" y="320.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">0</text>
+<text x="960.00" y="320.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">0</text>
+<text x="1085.00" y="320.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="700">0</text>
+<line x1="30.00" y1="342.00" x2="1090.00" y2="342.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="50.00" y="396.00" fill="#14343d" text-anchor="middle" font-size="20" font-weight="700">C</text>
+<text x="105.00" y="376.00" fill="#bf4d23" text-anchor="start" font-size="17" font-weight="700">ZI-U</text>
+<rect x="188.00" y="359.00" width="79.15" height="22.00" fill="#275dcc"/>
+<rect x="267.15" y="359.00" width="84.43" height="22.00" fill="#954c98"/>
+<text x="846.00" y="376.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">2,143</text>
+<text x="960.00" y="376.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">2,286</text>
+<text x="1085.00" y="376.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="700">4,429</text>
+<text x="105.00" y="416.00" fill="#08796b" text-anchor="start" font-size="17" font-weight="700">ZI-C</text>
+<text x="846.00" y="416.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">0</text>
+<text x="960.00" y="416.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">0</text>
+<text x="1085.00" y="416.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="700">0</text>
+<line x1="30.00" y1="438.00" x2="1090.00" y2="438.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="50.00" y="492.00" fill="#14343d" text-anchor="middle" font-size="20" font-weight="700">D</text>
+<text x="105.00" y="472.00" fill="#bf4d23" text-anchor="start" font-size="17" font-weight="700">ZI-U</text>
+<rect x="188.00" y="455.00" width="14.81" height="22.00" fill="#275dcc"/>
+<rect x="202.81" y="455.00" width="421.22" height="22.00" fill="#954c98"/>
+<text x="846.00" y="472.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">401</text>
+<text x="960.00" y="472.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">11,405</text>
+<text x="1085.00" y="472.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="700">11,806</text>
+<text x="105.00" y="512.00" fill="#08796b" text-anchor="start" font-size="17" font-weight="700">ZI-C</text>
+<text x="846.00" y="512.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">0</text>
+<text x="960.00" y="512.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="400">0</text>
+<text x="1085.00" y="512.00" fill="#14343d" text-anchor="end" font-size="17" font-weight="700">0</text>
+</svg>

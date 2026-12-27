@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="378" viewBox="0 0 1200 378" role="img" aria-labelledby="title description" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" style="font-variant-numeric:tabular-nums">
+<title id="title">首笔成交单价提高 2，下一期的量价怎样变化？</title><desc id="description">只改变第一期成交价，成交量仍为 33,280 件。下图为第二期干预值减去各组原值。</desc>
+<rect width="1200" height="100%" fill="#fff"/>
+<text x="32.00" y="48.00" font-size="30" fill="#142f40" text-anchor="start" font-weight="700">首笔成交单价提高 2，下一期的量价怎样变化？</text>
+<text x="32.00" y="84.00" font-size="18" fill="#4a6272" text-anchor="start" font-weight="400">只改变第一期成交价，成交量仍为 33,280 件。下图为第二期干预值减去各组原值。</text>
+<line x1="32.00" x2="1168.00" y1="108.00" y2="108.00" stroke="#dce5ea" stroke-width="1"/>
+<text x="570.00" y="153.00" font-size="18" fill="#142f40" text-anchor="end" font-weight="700">成交单价变化（货币单位／件）</text>
+<text x="630.00" y="153.00" font-size="18" fill="#142f40" text-anchor="start" font-weight="700">交付数量变化（件）</text>
+<line x1="600.00" x2="600.00" y1="174.00" y2="351.00" stroke="#4a6272" stroke-width="1.4"/>
+<text x="36.00" y="212.00" font-size="20" fill="#00796e" text-anchor="start" font-weight="700">收敛</text>
+<text x="106.00" y="212.00" font-size="16" fill="#4a6272" text-anchor="start" font-weight="400">r = 0.5</text>
+<line x1="598.00" x2="487.00" y1="206.00" y2="206.00" stroke="#00796e" stroke-width="17"/>
+<text x="473.00" y="213.00" font-size="20" fill="#00796e" text-anchor="end" font-weight="700">-1</text>
+<line x1="602.00" x2="713.00" y1="206.00" y2="206.00" stroke="#00796e" stroke-width="17"/>
+<text x="727.00" y="213.00" font-size="20" fill="#00796e" text-anchor="start" font-weight="700">+1</text>
+<text x="36.00" y="269.00" font-size="20" fill="#2859b2" text-anchor="start" font-weight="700">等幅</text>
+<text x="106.00" y="269.00" font-size="16" fill="#4a6272" text-anchor="start" font-weight="400">r = 1</text>
+<line x1="598.00" x2="374.00" y1="263.00" y2="263.00" stroke="#2859b2" stroke-width="17"/>
+<text x="360.00" y="270.00" font-size="20" fill="#2859b2" text-anchor="end" font-weight="700">-2</text>
+<line x1="602.00" x2="826.00" y1="263.00" y2="263.00" stroke="#2859b2" stroke-width="17"/>
+<text x="840.00" y="270.00" font-size="20" fill="#2859b2" text-anchor="start" font-weight="700">+2</text>
+<text x="36.00" y="326.00" font-size="20" fill="#bd4e20" text-anchor="start" font-weight="700">发散</text>
+<text x="106.00" y="326.00" font-size="16" fill="#4a6272" text-anchor="start" font-weight="400">r = 1.5</text>
+<line x1="598.00" x2="261.00" y1="320.00" y2="320.00" stroke="#bd4e20" stroke-width="17"/>
+<text x="247.00" y="327.00" font-size="20" fill="#bd4e20" text-anchor="end" font-weight="700">-3</text>
+<line x1="602.00" x2="939.00" y1="320.00" y2="320.00" stroke="#bd4e20" stroke-width="17"/>
+<text x="953.00" y="327.00" font-size="20" fill="#bd4e20" text-anchor="start" font-weight="700">+3</text>
+</svg>

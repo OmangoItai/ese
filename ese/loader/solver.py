@@ -49,6 +49,8 @@ class IndustrySolution:
     capacity_gaps: Mapping[int, Fraction] = field(default_factory=_freeze)
     industry: IndustryReport | None = None
     model: IndustryInputs | None = None
+    signed_status: Literal["not_run", "unique", "multiple", "inconsistent"] = "not_run"
+    signed_output: Mapping[int, Fraction] = field(default_factory=_freeze)
 
 
 def industry_inputs(world, *, period=None, opening=None, closing_on_hand=None,
@@ -80,6 +82,32 @@ def _paths(data, selected, missing):
             fail("SCHEMA", "固定生产路径暂不支持联产", field_path=f"paths[{g}]")
         paths[g] = r
     return paths
+
+
+def _balance(data, paths, demand):
+    """Build I - A and the net demand in ascending good ID order."""
+    rows = {g: {g: Fraction(1)} for g in paths}
+    rhs = {}
+    for g in paths:
+        use = _bounded(demand[g] + _bounded(data.closing_on_hand[g]))
+        rhs[g] = _bounded(use - _bounded(data.opening[g]))
+    for j, r in paths.items():
+        recipe = data.recipes[r]
+        for g, qty in recipe.inputs.items():
+            rows[g][j] = rows[g].get(j, 0) - Fraction(qty, recipe.outputs[j])
+    return rows, rhs
+
+
+def _eliminate(row, rhs, factor, line, pivot_rhs):
+    """Subtract a scaled pivot equation, keeping the row sparse."""
+    rhs = _bounded(rhs - _bounded(factor * pivot_rhs))
+    for j, v in line.items():
+        value = _bounded(row.get(j, 0) - _bounded(factor * v))
+        if value:
+            row[j] = value
+        else:
+            row.pop(j, None)
+    return rhs
 
 
 def _feasible(rows, rhs):
@@ -123,13 +151,49 @@ def _feasible(rows, rhs):
             if enter not in row:
                 continue
             factor = row.pop(enter)
-            rhs[g] = _bounded(rhs[g] - _bounded(factor * rhs[pivot]))
-            for j, v in line.items():
-                value = _bounded(row.get(j, 0) - _bounded(factor * v))
-                if value:
-                    row[j] = value
-                else:
-                    row.pop(j, None)
+            rhs[g] = _eliminate(row, rhs[g], factor, line, rhs[pivot])
+
+
+def _residual(row, rhs, output):
+    for j, value in row.items():
+        rhs = _bounded(rhs - _bounded(value * output[j]))
+    return rhs
+
+
+def _signed_balance(rows, rhs):
+    """Solve the original equations after phase I proves infeasibility."""
+    matrix = [(row.copy(), rhs[g]) for g, row in rows.items()]
+    pivots = []
+    for j in rows:
+        k = len(pivots)
+        pivot = next((i for i in range(k, len(matrix)) if matrix[i][0].get(j)), None)
+        if pivot is None:
+            continue
+        matrix[k], matrix[pivot] = matrix[pivot], matrix[k]
+        line, b = matrix[k]
+        pivots.append(j)
+        for i in range(k + 1, len(matrix)):
+            row, value = matrix[i]
+            if row.get(j):
+                factor = _bounded(row[j] / line[j])
+                matrix[i] = row, _eliminate(row, value, factor, line, b)
+
+    if any(b for _, b in matrix[len(pivots):]):
+        return "inconsistent", {}
+
+    # Free variables stay zero. Back-substitute only the pivot columns.
+    output = dict.fromkeys(rows, Fraction(0))
+    for k in reversed(range(len(pivots))):
+        j = pivots[k]
+        row, b = matrix[k]
+        divisor = row.pop(j)
+        output[j] = _bounded(_residual(row, b, output) / divisor)
+
+    if any(_residual(row, rhs[g], output) for g, row in rows.items()):
+        fail("INTERNAL", "带符号解未通过原方程核对", field_path="balance")
+    if not any(x < 0 for x in output.values()):
+        fail("INTERNAL", "带符号解与非负可行性判定矛盾", field_path="balance")
+    return ("unique" if len(pivots) == len(rows) else "multiple"), output
 
 
 def _schedule_conflicts(report, schedule, population, output, demand, multiples):
@@ -162,7 +226,8 @@ def solve_industry(data: IndustryInputs, *, final_demand=None, per_capita=None,
 
     Give every good an explicit demand (including zeros) and both inventory
     targets. Only a unique single-output recipe can be inferred. Capacity and
-    schedule, if provided, are checked *after* solving the unconstrained balance.
+    schedule, if provided, are checked after finding a nonnegative solution.
+    If none exists, signed_output is diagnostic only and cannot size firms.
     """
     # Resolve eligible firms through the same product and batch intersections
     # used at build time, without executing the schedule twice.
@@ -203,21 +268,13 @@ def solve_industry(data: IndustryInputs, *, final_demand=None, per_capita=None,
     if per_capita is not None:
         demand = {g: _bounded(q * data.population) for g, q in demand.items()}
 
-    # Rows are goods consumed, columns are goods produced. Normalize each
-    # recipe by its own output, so multiples and output may differ.
-    rows = {g: {g: Fraction(1)} for g in paths}
-    rhs = {}
-    for g in paths:
-        use = _bounded(demand[g] + _bounded(data.closing_on_hand[g]))
-        rhs[g] = _bounded(use - _bounded(data.opening[g]))
-    for j, r in paths.items():
-        recipe = data.recipes[r]
-        for g, qty in recipe.inputs.items():
-            rows[g][j] = rows[g].get(j, 0) - Fraction(qty, recipe.outputs[j])
-    output, conflicts = _feasible(rows, rhs)
+    output, conflicts = _feasible(*_balance(data, paths, demand))
     if output is None:
+        # Phase I mutates its tableau. Rebuild only on the infeasible path.
+        signed_status, signed_output = _signed_balance(*_balance(data, paths, demand))
         return IndustrySolution("infeasible", conflicts=conflicts, paths=_freeze(paths),
-                                final_demand=_freeze(demand))
+                                final_demand=_freeze(demand), signed_status=signed_status,
+                                signed_output=_freeze(signed_output))
 
     consumption = dict.fromkeys(paths, Fraction(0))
     multiples, gaps = {}, {}

@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="538" viewBox="0 0 1120 538" role="img" font-family="system-ui, Microsoft YaHei, PingFang SC, sans-serif" style="font-variant-numeric:tabular-nums">
+<title>相同种子下的配置效率</title><desc>横轴为配置效率（%），每行连接同一种子的两次观测。圆点略靠上，方块略靠下，便于区分相同或接近的数值。</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="30.00" y="42.00" fill="#14343d" text-anchor="start" font-size="26" font-weight="700">相同种子下的配置效率</text>
+<text x="30.00" y="76.00" fill="#49636d" text-anchor="start" font-size="17" font-weight="400">横轴为配置效率（%），每行连接同一种子的两次观测。圆点略靠上，方块略靠下，便于区分相同或接近的数值。</text>
+<line x1="30.00" y1="98.00" x2="1090.00" y2="98.00" stroke="#dae4e7" stroke-width="1"/>
+<circle cx="754.00" cy="35.00" r="6" fill="#bf4d23"/>
+<text x="771.00" y="41.00" fill="#14343d" text-anchor="start" font-size="17" font-weight="400">ZI-U  允许亏本</text>
+<rect x="932.00" y="29.00" width="12.00" height="12.00" fill="#08796b"/>
+<text x="955.00" y="41.00" fill="#14343d" text-anchor="start" font-size="17" font-weight="400">ZI-C  禁止亏本</text>
+<text x="33.00" y="137.00" fill="#49636d" text-anchor="start" font-size="17" font-weight="400">种子</text>
+<rect x="25.00" y="398.00" width="1070.00" height="89.00" fill="#f1f6f7"/>
+<text x="50.00" y="177.00" fill="#49636d" text-anchor="middle" font-size="17" font-weight="400">0</text>
+<text x="50.00" y="218.00" fill="#49636d" text-anchor="middle" font-size="17" font-weight="400">1</text>
+<text x="50.00" y="259.00" fill="#49636d" text-anchor="middle" font-size="17" font-weight="400">2</text>
+<text x="50.00" y="300.00" fill="#49636d" text-anchor="middle" font-size="17" font-weight="400">3</text>
+<text x="50.00" y="341.00" fill="#49636d" text-anchor="middle" font-size="17" font-weight="400">4</text>
+<text x="50.00" y="382.00" fill="#49636d" text-anchor="middle" font-size="17" font-weight="400">5</text>
+<text x="33.00" y="432.00" fill="#14343d" text-anchor="start" font-size="17" font-weight="700">均值</text>
+<text x="213.00" y="137.00" fill="#14343d" text-anchor="middle" font-size="20" font-weight="700">市场 A</text>
+<line x1="105.00" y1="153.00" x2="105.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="105.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">40</text>
+<line x1="177.00" y1="153.00" x2="177.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="177.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">60</text>
+<line x1="249.00" y1="153.00" x2="249.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="249.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">80</text>
+<line x1="321.00" y1="153.00" x2="321.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="321.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">100</text>
+<line x1="285.00" y1="165.00" x2="321.00" y2="177.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="285.00" cy="165.00" r="5" fill="#bf4d23"/>
+<rect x="316.00" y="172.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="285.00" y1="206.00" x2="317.47" y2="218.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="285.00" cy="206.00" r="5" fill="#bf4d23"/>
+<rect x="312.47" y="213.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="285.00" y1="247.00" x2="319.24" y2="259.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="285.00" cy="247.00" r="5" fill="#bf4d23"/>
+<rect x="314.24" y="254.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="285.00" y1="288.00" x2="321.00" y2="300.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="285.00" cy="288.00" r="5" fill="#bf4d23"/>
+<rect x="316.00" y="295.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="285.00" y1="329.00" x2="321.00" y2="341.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="285.00" cy="329.00" r="5" fill="#bf4d23"/>
+<rect x="316.00" y="336.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="285.00" y1="370.00" x2="321.00" y2="382.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="285.00" cy="370.00" r="5" fill="#bf4d23"/>
+<rect x="316.00" y="377.00" width="10.00" height="10.00" fill="#08796b"/>
+<text x="115.00" y="472.00" fill="#bf4d23" text-anchor="start" font-size="18" font-weight="700">90.00%</text>
+<text x="311.00" y="472.00" fill="#08796b" text-anchor="end" font-size="18" font-weight="700">99.75%</text>
+<line x1="285.00" y1="420.00" x2="320.12" y2="432.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="285.00" cy="420.00" r="5" fill="#bf4d23"/>
+<rect x="315.12" y="427.00" width="10.00" height="10.00" fill="#08796b"/>
+<text x="465.00" y="137.00" fill="#14343d" text-anchor="middle" font-size="20" font-weight="700">市场 B</text>
+<line x1="357.00" y1="153.00" x2="357.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="357.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">40</text>
+<line x1="429.00" y1="153.00" x2="429.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="429.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">60</text>
+<line x1="501.00" y1="153.00" x2="501.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="501.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">80</text>
+<line x1="573.00" y1="153.00" x2="573.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="573.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">100</text>
+<line x1="537.00" y1="165.00" x2="573.00" y2="177.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="537.00" cy="165.00" r="5" fill="#bf4d23"/>
+<rect x="568.00" y="172.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="537.00" y1="206.00" x2="571.24" y2="218.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="537.00" cy="206.00" r="5" fill="#bf4d23"/>
+<rect x="566.24" y="213.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="537.00" y1="247.00" x2="571.24" y2="259.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="537.00" cy="247.00" r="5" fill="#bf4d23"/>
+<rect x="566.24" y="254.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="537.00" y1="288.00" x2="573.00" y2="300.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="537.00" cy="288.00" r="5" fill="#bf4d23"/>
+<rect x="568.00" y="295.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="537.00" y1="329.00" x2="573.00" y2="341.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="537.00" cy="329.00" r="5" fill="#bf4d23"/>
+<rect x="568.00" y="336.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="537.00" y1="370.00" x2="573.00" y2="382.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="537.00" cy="370.00" r="5" fill="#bf4d23"/>
+<rect x="568.00" y="377.00" width="10.00" height="10.00" fill="#08796b"/>
+<text x="367.00" y="472.00" fill="#bf4d23" text-anchor="start" font-size="18" font-weight="700">90.00%</text>
+<text x="563.00" y="472.00" fill="#08796b" text-anchor="end" font-size="18" font-weight="700">99.84%</text>
+<line x1="537.00" y1="420.00" x2="572.41" y2="432.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="537.00" cy="420.00" r="5" fill="#bf4d23"/>
+<rect x="567.41" y="427.00" width="10.00" height="10.00" fill="#08796b"/>
+<text x="717.00" y="137.00" fill="#14343d" text-anchor="middle" font-size="20" font-weight="700">市场 C</text>
+<line x1="609.00" y1="153.00" x2="609.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="609.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">40</text>
+<line x1="681.00" y1="153.00" x2="681.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="681.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">60</text>
+<line x1="753.00" y1="153.00" x2="753.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="753.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">80</text>
+<line x1="825.00" y1="153.00" x2="825.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="825.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">100</text>
+<line x1="741.28" y1="165.00" x2="825.00" y2="177.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="741.28" cy="165.00" r="5" fill="#bf4d23"/>
+<rect x="820.00" y="172.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="741.28" y1="206.00" x2="825.00" y2="218.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="741.28" cy="206.00" r="5" fill="#bf4d23"/>
+<rect x="820.00" y="213.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="741.28" y1="247.00" x2="825.00" y2="259.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="741.28" cy="247.00" r="5" fill="#bf4d23"/>
+<rect x="820.00" y="254.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="741.28" y1="288.00" x2="804.07" y2="300.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="741.28" cy="288.00" r="5" fill="#bf4d23"/>
+<rect x="799.07" y="295.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="741.28" y1="329.00" x2="818.02" y2="341.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="741.28" cy="329.00" r="5" fill="#bf4d23"/>
+<rect x="813.02" y="336.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="741.28" y1="370.00" x2="825.00" y2="382.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="741.28" cy="370.00" r="5" fill="#bf4d23"/>
+<rect x="820.00" y="377.00" width="10.00" height="10.00" fill="#08796b"/>
+<text x="619.00" y="472.00" fill="#bf4d23" text-anchor="start" font-size="18" font-weight="700">76.74%</text>
+<text x="815.00" y="472.00" fill="#08796b" text-anchor="end" font-size="18" font-weight="700">98.71%</text>
+<line x1="741.28" y1="420.00" x2="820.35" y2="432.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="741.28" cy="420.00" r="5" fill="#bf4d23"/>
+<rect x="815.35" y="427.00" width="10.00" height="10.00" fill="#08796b"/>
+<text x="969.00" y="137.00" fill="#14343d" text-anchor="middle" font-size="20" font-weight="700">市场 D</text>
+<line x1="861.00" y1="153.00" x2="861.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="861.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">40</text>
+<line x1="933.00" y1="153.00" x2="933.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="933.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">60</text>
+<line x1="1005.00" y1="153.00" x2="1005.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="1005.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">80</text>
+<line x1="1077.00" y1="153.00" x2="1077.00" y2="443.00" stroke="#dae4e7" stroke-width="1"/>
+<text x="1077.00" y="517.00" fill="#49636d" text-anchor="middle" font-size="15" font-weight="400">100</text>
+<line x1="892.68" y1="165.00" x2="1074.60" y2="177.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="892.68" cy="165.00" r="5" fill="#bf4d23"/>
+<rect x="1069.60" y="172.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="892.68" y1="206.00" x2="1077.00" y2="218.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="892.68" cy="206.00" r="5" fill="#bf4d23"/>
+<rect x="1072.00" y="213.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="892.68" y1="247.00" x2="1077.00" y2="259.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="892.68" cy="247.00" r="5" fill="#bf4d23"/>
+<rect x="1072.00" y="254.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="892.68" y1="288.00" x2="1077.00" y2="300.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="892.68" cy="288.00" r="5" fill="#bf4d23"/>
+<rect x="1072.00" y="295.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="892.68" y1="329.00" x2="1069.80" y2="341.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="892.68" cy="329.00" r="5" fill="#bf4d23"/>
+<rect x="1064.80" y="336.00" width="10.00" height="10.00" fill="#08796b"/>
+<line x1="892.68" y1="370.00" x2="1077.00" y2="382.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="892.68" cy="370.00" r="5" fill="#bf4d23"/>
+<rect x="1072.00" y="377.00" width="10.00" height="10.00" fill="#08796b"/>
+<text x="871.00" y="472.00" fill="#bf4d23" text-anchor="start" font-size="18" font-weight="700">48.80%</text>
+<text x="1067.00" y="472.00" fill="#08796b" text-anchor="end" font-size="18" font-weight="700">99.56%</text>
+<line x1="892.68" y1="420.00" x2="1075.40" y2="432.00" stroke="#9cb0b9" stroke-width="2"/>
+<circle cx="892.68" cy="420.00" r="5" fill="#bf4d23"/>
+<rect x="1070.40" y="427.00" width="10.00" height="10.00" fill="#08796b"/>
+</svg>
