@@ -9,7 +9,7 @@
 第 1 轮入职到第 5 轮仅计 4 轮。存款 60 可垫两期消费，银行预留一期
 工资，政府余额和交易税为零。单企现金按料款加完整周期工资确定，等于
 按初始单价核算的产值。原料只存一批，让第二次开工暴露首批补货不足。
-排程和最终使用只供 Loader 核对。规格见 docs/loader/loader-templates.md。
+排程和最终使用只供 Loader 核对。规格见 design/loader/loader-templates.md。
 """
 from collections import Counter
 from typing import NamedTuple

@@ -1,159 +1,95 @@
-# ESE — Economic Simulation Engine · 经济模拟引擎
+# ESE · Economic Simulation Engine
 
-<details name="ese-language">
-<summary><kbd>简体中文</kbd></summary>
+**English** · [简体中文](README.zh-CN.md)
 
-用 Python 定义家庭、企业、银行和政府的行为，在同一世界做[对照实验](docs/SPEC.md#4-对照实验)。
+## Can a factory run out of steel when the accounts balance?
 
-[快速开始](#快速开始) · [使用手册](docs/SPEC.md) · [架构设计](#架构设计)
+Two production plans start with the same inventories and end with 750 units of steel. Both cover six production cycles. The only change is the arrival time of the first shipment. Can the factories start their second batch on time?
 
-家庭花 20 买两件商品。按 10% 计税，政府在成交时收 2，企业在交货时收 18。
+## What the experiment shows
 
-![银行放行后，家庭付款，政府收税，企业交货并收款](docs/images/zh-CN/economy.svg)
+**A one-tick delay leaves a shortfall of 750 units.** In the industrial model, deliveries scheduled for tick 6 arrive before the factories draw their inputs. Moving that shipment to tick 7 leaves the machinery and household goods factories short on tick 6. The later delivery restores the planned balance, so the closing inventory alone hides the shortage.
 
-银行拒绝交易会怎样？[从存档另开分支](docs/SPEC.md#中断另存与分支续跑)，比较双方的库存和余额。
+| First arrival | Steel shortfall on tick 6 | Closing stock | Deviation from target |
+|---|---:|---:|---:|
+| Tick 6 | 0 | 750 | 0 |
+| Tick 7 | 750 | 750 | 0 |
 
-## 快速开始
+A second comparison holds final use at 30 per household per five-tick cycle. Gross output includes intermediate goods at each production stage. That explains the difference between the four totals below.
 
-需要 Python 3.12+、uv 和 Rust。在仓库根目录执行 `uv sync`，用 `uv run python` 运行[交易示例](docs/SPEC.md#1-运行一次)，再比较两种税率下的卖方收入。
+| Model and production network | Households | Firms | Intermediate inputs | Final use | Gross output |
+|---|---:|---:|---:|---:|---:|
+| [Small](research/loader/figures/small.svg) | 2 | 2 | 15 | 30 | 45 |
+| [Agrarian](research/loader/figures/agrarian.svg) | 100 | 20 | 24.60 | 30 | 54.60 |
+| [Industrial](research/loader/figures/industrial.svg) | 1,000 | 100 | 25.55 | 30 | 55.55 |
+| [Modern industrial](research/loader/figures/modern-industrial.svg) | 10,000 | 1,000 | 53.50 | 30 | 83.50 |
 
-```python
-# TODO 示例未测试，接上面的交易示例
-for tax in [(0, 1), (1, 10)]:
-    sim = TickRunner(dict(world, tax_ratio=tax), strategies,
-                     mode="market", runtime="hot", seed=42)
-    sim.run(2)
-    print(sim.ledger_of(3)[0]["hold"])  # 预期 20、18
+The three monetary columns use each model’s initial prices per household per cycle. These synthetic economies have different consumption baskets. The [study](research/loader/README.md) checks resources against a fixed schedule over ticks 1–30. It makes no predictions about actual trades, welfare or how firms would respond to shortages.
+
+## What you can model
+
+- [Build a world](docs/loader.md) with households, firms, a bank and a government. Set production recipes, wages, initial stocks and delivery times.
+- [Write policies](docs/examples.md) for individual agents, groups, a market or a central planner. Follow a [payment through tax and delivery](docs/quickstart.md).
+- [Compare strategies](docs/SPEC.md#4-对照实验) across seeds, branch from a saved state and reconcile transactions with the ledger. Change Python policies between ticks or [compile supported strategies](docs/compiler.md) into a native executable.
+
+## Run the steel experiment
+
+From the repository root, use Python 3.12+, uv, Rust with Cargo and a platform linker. The first command builds the Rust extension. The second runs the example below in a temporary directory.
+
+```bash
+uv sync --locked
+uv run --locked python tools/check_docs.py --examples README.md
 ```
 
-## 构建自己的世界
-
-用 [Loader](docs/SPEC.md#用-loader-声明世界) 批量生成家庭和企业，按标签[指定策略](docs/SPEC.md#按主体标签挂载决策)。
+To change the experiment, save this block as `steel.py` in the repository root and run `uv run --locked python steel.py`. The template uses `钢材` for steel. Inventory events use scaled integers, while the closing balance is already in physical units.
 
 ```python
-# TODO 示例未测试，draft 是新建的 World
-draft.households(100, people_per_household=3, money=500)
+from fractions import Fraction
+from ese.loader import World
+
+def steel(arrival):
+    draft = World.preset("industrial", version=1, seed=42, precision=2,
+                         rate_precision=6, first_steel_arrival=arrival)
+    world = draft.build()
+    a = draft.analyze()
+    assert a.source == "generated" and a.fingerprint == world.fingerprint
+    good = next(i for i, row in a.input_output.items() if row.name == "钢材")
+    low = min(q for t, i, q in a.industry.inventory if t == 6 and i == good)
+    gap = Fraction(max(0, -low), 10**a.precision)
+    row = a.input_output[good]
+    assert row.balance_error == 0
+    return gap, row.on_hand
+
+for arrival in (6, 7):
+    gap, closing = steel(arrival)
+    print(arrival, gap, closing)
+    assert (gap, closing) == ((0, 750) if arrival == 6 else (750, 750))
 ```
 
-![100 户家庭，每户 3 人、存款 500，共 300 人、存款 5 万](docs/images/zh-CN/loader.svg)
+Each row gives the arrival tick, the shortage on tick 6 and the closing stock.
 
-## 架构设计
-
-[Loader](docs/loader/loader.md) 构建世界。Python 策略可在轮间热替换，支持的子集可由 [Compiler](docs/compiler/compiler.md) 编译为原生程序。[Rust 内核](docs/kernel/kernel.md) 负责调度、校验、执行和记账。
-
-![应用层组织实验，用户声明世界与策略，经装载或编译后交给内核执行](docs/images/zh-CN/architecture.svg)
-
-[市场分配与自定义分配](docs/kernel/kernel-tick.md) 共用[五个执行队列](docs/kernel/kernel-tick.md#31-默认市场调度)。独立任务并行执行，完成顺序不影响结果。[设计理由](docs/kernel/kernel-rationale.md)
-
-<details>
-<summary>Kernel 模块架构</summary>
-
-![三类挂单请求与五类执行指令分别排队，撤单请求和有效挂单单独管理](docs/images/zh-CN/kernel.svg)
-
-</details>
-
-<details>
-<summary>Compiler 策略编译</summary>
-
-![Python 驱动支持热替换，也可将策略转译为 Rust，再由 Cargo 构建原生程序](docs/images/zh-CN/compiler.svg)
-
-</details>
-
-<details>
-<summary>单轮调度</summary>
-
-![银行清算后按市场或自定义规则分配，再执行、交付、发布政策、核账和发布信息](docs/images/zh-CN/tick.svg)
-
-</details>
-
-<details>
-<summary>五队列依赖</summary>
-
-![借贷后执行商品交易，随后处理当轮交付。雇佣等待借贷与裁员，生产等待交付与雇佣](docs/images/zh-CN/queues.svg)
-
-</details>
-
-## 开发与贡献
-
-[构建与测试](docs/AISTART.md#3-构建与验证) · [验收场景](docs/ACCEPTANCE.md) · [开发进度](docs/PLAN.md)
-
-</details>
-
-<details name="ese-language" open>
-<summary><kbd>English</kbd></summary>
-
-Write Python strategies for households, firms, banks, and governments. Run [controlled experiments](docs/SPEC.md#4-对照实验) from the same starting conditions.
-
-[Quick start](#quick-start) · [User guide](docs/SPEC.md) · [Architecture](#architecture) · *Linked documentation is in Chinese.*
-
-A household buys two items for ¥10 each. With a 10% tax, the government collects ¥2 at the time of sale and the firm receives ¥18 on delivery.
-
-![The bank approves the purchase. Blue arrows show payments and green arrows show the goods delivered to the household.](docs/images/en/economy.svg)
-
-What if the bank declines the purchase? [Branch from a saved state](docs/SPEC.md#中断另存与分支续跑) and compare inventories and cash balances.
-
-## Quick start
-
-Install Python 3.12+, uv, and Rust. From the repository root, run `uv sync`, then `uv run python`. Run the [trade example](docs/SPEC.md#1-运行一次) in that session, then compare what the seller earns at two tax rates.
-
-```python
-# TODO Untested. Continue from the trade example above.
-for tax in [(0, 1), (1, 10)]:
-    sim = TickRunner(dict(world, tax_ratio=tax), strategies,
-                     mode="market", runtime="hot", seed=42)
-    sim.run(2)
-    print(sim.ledger_of(3)[0]["hold"])  # Expect 20, then 18
+```text
+6 0 750
+7 750 750
 ```
 
-## Build a world
-
-Use the [loader](docs/SPEC.md#用-loader-声明世界) to create households and firms in batches. [Assign strategies](docs/SPEC.md#按主体标签挂载决策) by label.
-
-```python
-# TODO Untested. Start with a new World instance named draft.
-draft.households(100, people_per_household=3, money=500)
-```
-
-![Each of 100 households has three people and ¥500, for a total of 300 people and ¥50,000.](docs/images/en/loader.svg)
+Run `uv run --locked python research/loader/reproduce.py` to verify [all ten tables and five figures](research/loader/README.md#6-数据来源与复算) from the four templates.
 
 ## Architecture
 
-The [loader](docs/loader/loader.md) builds the world. You can swap Python strategies between ticks or use the [compiler](docs/compiler/compiler.md) to build a native executable from supported Python code. The [Rust kernel](docs/kernel/kernel.md) schedules, validates, and executes instructions and maintains the ledgers.
+The [Loader](design/loader/loader.md) creates the initial world. The Python driver and the [native runtime](design/compiler/compiler.md) feed policies into the same [Rust kernel](design/kernel/kernel.md). The kernel checks instructions, schedules work, updates accounts and publishes the information available for the next tick.
 
-![Applications run experiments and analyze results. Users define the world and strategies. Both execution paths share one kernel.](docs/images/en/architecture.svg)
+![A simulation connects world declarations and policies to the Rust kernel through the loader and runtime](docs/images/en/architecture.svg)
 
-[Market and custom allocation](docs/kernel/kernel-tick.md) share [five execution queues](docs/kernel/kernel-tick.md#31-默认市场调度). Independent tasks run in parallel. Their completion order does not affect the result. [Design rationale](docs/kernel/kernel-rationale.md)
+[World generation](docs/images/en/loader.svg) · [Transaction](docs/images/en/economy.svg) · [Compiler](docs/images/en/compiler.svg) · [Kernel](docs/images/en/kernel.svg) · [Tick sequence](docs/images/en/tick.svg) · [Queue dependencies](docs/images/en/queues.svg)
 
-<details>
-<summary>Kernel modules</summary>
+## Explore the project
 
-![Three queues hold order requests and five hold execution instructions. The kernel tracks cancellation requests and open orders separately.](docs/images/en/kernel.svg)
+| Goal | Entry points |
+|---|---|
+| Reproduce the study | [Research](research/README.md) · [Code](research/loader/reproduce.py) |
+| Run a simulation | [Quick start](docs/quickstart.md) · [Manual](docs/README.md) · [API](docs/api.md) |
+| Understand the rules | [Design specifications](design/README.md) · [Acceptance scenarios](design/ACCEPTANCE.md) |
+| Develop and test | [Developer guide](docs/AISTART.md) · [Roadmap](docs/PLAN.md) · [Verification tools](tools/README.md) |
 
-</details>
-
-<details>
-<summary>Strategy compilation</summary>
-
-![The Python driver can swap strategies between ticks. The compiler translates supported Python code to Rust, and Cargo builds a native executable.](docs/images/en/compiler.svg)
-
-</details>
-
-<details>
-<summary>One simulation tick</summary>
-
-![After bank clearing, either the market or a custom strategy matches supply and demand. The kernel then executes instructions, handles deliveries, publishes policy, checks ledgers, and releases statistics.](docs/images/en/tick.svg)
-
-</details>
-
-<details>
-<summary>Dependencies between the five queues</summary>
-
-![Goods trades follow loans. Hiring waits for loans and layoffs. Production waits for both hiring and delivery.](docs/images/en/queues.svg)
-
-</details>
-
-## Contributing
-
-[Build and test](docs/AISTART.md#3-构建与验证) · [Acceptance scenarios](docs/ACCEPTANCE.md) · [Development status](docs/PLAN.md)
-
-</details>
+The detailed guides and research report are in Chinese.

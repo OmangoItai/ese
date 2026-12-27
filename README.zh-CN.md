@@ -2,76 +2,87 @@
 
 [English](README.md) · **简体中文**
 
-用 Python 定义家庭、企业、银行和政府的行为，在同一世界做[对照实验](docs/SPEC.md#4-对照实验)。
+## 投入产出平衡，工厂为什么还会缺钢？
 
-[快速开始](#快速开始) · [使用手册](docs/SPEC.md) · [架构设计](#架构设计)
+两份生产计划从相同的库存起步，都排了六批生产，期末都剩下 750 份钢材。只把首批钢材的到货时间推迟一轮，第二批生产还能按时开工吗？
 
-家庭花 20 买两件商品。按 10% 计税，政府在成交时收 2，企业在交货时收 18。
+## 四套社会模板的研究结果
 
-![银行放行后，家庭付款，政府收税，企业交货并收款](docs/images/zh-CN/economy.svg)
+**晚到一轮，第 6 轮就缺 750 份钢材。** 工业社会有 1,000 户家庭、100 家企业。第 6 轮到货时，机械厂和日用品厂先收货再领料，刚好够用。改到第 7 轮到货，第 6 轮领料时就会出现缺口。迟到的钢材能补平计划账，所以仅查期末库存会漏掉这次短缺。
 
-银行拒绝交易会怎样？[从存档另开分支](docs/SPEC.md#中断另存与分支续跑)，比较双方的库存和余额。
+| 首批到货 | 第 6 轮缺口 | 期末在手 | 与期末目标的差额 |
+|---|---:|---:|---:|
+| 第 6 轮 | 0 | 750 | 0 |
+| 第 7 轮 | 750 | 750 | 0 |
 
-## 快速开始
+四套模板还回答了另一个问题。每户每五轮的最终使用都按初始价计为 30，为什么小型社会的户均总产值是 45，现代工业社会却有 83.5？芯片进入电路板，电路板又进入家电。逐道工序汇总时，每一层中间品都会计入总产值。
 
-需要 Python 3.12+、uv 和 Rust。在仓库根目录执行 `uv sync`，用 `uv run python` 运行[交易示例](docs/SPEC.md#1-运行一次)，再比较两种税率下的卖方收入。
+![四套社会的户均总产值依次为 45、54.6、55.55、83.5，扣除中间投入后均为 30](research/loader/figures/per-household.svg)
 
-```python
-# TODO 示例未测试，接上面的交易示例
-for tax in [(0, 1), (1, 10)]:
-    sim = TickRunner(dict(world, tax_ratio=tax), strategies,
-                     mode="market", runtime="hot", seed=42)
-    sim.run(2)
-    print(sim.ledger_of(3)[0]["hold"])  # 预期 20、18
+[研究报告](research/loader/README.md)核对四套构造的期初资源和第 1–30 轮的给定计划。各模板的消费篮子不同，参数也未经现实数据校准。结果不能用于比较生活水平，实际成交和短缺后的停工、补产还要另做策略实验。
+
+## 引擎能做什么
+
+- [构建世界](docs/loader.md)，声明家庭、企业、银行与政府，设置生产配方、工资、库存和运输时间。
+- [编写策略](docs/examples.md)，让主体分别或共同决策，选择市场撮合或中央计划。[跟踪一笔买卖](docs/quickstart.md)，看税款、货款和商品何时到账。
+- [对照实验](docs/SPEC.md#4-对照实验)，用多组种子比较策略，从存档另开分支，用流水核对账本。可以在轮间热替换 Python 策略，也能把支持的策略[编译为原生程序](docs/compiler.md)。
+
+## 运行钢材实验
+
+准备 Python 3.12 及以上版本、uv、带 Cargo 的 Rust 工具链和平台链接器。在仓库根目录执行以下命令。第一条构建 Rust 扩展，第二条在临时目录直接运行下方示例。
+
+```bash
+uv sync --locked
+uv run --locked python tools/check_docs.py --examples README.zh-CN.md
 ```
 
-## 构建自己的世界
-
-用 [Loader](docs/SPEC.md#用-loader-声明世界) 批量生成家庭和企业，按标签[指定策略](docs/SPEC.md#按主体标签挂载决策)。
+要修改参数，可把代码保存为仓库根目录的 `steel.py`，运行 `uv run --locked python steel.py`。库存事件使用定点存储整数，期末在手量已经换算为实物单位。
 
 ```python
-# TODO 示例未测试，draft 是新建的 World
-draft.households(100, people_per_household=3, money=500)
+from fractions import Fraction
+from ese.loader import World
+
+def steel(arrival):
+    draft = World.preset("industrial", version=1, seed=42, precision=2,
+                         rate_precision=6, first_steel_arrival=arrival)
+    world = draft.build()
+    a = draft.analyze()
+    assert a.source == "generated" and a.fingerprint == world.fingerprint
+    good = next(i for i, row in a.input_output.items() if row.name == "钢材")
+    low = min(q for t, i, q in a.industry.inventory if t == 6 and i == good)
+    gap = Fraction(max(0, -low), 10**a.precision)
+    row = a.input_output[good]
+    assert row.balance_error == 0
+    return gap, row.on_hand
+
+for arrival in (6, 7):
+    gap, closing = steel(arrival)
+    print(arrival, gap, closing)
+    assert (gap, closing) == ((0, 750) if arrival == 6 else (750, 750))
 ```
 
-![100 户家庭，每户 3 人、存款 500，共 300 人、存款 5 万](docs/images/zh-CN/loader.svg)
+每行依次为首批到货轮次、第 6 轮缺口和期末在手量。
 
-## 架构设计
+```text
+6 0 750
+7 750 750
+```
 
-[Loader](docs/loader/loader.md) 构建世界。Python 策略可在轮间热替换，支持的子集可由 [Compiler](docs/compiler/compiler.md) 编译为原生程序。[Rust 内核](docs/kernel/kernel.md) 负责调度、校验、执行和记账。
+运行 `uv run --locked python research/loader/reproduce.py` 可从四套正式模板复算[全部十张表和五张图](research/loader/README.md#6-数据来源与复算)。
 
-![应用层组织实验，用户声明世界与策略，经装载或编译后交给内核执行](docs/images/zh-CN/architecture.svg)
+## 总体架构
 
-[市场分配与自定义分配](docs/kernel/kernel-tick.md) 共用[五个执行队列](docs/kernel/kernel-tick.md#31-默认市场调度)。独立任务并行执行，完成顺序不影响结果。[设计理由](docs/kernel/kernel-rationale.md)
+[Loader](design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](design/compiler/compiler.md)共用同一套 [Rust 内核](design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
 
-<details>
-<summary>Kernel 模块架构</summary>
+![世界声明与策略经装载、热替换或编译后进入 Rust 内核](docs/images/zh-CN/architecture.svg)
 
-![三类挂单请求与五类执行指令分别排队，撤单请求和有效挂单单独管理](docs/images/zh-CN/kernel.svg)
+[世界生成](docs/images/zh-CN/loader.svg) · [商品买卖](docs/images/zh-CN/economy.svg) · [编译过程](docs/images/zh-CN/compiler.svg) · [内核模块](docs/images/zh-CN/kernel.svg) · [单轮调度](docs/images/zh-CN/tick.svg) · [队列依赖](docs/images/zh-CN/queues.svg)
 
-</details>
+## 项目入口
 
-<details>
-<summary>Compiler 策略编译</summary>
-
-![Python 驱动支持热替换，也可将策略转译为 Rust，再由 Cargo 构建原生程序](docs/images/zh-CN/compiler.svg)
-
-</details>
-
-<details>
-<summary>单轮调度</summary>
-
-![银行清算后按市场或自定义规则分配，再执行、交付、发布政策、核账和发布信息](docs/images/zh-CN/tick.svg)
-
-</details>
-
-<details>
-<summary>五队列依赖</summary>
-
-![借贷后执行商品交易，随后处理当轮交付。雇佣等待借贷与裁员，生产等待交付与雇佣](docs/images/zh-CN/queues.svg)
-
-</details>
-
-## 开发与贡献
-
-[构建与测试](docs/AISTART.md#3-构建与验证) · [验收场景](docs/ACCEPTANCE.md) · [开发进度](docs/PLAN.md)
+| 目的 | 入口 |
+|---|---|
+| 复算研究 | [研究目录](research/README.md) · [复算程序](research/loader/reproduce.py) |
+| 使用引擎 | [快速开始](docs/quickstart.md) · [手册](docs/README.md) · [API 速查](docs/api.md) |
+| 理解规则 | [设计规格](design/README.md) · [验收算例](design/ACCEPTANCE.md) |
+| 参与开发 | [开发入口](docs/AISTART.md) · [任务单](docs/PLAN.md) · [验收工具](tools/README.md) |

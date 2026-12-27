@@ -1,6 +1,6 @@
 """商品目录、库存与标签查询测试。
 
-参见 docs/design/design-world.md §1.2–1.3、design-state.md §2.3 和 docs/ACCEPTANCE.md 第 1 节。
+参见 design/kernel/kernel-world.md §1.2–1.3、kernel-state.md §2.3 和 design/ACCEPTANCE.md 第 1 节。
 运行命令为 uv run pytest driver/test_goods.py -q。
 """
 from __future__ import annotations

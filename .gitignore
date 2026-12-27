@@ -8,11 +8,14 @@ __pycache__/
 venv/
 env/
 .venv/
+/.venv-*/
 ENV/
 env.bak/
 venv.bak/
 
 # Cache
+/.uv-cache/
+/.cache/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
@@ -78,10 +81,13 @@ coverage.xml
 /.workbuddy/
 node_modules/
 
-# ESE generated files
+# Local ESE outputs. Keep data and figures under research/ and test fixtures visible.
 /logs/
 /reports/
 /worlds/
+/snapshots/
+/tmp/
 /ese-*.json
-*.zst
+/*.jsonl
+/*.zst
 !.env.example

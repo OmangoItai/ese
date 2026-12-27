@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="930" height="330" viewBox="0 0 930 330" role="img" font-family="system-ui, Microsoft YaHei, sans-serif" fill="#14343d" font-size="17">
+<title>每户每周期计划总产值的构成</title>
+<desc>按初始价格计值。每条从左到右为增加值和中间投入，右端为两者合计。</desc>
+<rect width="930" height="330" fill="#f3f7f8" rx="12"/>
+<text x="26" y="43" font-weight="700" font-size="21">户均计划产值 · 每五轮</text>
+<text x="902" y="43" text-anchor="end">单位　虚拟货币</text>
+<rect x="137" y="68" width="20" height="14" fill="#08796b"/>
+<text x="166" y="81">增加值</text>
+<rect x="382" y="68" width="20" height="14" fill="#275dcc"/>
+<text x="411" y="81">中间投入</text>
+<text x="902" y="81" text-anchor="end">总产值</text>
+<text x="106" y="129" text-anchor="end">小型</text>
+<rect x="137.00" y="105" width="237.13" height="36" fill="#08796b"/>
+<text x="255.56" y="129" fill="white" text-anchor="middle">30</text>
+<rect x="374.13" y="105" width="118.56" height="36" fill="#275dcc"/>
+<text x="433.41" y="129" fill="white" text-anchor="middle">15</text>
+<text x="902" y="129" text-anchor="end" font-weight="700">45</text>
+<text x="106" y="184" text-anchor="end">农业</text>
+<rect x="137.00" y="160" width="237.13" height="36" fill="#08796b"/>
+<text x="255.56" y="184" fill="white" text-anchor="middle">30</text>
+<rect x="374.13" y="160" width="194.44" height="36" fill="#275dcc"/>
+<text x="471.35" y="184" fill="white" text-anchor="middle">24.6</text>
+<text x="902" y="184" text-anchor="end" font-weight="700">54.6</text>
+<text x="106" y="239" text-anchor="end">工业</text>
+<rect x="137.00" y="215" width="237.13" height="36" fill="#08796b"/>
+<text x="255.56" y="239" fill="white" text-anchor="middle">30</text>
+<rect x="374.13" y="215" width="201.95" height="36" fill="#275dcc"/>
+<text x="475.10" y="239" fill="white" text-anchor="middle">25.55</text>
+<text x="902" y="239" text-anchor="end" font-weight="700">55.55</text>
+<text x="106" y="294" text-anchor="end">现代工业</text>
+<rect x="137.00" y="270" width="237.13" height="36" fill="#08796b"/>
+<text x="255.56" y="294" fill="white" text-anchor="middle">30</text>
+<rect x="374.13" y="270" width="422.87" height="36" fill="#275dcc"/>
+<text x="585.56" y="294" fill="white" text-anchor="middle">53.5</text>
+<text x="902" y="294" text-anchor="end" font-weight="700">83.5</text>
+</svg>
