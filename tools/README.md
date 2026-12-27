@@ -7,7 +7,8 @@
 | 目的 | 命令与范围 |
 |---|---|
 | 跑整批门禁 | `uv run --locked python tools/run_gates.py` 依次执行内核 Rust 测试、uv 重建本地扩展、驱动 pytest。Cargo 与 uv 都使用锁文件 |
-| 仅查文档引用 | `uv run --locked python tools/check_docs.py --links` 校验 Markdown 相对路径、页内标题、显式锚点、图片和 SVG 结构，不请求外部网站 |
+| 同步首页中文 | 修改 [README.zh-CN.md](../README.zh-CN.md) 后运行 `uv run --locked python tools/check_docs.py --sync-readme`，只更新[首页](../README.md)的中文折叠区。英文直接在首页维护。两种语言的示例分别从各自的源文件运行 |
+| 仅查文档引用 | `uv run --locked python tools/check_docs.py --links` 校验首页语言切换结构、中文正文一致性、Markdown 相对路径、页内标题、显式锚点、图片和 SVG 结构，不请求外部网站 |
 | 仅跑一篇 | `uv run --locked python tools/check_docs.py --examples docs/quickstart.md`。可列多篇。省略文件名时运行全部示例 |
 | 查引用并跑示例 | `uv run --locked python tools/check_docs.py`。逐篇在独立临时目录顺序执行 Python 代码块，编译手册的 C 代码写为 `scale.c` 供同篇调用。命令行说明与文本输出不会当作 Python 执行 |
 | 只读复算 | `uv run --locked python research/loader/reproduce.py`。参数与产物见[研究目录](../research/README.md) |

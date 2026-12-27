@@ -13,6 +13,27 @@ def test_delivered_links():
     check_docs.check_links(check_docs.ROOT)
 
 
+def test_readme_language_switch_and_sync(tmp_path, capfd):
+    home = tmp_path / "README.md"
+    source = tmp_path / "README.zh-CN.md"
+    chinese = "```python\nprint('zh')\n```\n"
+    english = "```python\nprint('en')\n```\n"
+    original = (f"# ESE\n\n{check_docs.ZH_SECTION}旧稿\n\n</details>\n\n"
+                f"{check_docs.EN_SECTION}{english}\n</details>\n")
+    home.write_text(original, encoding="utf-8")
+    source.write_text("# ESE\n\n[English](README.md) · **简体中文**\n\n" + chinese, encoding="utf-8")
+    with pytest.raises(ValueError, match="--sync-readme"):
+        check_docs.check_readme(tmp_path)
+    check_docs.check_readme(tmp_path, sync=True)
+    assert home.read_text(encoding="utf-8") == original.replace("旧稿\n", chinese)
+    check_docs.run_examples(tmp_path, [home.name, source.name])
+    output = capfd.readouterr().out.splitlines()
+    assert [line for line in output if line in {"zh", "en"}] == ["en", "zh"]
+    home.write_text("[简体中文](README.zh-CN.md)\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="inline"):
+        check_docs.check_links(tmp_path)
+
+
 def test_local_paths_anchors_and_code_fences(tmp_path):
     page = tmp_path / "README.md"
     chapter = tmp_path / "guide.md"
