@@ -7,21 +7,23 @@ market() 读取 kernel.orders.goods、kernel.orders.loans、kernel.orders.labor
     → (商品 Fill 序列, 借贷 Fill 序列, 雇佣 Fill 序列)
 ```
 
-- 启动或恢复默认市场时必须挂载可调用的 `market`，缺失则报错并停止启动或恢复。切回默认市场或热替换策略时，在变更生效前执行相同校验，失败则保留原模式、策略与排程。
+- 启动或恢复默认市场时必须挂载可调用的 `market`，缺失则报错并停止启动或恢复。切回默认市场或热替换策略时，在变更生效前执行相同校验。失败不提交变更，P0 内失败须[终止运行](kernel-tick.md#31-默认市场调度)。
 - 默认市场每轮在 P3.1 后调用一次无参 `market()`。三组只读序列包含仍有效的既有挂单和新登记的挂单，组内按 `order_id` 升序提供。空类提供空序列，三个空组也调用一次。
 - 市场策略与其他宏观策略一样可读取 [`kernel` 信息](kernel-policy.md#52-决策通道)，包括上一轮末的 `mi`、`gi`。挂单按 [§2.1 三类只读视图](kernel-state.md#三类订单的只读视图) 取字段，仅现金视图提供 `duration`。查询 `gi` 可定位企业，不授予对方的私有 `self`。
 - 用户决定候选顺序、配对对象和拟成交量。一般商品可跨 `good_id` 交错返回。内核保留各序列顺序，不另行配对、分摊或补单。无拟成交的类别返回空序列。
 - 直接安排的 `Fill` 不进入三组挂单，不能作为撮合来源。挂单和拟成交均不冻结库存。临时余量只用于本轮分配，不跨轮保留。
+- 撮合、[试算](../python-policy.md)与返回值校验共享 [§5.2](kernel-policy.md#52-决策通道) 的 P3.2 挂单版本。反复访问不重新分组，仅读一个组不转换其他组。按 ID 复用活单索引，零试算不建试算专用索引。
 
 #### 市场返回值校验
 
-返回三元组 `(goods, loans, labor)`。每笔 `Fill` 使用 [§2.5](kernel-state.md#25-内核固定的五个队列) 的 `seller_id, buyer_id, good_id, qty, price`，现金另填 `duration`。市场撮合必填 `ask_order`（卖单 ID）和 `bid_order`（买单 ID），直接安排禁止填写这两个字段。内核按返回顺序校验每笔 `Fill`。全部通过后才入队。非法返回按 [§3.1](kernel-tick.md) 整轮回滚。
+返回三元组 `(goods, loans, labor)`。每笔 `Fill` 使用 [§2.5](kernel-state.md#25-内核固定的五个队列) 的 `seller_id, buyer_id, good_id, qty, price`，现金另填 `duration`。市场撮合必填 `ask_order`（卖单 ID）和 `bid_order`（买单 ID），直接安排禁止填写这两个字段。内核按返回顺序校验每笔 `Fill`。全部通过后才入队。非法末项也拒绝整批，按 [§3.1](kernel-tick.md) 报错并终止运行。
 
 ```text
 来源    两个 order_id 均在本次输入中，类别与返回序列一致
 方向    卖单仅 seller_id 非零，买单仅 buyer_id 非零
 一致性  买卖挂单与 Fill 的 good_id 相同，双方主体 ID 与来源挂单一致
-余量    每张挂单初值为挂单 qty。每笔 0 < Fill.qty ≤ min(双方余量)
+余量    remaining[order_id: u64] → i64，首次涉及时取本次视图的 qty
+        每笔 0 < Fill.qty ≤ min(双方余量)
         通过后双方临时余量各减 Fill.qty，不改挂单
 报价    lo = max(双方 price_min)，hi = min(双方 price_max)，须满足 lo ≤ hi
 ```
@@ -31,6 +33,8 @@ market() 读取 kernel.orders.goods、kernel.orders.loans、kernel.orders.labor
 | 现金订单 | 一张卖单一次满足整张买单。取买单全部本金和期限，期限不超过卖单上限 | 已确定的每轮利率，须在利率交集内，见 [§5.3](kernel-policy.md#53-拟成交价格与利率) |
 | 劳动力订单 | 买单固定工资须落在家庭卖单的闭区间内，见 [§2.1](kernel-state.md#21-统一订单-order) | `price = 买单.price_min` |
 | 一般商品订单 | 允许部分成交 | 已确定的单价，须在单价交集内，见 §5.3 |
+
+设 `f` 为拟成交笔数、`k ≤ 2f` 为涉及挂单数。只做每笔两次来源定位与双方临时余额更新，临时余量空间 `O(k)`，不得按全部挂单初始化。校验结束即丢弃临时余量。只有 P3.3 实际成功时才扣真实余量，拒绝或跳过不再触发本轮重新配对。
 
 ### 4.2 逐笔执行拟成交 · P3.3
 
@@ -54,6 +58,8 @@ market() 读取 kernel.orders.goods、kernel.orders.loans、kernel.orders.labor
     按执行当刻的 hold 和人数检查下表条件，不满足 → 跳过本笔
     执行对应业务
     成功后，仅市场撮合扣减双方挂单的 qty，扣减值为 Fill.qty
+        qty > 0 保留原 ID 和位置，qty = 0 按 §2.2 出池
+        两种情况均同步更新原始供需量，不改变 P3.3 与 P3.4 共用的只读版本
 ```
 
 同一笔交易的记账、建债或雇佣、开票、扣量和成交统计按适用项原子提交。同队后笔读取前笔提交后的结果。税款随商品成交记账，不生成独立订单或占用订单 ID。
@@ -63,7 +69,7 @@ market() 读取 kernel.orders.goods、kernel.orders.loans、kernel.orders.labor
 | 类型 | 资源条件 | 执行 |
 |---|---|---|
 | 现金订单 | `hold[seller_id, 0] ≥ qty` | §4.3 |
-| 劳动力订单 | 该户在全部企业的已就业人数之和 + `qty` ≤ 该户人口。不检查企业现金 | §4.4 |
+| 劳动力订单 | `qty ≤ 该户人口 − 该户已就业人数`，直接取家庭计数。不检查企业现金 | §4.4 |
 | 一般商品订单 | `hold[seller_id, good_id] ≥ qty` 且 `hold[buyer_id, 0] ≥ R(qty × price)`，按 §4.5 的实际扣款额检查 | §4.5 |
 
 | 情形 | 约束 |

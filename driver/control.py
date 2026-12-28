@@ -120,7 +120,7 @@ class Kernel:
         except BaseException:
             runner._conflict = True
             if _active.get() is not runner:
-                runner._rollback()
+                runner._abort()
             raise
 
     def save_as(self, path):
@@ -142,6 +142,16 @@ class Kernel:
 kernel = Kernel()
 
 
+def atomic_save(target, data):
+    with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        temporary.write_bytes(data)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 class Control:
     """暂停后保留当前轮的宏元组和下一条宏的位置。"""
 
@@ -153,7 +163,8 @@ class Control:
         self._manual = Event()
         self._running = False
         self.paused = self.terminated = False
-        self._before = self._edited = None
+        self._in_control = self.failed = False
+        self._edited = None
         self._cursor = 0
 
     def interrupt(self):
@@ -161,7 +172,7 @@ class Control:
 
     @property
     def state(self):
-        if self._before is None or not (self.paused or _active.get() is self):
+        if not self._in_control or not (self.paused or _active.get() is self):
             raise PermissionError("仅在 P0 中断期间可编辑状态")
         if self._edited is None:
             self._edited = json.loads(self.engine.snapshot())
@@ -173,8 +184,7 @@ class Control:
             self._edited = None
 
     def _start(self):
-        # 仅控制生效时保留写时复制的轮初状态，避免每轮深拷贝排程。
-        self._before = self.engine._fork(), self.policy, self.macros, self.version
+        self._in_control = True
         self._applied = None
         self._conflict = False
         self._sequence = self.macros
@@ -202,7 +212,7 @@ class Control:
         _paused.set(ref(self))
 
     def _p0(self):
-        if self._before is None:
+        if not self._in_control:
             pending = self.engine._pending_switch()
             if not (self.macros or self._manual.is_set() or pending):
                 return True
@@ -264,24 +274,16 @@ class Control:
         return target
 
     def _write_control(self, target):
-        if self._source and (target.resolve() == self._source or
-                (target.exists() and self._source.exists() and target.samefile(self._source))):
-            raise ValueError("另存路径不能指向原档")
+        self._protect(target)
         document = dict(completed_tick=self.tick-1, control_tick=self.tick, next_macro=self._cursor,
                         applied_switch=self._applied, state=self._edited if self._edited is not None
-                        else json.loads(self.engine.snapshot()), before=json.loads(self._before[0].snapshot()))
-        with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-        try:
-            temporary.write_text(json.dumps(document, allow_nan=False, ensure_ascii=False), encoding="utf8")
-            temporary.replace(target)
-        finally:
-            temporary.unlink(missing_ok=True)
+                        else json.loads(self.engine.snapshot()))
+        atomic_save(target, json.dumps(document, allow_nan=False, ensure_ascii=False).encode())
 
-    def _restore_control(self, saved, before, policy):
+    def _restore_control(self, saved):
         completed, tick, cursor = (saved.get(k) for k in ("completed_tick", "control_tick", "next_macro"))
         if (any(type(v) is not int or v < 0 for v in (completed, tick, cursor))
-                or tick != completed + 1 or tick != self.tick or before.tick != tick):
+                or tick != completed + 1 or tick != self.tick):
             raise ValueError("P0 存档轮次或宏位置无效")
         applied = saved.get("applied_switch")
         if applied is not None:
@@ -289,24 +291,25 @@ class Control:
                     any(type(v) is not bool for v in applied) or applied[0] != self.policy.custom):
                 raise ValueError("P0 已处理切换无效")
             applied = tuple(applied)
-        pending = before._pending_switch()
-        if (self.engine._pending_switch() is not None or (pending and pending != applied)
-                or (applied is None and policy.custom != self.policy.custom)):
+        if self.engine._pending_switch() is not None:
             raise ValueError("P0 待生效信号不一致")
-        self._before = before, policy, self.macros, self.version
+        self._in_control = True
         self._cursor = cursor
         self._applied = applied
         self._sequence = self.macros
         self._conflict = False
         self._pause()
 
-    def _rollback(self):
+    def _require_live(self):
+        if self.failed:
+            raise RuntimeError("运行已失败，请从有效存档恢复")
+
+    def _abort(self):
+        self.engine._abort()
+        self.failed = True
+        self.paused = self._in_control = False
         self._saves.clear()
-        if self._before is not None:
-            self.engine, self.policy, self.macros, self.version = self._before
-        self._before = self._edited = None
-        self.paused = self.terminated = False
-        self._cursor = 0
+        self._edited = None
 
     def _advance(self):
         if self.terminated:
@@ -314,18 +317,18 @@ class Control:
         if self._running:
             raise RuntimeError("禁止递归运行同一个世界")
         self._running = True
+        self._phase = "P0"
         try:
             if not self._p0():
                 return None
             token = _active.set(None)
             try:
-                result = self.engine.run_tick()
+                self._phase = "P1.1"
+                result = self.engine.run_tick(reports=self.reports, moves=bool(self.log) or (self.reports and self._include_moves),
+                                              defaults=self.reports or self.default_log is not None)
             finally:
                 _active.reset(token)
-            self._before = None
+            self._in_control = False
             return result
-        except BaseException:
-            self._rollback()
-            raise
         finally:
             self._running = False

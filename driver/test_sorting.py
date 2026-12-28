@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from failure_fixture import assert_failed
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "driver"))
@@ -169,10 +170,9 @@ def test_market_rejects_invalid_sequences_before_admission(make, bad):
         pytest.fail("整份拟成交校验通过后才能准入")
 
     r = make(market=lambda *groups: bad, pricing=forbidden, admit=forbidden)
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="market"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_market_called_once_across_all_categories():

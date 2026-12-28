@@ -1,10 +1,12 @@
-//! P0 and command-line driver. The committed state stays untouched until
-//! every worker and the kernel's own end-of-tick validation have completed.
+//! The frame owns the only live world. A failed tick consumes it and leaves
+//! previously published checkpoints untouched.
 use crate::{
     decode, error,
+    input::read,
     policy::{Native, Signal},
     report::Reports,
     runtime::{Policy, State, TickReport},
+    values::{Value, V},
     world, Context, Json, Program, Res,
 };
 use serde_json::json;
@@ -23,6 +25,10 @@ pub struct Options {
     pub world: Option<PathBuf>,
     pub load: Option<PathBuf>,
     pub save: Option<PathBuf>,
+    pub checkpoint: Option<PathBuf>,
+    pub checkpoint_every: u32,
+    pub reports: Option<bool>,
+    pub hashes: Option<bool>,
     pub log: Option<PathBuf>,
     pub moves: Option<PathBuf>,
     pub default_log: Option<PathBuf>,
@@ -46,7 +52,20 @@ impl Options {
         let mut options = Self::default();
         while let Some(k) = it.next() {
             let mut value = || it.next().ok_or_else(|| format!("缺少 {k} 参数值"));
+            let switch = |v: String| match v.as_str() {
+                "on" => Ok(true),
+                "off" => Ok(false),
+                _ => Err(format!("{k} 需要 on 或 off")),
+            };
             match k.as_str() {
+                "--checkpoint" => options.checkpoint = Some(value()?.into()),
+                "--checkpoint-every" => {
+                    options.checkpoint_every = value()?
+                        .parse()
+                        .map_err(|_| "checkpoint_every 须为非负 u32")?
+                }
+                "--reports" => options.reports = Some(switch(value()?)?),
+                "--hashes" => options.hashes = Some(switch(value()?)?),
                 "--world" => options.world = Some(value()?.into()),
                 "--load" => options.load = Some(value()?.into()),
                 "--save" => options.save = Some(value()?.into()),
@@ -89,6 +108,68 @@ impl Options {
             return Err("续跑沿用存档的统计配置".into());
         }
         Ok(options)
+    }
+    pub(crate) fn detailed(&self) -> bool {
+        self.reports
+            .unwrap_or(self.log.is_some() || cfg!(debug_assertions))
+    }
+    pub(crate) fn hash_enabled(&self) -> bool {
+        self.hashes.unwrap_or(cfg!(debug_assertions))
+    }
+    fn same(a: &Path, b: &Path) -> Res<bool> {
+        if a.exists() && b.exists() {
+            return same_file::is_same_file(a, b).map_err(error);
+        }
+        let absolute = |path: &Path| -> Res<PathBuf> {
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            let path = parent
+                .canonicalize()
+                .map_err(error)?
+                .join(path.file_name().ok_or("无效的保存路径")?);
+            #[cfg(windows)]
+            let path = PathBuf::from(path.to_string_lossy().to_lowercase());
+            Ok(path)
+        };
+        Ok(absolute(a)? == absolute(b)?)
+    }
+    fn validate_outputs(&self) -> Res<()> {
+        if self.checkpoint_every > 0 && self.checkpoint.is_none() {
+            return Err("周期存档须指定 --checkpoint 路径".into());
+        }
+        if self.log.is_some() && !self.detailed() {
+            return Err("--reports off 与 --log 冲突".into());
+        }
+        let mut checked: Vec<&Path> = Vec::new();
+        for path in [
+            &self.save,
+            &self.checkpoint,
+            &self.log,
+            &self.moves,
+            &self.default_log,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            self.check_path(path)?;
+            for prior in &checked {
+                if Self::same(path, prior)? {
+                    return Err("存档与各日志必须使用不同文件".into());
+                }
+            }
+            checked.push(path.as_path());
+        }
+        Ok(())
+    }
+    fn check_macro_target(&self, path: &Path) -> Res<()> {
+        for reserved in [&self.save, &self.checkpoint].into_iter().flatten() {
+            if Self::same(path, reserved)? {
+                return Err("P0 另存与其他存档必须使用不同文件".into());
+            }
+        }
+        Ok(())
     }
     pub(crate) fn check_path(&self, path: &Path) -> Res<()> {
         if path.exists() {
@@ -133,7 +214,7 @@ struct Frame {
     central: bool,
     next_macro: usize,
     applied: Option<Signal>,
-    before: Option<State>,
+    in_control: bool,
 }
 
 impl Frame {
@@ -174,7 +255,7 @@ impl Frame {
                 central,
                 next_macro: 0,
                 applied: None,
-                before: None,
+                in_control: false,
             });
         }
         let text = fs::read_to_string(o.load.as_ref().ok_or("缺少 --load")?).map_err(error)?;
@@ -196,7 +277,7 @@ impl Frame {
             central,
             next_macro: 0,
             applied: None,
-            before: None,
+            in_control: false,
         };
         if paused {
             if data["control_tick"] != result.state.tick()
@@ -210,28 +291,24 @@ impl Frame {
                     .ok_or("缺少已处理的切换信号")?
                     .clone(),
             )?;
-            let before = &data["before"];
-            let before_policy = Native::new(p, decode(before["custom"].clone())?);
-            let prior = State::restore_before(&before.to_string(), version, &before_policy)?;
-            if prior.tick() != result.state.tick() {
-                return Err("P0 回滚状态轮次不一致".into());
-            }
+            // Older control files also contain a rollback copy. It is neither
+            // needed nor authoritative for resuming this position.
             if result.state.pending_switch().is_some()
-                || prior
-                    .pending_switch()
-                    .is_some_and(|s| Some(s) != result.applied)
-                || result.applied.map_or(prior.is_central(), |s| s.0) != result.central
+                || result.applied.is_some_and(|s| s.0 != result.central)
             {
                 return Err("P0 切换与当前模式不一致".into());
             }
-            result.before = Some(prior);
+            result.in_control = true;
         }
         Ok(result)
     }
     fn snapshot(&self) -> Res<String> {
-        if let Some(before) = &self.before {
-            return Ok(json!({"completed_tick":self.state.tick()-1,"control_tick":self.state.tick(),
-                "next_macro":self.next_macro,"applied_switch":self.applied,"state":self.state,"before":before}).to_string());
+        if self.in_control {
+            return Ok(
+                json!({"completed_tick":self.state.tick()-1,"control_tick":self.state.tick(),
+                "next_macro":self.next_macro,"applied_switch":self.applied,"state":self.state})
+                .to_string(),
+            );
         }
         self.state.snapshot()
     }
@@ -259,101 +336,113 @@ impl Frame {
         o: &Options,
         kind: &'static str,
         name: &str,
-    ) -> Res<Json> {
+    ) -> Res<bool> {
         let mut policy = Native::new(p, self.central);
-        policy.current = Some(&self.state);
         policy.pending = std::sync::Mutex::new(self.applied);
         let mut ctx = Context::new(&policy, kind);
         ctx.control_version = Some(version);
+        ctx.working = Some(&mut self.state);
         let result = p.invoke(&mut ctx, name, vec![])?;
-        let signal = *policy.pending.lock().map_err(error)?;
         let Context {
             edited,
-            switched,
             resume,
             saves,
             ..
         } = ctx;
-        if let Some(working) = switched {
-            self.state = *working;
-            self.central = self.state.is_central();
-        }
+        self.central = self.state.is_central();
         if let Some(state) = edited {
             self.state = State::edited(&state.to_string(), &Native::new(p, self.central))?;
         }
-        self.applied = signal;
-        for path in saves {
-            o.write(Path::new(&path), &self.snapshot()?)?;
-        }
-        Ok(if kind == "condition" {
-            result
+        self.applied = *policy.pending.lock().map_err(error)?;
+        let proceed = if kind == "condition" {
+            read(&result).map_err(|_| "宏条件须返回布尔值")?
         } else {
-            json!(resume)
-        })
+            resume
+        };
+        for path in saves {
+            let target = Path::new(&path);
+            o.check_macro_target(target)?;
+            o.write(target, &self.snapshot()?)?;
+        }
+        Ok(proceed)
     }
-    fn step(&mut self, p: &dyn Program, version: &str, o: &Options, manual: bool) -> Res<Step> {
-        let has_control = manual || !p.macros().is_empty() || self.state.pending_switch().is_some();
-        if self.before.is_none() && has_control {
-            // Clone the kernel's copy-on-write schedule. Serialize it only when
-            // a control actually requests a checkpoint.
-            self.before = Some(self.state.clone());
+    fn control(
+        &mut self,
+        p: &dyn Program,
+        version: &str,
+        o: &Options,
+        manual: bool,
+    ) -> Res<Option<&'static str>> {
+        if !self.in_control {
+            self.in_control = true;
             if let Some(signal) = self.state.pending_switch() {
                 self.state.set_pending_switch(None);
                 self.switch(p, version, signal)?;
             }
         }
         if manual {
-            return Ok(Step::Stop("paused"));
+            return Ok(Some("paused"));
         }
         while let Some(&(kind, when, body)) = p.macros().get(self.next_macro) {
             self.next_macro += 1;
-            let hit = self.dispatch(p, version, o, "condition", when)?;
-            if !hit.as_bool().ok_or("宏条件须返回布尔值")? {
+            if !self.dispatch(p, version, o, "condition", when)? {
                 continue;
             }
             let resume = self.dispatch(p, version, o, kind, body)?;
             if kind == "terminate" {
-                return Ok(Step::Stop("terminated"));
+                return Ok(Some("terminated"));
             }
-            if resume != true {
-                return Ok(Step::Stop("paused"));
+            if !resume {
+                return Ok(Some("paused"));
             }
         }
-        let mut policy = Native::new(p, self.central);
-        policy.current = Some(&self.state);
-        let (state, report) = self.state.clone().advance(&policy)?;
-        self.state = state;
         self.next_macro = 0;
         self.applied = None;
-        self.before = None;
-        Ok(Step::Report(report))
+        self.in_control = false;
+        Ok(None)
     }
 }
 
-enum Step {
-    Stop(&'static str),
-    Report(TickReport),
-}
-
 pub fn run(program: &dyn Program, options: Options) -> Res<Json> {
+    options.validate_outputs()?;
     let version = options.version.as_deref().unwrap_or("1");
     let mut frame = Frame::load(&options, program, version)?;
     let mut status = "completed";
     let mut reports = Reports::new(program, &options, &frame.state)?;
     for i in 0..options.ticks {
+        let tick = frame.state.tick();
         let requested = options.interrupt_requested.swap(false, Ordering::Relaxed);
         let manual = requested || (i == 0 && options.interrupt);
-        match frame.step(program, version, &options, manual)? {
-            Step::Report(r) => reports.record(program, &frame.state, r)?,
-            Step::Stop(s) => {
-                status = s;
-                break;
-            }
+        if let Some(stop) = frame
+            .control(program, version, &options, manual)
+            .map_err(|e| format!("tick={tick} P0: {e}"))?
+        {
+            status = stop;
+            break;
+        }
+        let mut policy = Native::new(program, frame.central);
+        policy.bind(&frame.state);
+        frame.state.set_output(
+            options.detailed(),
+            options.moves.is_some() || options.detailed(),
+        );
+        let (state, report) = frame
+            .state
+            .advance(&policy)
+            .map_err(|e| format!("tick={tick} {}: {e}", policy.stage()))?;
+        frame.state = state;
+        reports
+            .record(program, &frame.state, report)
+            .map_err(|e| format!("tick={tick} 轮末输出: {e}"))?;
+        if options.checkpoint_every != 0 && tick % options.checkpoint_every == 0 {
+            let target = options.checkpoint.as_deref().ok_or("缺少周期存档路径")?;
+            frame
+                .snapshot()
+                .and_then(|s| options.write(target, &s))
+                .map_err(|e| format!("tick={tick} 周期存档: {e}"))?;
         }
     }
-    // An uncommitted P0 edit belongs to its checkpoint, not the last completed tick.
-    let committed = frame.before.as_ref().unwrap_or(&frame.state);
-    let result = reports.finish(committed, status, frame.central)?;
+    let result = reports.finish(&frame.state, status, frame.central)?;
     if let Some(path) = &options.save {
         options.write(path, &frame.snapshot()?)?;
     }
@@ -379,32 +468,38 @@ mod tests {
         fn macros(&self) -> &'static [crate::Macro] {
             &[("interrupt", "at_eleven", "pause")]
         }
-        fn invoke(&self, ctx: &mut Context<'_>, name: &str, _: Vec<Json>) -> Res<Json> {
+        fn invoke(&self, ctx: &mut Context<'_>, name: &str, _: Vec<Value>) -> V {
             let tick = ctx.call("kernel.tick", &[], &Default::default())?;
             match name {
-                "market" => Ok(json!([[], [], []])),
-                "allocate" => Ok(json!(1)),
+                "market" => Ok(Value::Tuple(vec![Value::Tuple(vec![]); 3])),
+                "allocate" => Ok(Value::Int(1)),
                 "regulate" => {
-                    if tick == 10 {
+                    if tick == Value::Int(10) {
                         // Two requests during business, before the next P0.
                         self.0.store(true, Ordering::Relaxed);
                         self.0.store(true, Ordering::Relaxed);
                         let mode = ctx.call("kernel.mode", &[], &Default::default())?;
-                        let target = if mode == "market" {
+                        let target = if mode == Value::str("market") {
                             "central"
                         } else {
                             "market"
                         };
                         ctx.call(
                             "kernel.switch",
-                            &[json!(target), json!("keep")],
+                            &[Value::str(target), Value::str("keep")],
                             &Default::default(),
                         )?;
                     }
-                    Ok(json!({"tax_ratio":[0,1]}))
+                    Ok(Value::View(
+                        vec![(
+                            Value::str("tax_ratio"),
+                            Value::Tuple(vec![Value::Int(0), Value::Int(1)]),
+                        )]
+                        .into(),
+                    ))
                 }
-                "at_eleven" => Ok(json!(tick == 11)),
-                "pause" => Ok(Json::Null),
+                "at_eleven" => Ok(Value::Bool(tick == Value::Int(11))),
+                "pause" => Ok(Value::None),
                 _ => Err(name.into()),
             }
         }

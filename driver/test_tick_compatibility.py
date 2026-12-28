@@ -1,12 +1,13 @@
 """内核整轮提交与 Python 回调的兼容性。"""
 from ese_driver import kernel
 import pytest
+from failure_fixture import assert_failed
 
 from test_allocation import direct
 from tick_runner import Fill, TickRunner
 
 
-def test_late_callback_error_rolls_back_whole_tick(make, tmp_path):
+def test_late_callback_error_terminates_without_publishing(make, tmp_path):
     seen = []
 
     def admit(fill):
@@ -18,14 +19,15 @@ def test_late_callback_error_rolls_back_whole_tick(make, tmp_path):
     log = tmp_path / "moves.jsonl"
     runner = make(allocate=direct(Fill(3, 4, 71, 2, 10), Fill(3, 4, 71, 2, 12)),
                   admit=admit, log=log)
-    before = runner.engine.snapshot()
     with pytest.raises(RuntimeError, match="second proposal"):
         runner.step()
     assert seen == [10, 12]
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
     assert not log.exists()
 
-    # 回滚不把旧队列项带入下一轮；新一轮两项各执行一次。
+    # 失败实例不可重试。相同初始状态新建实例后两项各执行一次。
+    runner = make(allocate=direct(Fill(3, 4, 71, 2, 10), Fill(3, 4, 71, 2, 12)),
+                  admit=admit, log=log)
     out = runner.step()
     assert out["proposed"] == 2 and len(out["accepted"]) == 2
     assert seen == [10, 12, 10, 12]
@@ -37,10 +39,9 @@ def test_market_error_propagates_without_fallback(make):
         raise RuntimeError("market failed")
 
     runner = make(market=market)
-    before = runner.engine.snapshot()
     with pytest.raises(RuntimeError, match="market failed"):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
 
 
 @pytest.mark.parametrize("custom", [False, True])
@@ -54,7 +55,7 @@ def test_checkpoint_preserves_each_tick_and_log(make, tmp_path, custom):
         assert left.log.read_bytes() == right.log.read_bytes()
         if t == 2:
             saved = right.save(t, tmp_path / "state")
-            right = TickRunner.load(saved, right.policy.functions, log=right.log, check=True)
+            right = TickRunner.load(saved, right.policy.functions, log=right.log, check=True, reports=True)
             assert right.engine.snapshot().encode() == saved.read_bytes()
 
 
@@ -88,7 +89,7 @@ def test_package_imports_resume_top_level_snapshot(make, tmp_path, monkeypatch):
     start = original.engine.snapshot()
     original.step()
     path = original.save(1, tmp_path / "state")
-    loaded = PackageRunner.load(path, original.policy.functions, log=log)
+    loaded = PackageRunner.load(path, original.policy.functions, log=log, reports=True)
     original.log = None
     assert original.run(3) == loaded.run(3)
     end = loaded.engine.snapshot()

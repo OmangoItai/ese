@@ -169,6 +169,55 @@ pub(crate) struct Plan {
     edits: Vec<Edit>,
 }
 
+// 只存原队列的位置。多主体可同时命中同一笔，读取时按原位置去重。
+pub(super) type Owners = BTreeMap<(u32, Queue, u32), Vec<usize>>;
+
+impl Schedule {
+    fn by_owner(&self) -> &Owners {
+        self.owners.get_or_init(|| {
+            let mut out = Owners::new();
+            let mut add = |e, k, t, i| out.entry((e, k, t)).or_default().push(i);
+            for (&t, q) in self.queues.0.iter() {
+                for (kind, rows) in [
+                    (Queue::Loans, &q.loans),
+                    (Queue::Goods, &q.goods),
+                    (Queue::Employment, &q.employment),
+                ] {
+                    for (i, f) in rows.iter().enumerate() {
+                        if f.source.is_some() {
+                            continue;
+                        }
+                        add(f.seller_id, kind, t, i);
+                        if f.seller_id != f.buyer_id {
+                            add(f.buyer_id, kind, t, i);
+                        }
+                    }
+                }
+                for (i, &(e, _, _)) in q.production.iter().enumerate() {
+                    add(e, Queue::Production, t, i);
+                }
+                for (i, &(e, _)) in q.layoffs.iter().enumerate() {
+                    add(e, Queue::Layoffs, t, i);
+                }
+            }
+            for (&t, q) in self.requests.0.iter() {
+                for (i, l) in q.listings.iter().enumerate() {
+                    let k = match l.good_id {
+                        0 => Queue::LoanOrders,
+                        1 => Queue::LaborOrders,
+                        _ => Queue::GoodsOrders,
+                    };
+                    add(l.seller_id.max(l.buyer_id), k, t, i);
+                }
+                for (i, &(e, _)) in q.cancels.iter().enumerate() {
+                    add(e, Queue::Cancels, t, i);
+                }
+            }
+            out
+        })
+    }
+}
+
 impl Plan {
     /// 与决策权限共用清算后名单。全局计划没有主体域。
     pub(crate) fn subjects(&self) -> Option<std::sync::Arc<[u32]>> {
@@ -238,22 +287,48 @@ impl Plan {
     fn visible_rows(&self, kind: Queue, tick: u32) -> impl Iterator<Item = Instruction> + '_ {
         let queues = self.base.queues.0.get(&tick);
         let requests = self.base.requests.0.get(&tick);
-        let items: Box<dyn Iterator<Item = Instruction> + '_> = match (kind, queues, requests) {
-            (Queue::Loans, Some(q), _) => Box::new(q.loans.iter().copied().map(Instruction::Fill)),
-            (Queue::Employment, Some(q), _) => {
-                Box::new(q.employment.iter().copied().map(Instruction::Fill))
-            }
-            (Queue::Goods, Some(q), _) => Box::new(q.goods.iter().copied().map(Instruction::Fill)),
-            (Queue::Production, Some(q), _) => {
-                Box::new(q.production.iter().copied().map(production))
-            }
-            (Queue::Layoffs, Some(q), _) => Box::new(q.layoffs.iter().copied().map(layoff)),
-            (Queue::Cancels, _, Some(r)) => Box::new(r.cancels.iter().copied().map(cancel)),
-            (_, _, Some(r)) if kind.market() => {
-                Box::new(r.listings.iter().copied().map(Instruction::Order))
-            }
-            _ => Box::new(std::iter::empty()),
-        };
+        let items: Box<dyn Iterator<Item = Instruction> + '_> =
+            if let Authority::Subjects(ids) = &self.members {
+                let index = self.base.by_owner();
+                let mut positions: Vec<_> = ids
+                    .iter()
+                    .flat_map(|&e| index.get(&(e, kind, tick)).into_iter().flatten().copied())
+                    .collect();
+                if ids.len() > 1 {
+                    positions.sort_unstable();
+                    positions.dedup();
+                }
+                Box::new(positions.into_iter().map(move |i| match kind {
+                    Queue::Loans => Instruction::Fill(queues.unwrap().loans[i]),
+                    Queue::Goods => Instruction::Fill(queues.unwrap().goods[i]),
+                    Queue::Employment => Instruction::Fill(queues.unwrap().employment[i]),
+                    Queue::Production => production(queues.unwrap().production[i]),
+                    Queue::Layoffs => layoff(queues.unwrap().layoffs[i]),
+                    Queue::Cancels => cancel(requests.unwrap().cancels[i]),
+                    _ => Instruction::Order(requests.unwrap().listings[i]),
+                }))
+            } else {
+                match (kind, queues, requests) {
+                    (Queue::Loans, Some(q), _) => {
+                        Box::new(q.loans.iter().copied().map(Instruction::Fill))
+                    }
+                    (Queue::Employment, Some(q), _) => {
+                        Box::new(q.employment.iter().copied().map(Instruction::Fill))
+                    }
+                    (Queue::Goods, Some(q), _) => {
+                        Box::new(q.goods.iter().copied().map(Instruction::Fill))
+                    }
+                    (Queue::Production, Some(q), _) => {
+                        Box::new(q.production.iter().copied().map(production))
+                    }
+                    (Queue::Layoffs, Some(q), _) => Box::new(q.layoffs.iter().copied().map(layoff)),
+                    (Queue::Cancels, _, Some(r)) => Box::new(r.cancels.iter().copied().map(cancel)),
+                    (_, _, Some(r)) if kind.market() => {
+                        Box::new(r.listings.iter().copied().map(Instruction::Order))
+                    }
+                    _ => Box::new(std::iter::empty()),
+                }
+            };
         items.filter(move |row| row.visible(kind, &self.members))
     }
 
@@ -288,7 +363,16 @@ impl Plan {
                 counts.insert(tick, n);
             }
         };
-        if kind.market() {
+        if let Authority::Subjects(ids) = &self.members {
+            let index = self.base.by_owner();
+            let mut ticks = BTreeSet::new();
+            for &id in ids.iter() {
+                for (&(_, _, t), _) in index.range((id, kind, self.tick)..=(id, kind, u32::MAX)) {
+                    ticks.insert(t);
+                }
+            }
+            ticks.iter().for_each(&mut count);
+        } else if kind.market() {
             self.base.requests.0.keys().for_each(&mut count);
         } else {
             self.base.queues.0.keys().for_each(&mut count);
@@ -359,6 +443,7 @@ impl Schedule {
         removed: &mut Removals,
     ) -> KernelResult<()> {
         use Instruction::*;
+        self.invalidate();
         let t = edit.tick;
         if let Some(item) = edit.value {
             if !item.writable(edit.kind, members) {

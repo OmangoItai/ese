@@ -89,17 +89,17 @@ def test_native_replay_and_defaults_match_hot(binary, definition, mode, tmp_path
     assert quiet["fingerprint"] == sha256(bytes.fromhex("".join(quiet["state_hash"]))).hexdigest()
     original = end.read_bytes()
     hot_moves = tmp_path / "hot"
-    hot = run(world=definition, strategies=POLICY, seed=42, ticks=3,
+    hot = run(world=definition, strategies=POLICY, seed=42, ticks=3, hashes=True, reports=True,
               mode=mode, runtime="hot", log=hot_moves)
     prefix = '{"历史":true}\n'.encode()
     moves.write_bytes(prefix)
     defaults.write_bytes(prefix)
     logged = execute(binary, *args, "--ticks", 3, "--moves", moves, "--default-log", defaults,
                      "--log", reports, "--save", end)
-    assert logged == dict(quiet, replay_match=True)
-    assert {k: logged[k] for k in hot} == hot
+    assert logged == dict(quiet, replay_match=True, reports=[], defaults=[])
+    assert json.loads(json.dumps(hot)) == {k: dict(quiet, replay_match=True)[k] for k in hot}
     assert original == end.read_bytes() and moves.read_bytes().startswith(prefix)
-    assert [json.loads(b) for b in reports.read_bytes().splitlines()] == logged["reports"]
+    assert [json.loads(b) for b in reports.read_bytes().splitlines()] == quiet["reports"]
     rows = [json.loads(b) for b in moves.read_bytes()[len(prefix):].splitlines()]
     assert rows == [json.loads(b) for b in hot_moves.read_bytes().splitlines()]
     assert any(m["kind"] == "用户/production" and m["src"] is None for m in rows)
@@ -107,13 +107,13 @@ def test_native_replay_and_defaults_match_hot(binary, definition, mode, tmp_path
     for _ in range(2):
         assert replay(moves, initial.read_text(encoding="utf8"), len(prefix)) == ledger(original)
     assert run(world={"path": path}, strategies=binary, runtime="compiled", mode=mode,
-               seed=42, ticks=3, log=moves, default_log=defaults) == logged
+               seed=42, ticks=3, log=moves, default_log=defaults) == dict(quiet, replay_match=True)
     assert [json.loads(b) for b in moves.read_bytes()[len(prefix):].splitlines()] == rows * 2
     assert defaults.read_bytes().startswith(prefix)
     assert [json.loads(b) for b in defaults.read_bytes()[len(prefix):].splitlines()] == [DEFAULT] * 2
 
 
-def test_native_default_is_neither_repeated_on_resume_nor_logged_on_rollback(binary, definition, tmp_path):
+def test_native_default_is_neither_repeated_on_resume_nor_logged_on_failure(binary, definition, tmp_path):
     path, checkpoint, defaults, moves = (tmp_path / s for s in ("w", "day2", "defaults", "moves"))
     build_world(definition).write(str(path))
     args = ["--world", path, "--mode", "central", "--ticks", 2, "--default-log", defaults]
@@ -165,3 +165,48 @@ def test_empty_ledger_and_zero_rounds(binary, definition, tmp_path):
     assert resumed["replay_match"] and resumed["state_hash"][0] == zero["state_hash"][0]
     assert resumed["ticks"] == 1 and [json.loads(line)["kind"] for line in
                                       moves.read_bytes().splitlines()] == ["用户/production"]
+
+
+@pytest.mark.parametrize("hashes", [True, False])
+@pytest.mark.parametrize("reports", [True, False])
+def test_independent_native_output_switches(binary, definition, tmp_path, hashes, reports):
+    initial, end, reference, defaults, moves = (tmp_path / s for s in
+                                                ("input", "end", "full", "defaults", "moves"))
+    build_world(definition).write(str(initial))
+    args = ["--world", initial, "--mode", "market", "--ticks", 3, "--seed", 1]
+    full = execute(binary, *args, "--save", reference, "--reports", "on", "--hashes", "on")
+    actual = execute(binary, *args, "--save", end, "--moves", moves, "--default-log", defaults,
+                     "--reports", "on" if reports else "off", "--hashes", "on" if hashes else "off")
+    assert end.read_bytes() == reference.read_bytes()
+    assert actual["ticks"] == 3 and actual["replay_match"] is True
+    assert actual["state_hash"] == (full["state_hash"] if hashes else [])
+    assert actual["fingerprint"] == (full["fingerprint"] if hashes else None)
+    assert actual["reports"] == (full["reports"] if reports else [])
+    assert actual["defaults"] == ([DEFAULT] if reports else [])
+    assert json.loads(defaults.read_bytes()) == DEFAULT
+    via_driver = run(world={"path": initial}, strategies=binary, runtime="compiled", seed=1,
+                     mode="market", ticks=3, hashes=hashes, reports=reports)
+    assert via_driver == dict(actual, replay_match=None)
+
+
+def test_native_switch_validation_and_checkpoint_protection(binary, definition, tmp_path):
+    initial, target = tmp_path / "initial", tmp_path / "out"
+    build_world(definition).write(str(initial))
+    flags = ["--world", initial, "--mode", "market", "--ticks", 3]
+    for invalid in (["--hashes", "true"], ["--reports", "2"], ["--checkpoint-every", "-1"],
+                    ["--checkpoint-every", "1"], ["--reports", "off", "--log", target],
+                    ["--checkpoint", target, "--checkpoint-every", "1", "--save", target],
+                    ["--checkpoint", initial, "--checkpoint-every", "1"]):
+        assert execute(binary, *flags, *invalid, fail=True)
+        assert not target.exists()
+    execute(binary, *flags, "--checkpoint", target, "--checkpoint-every", 0)
+    assert not target.exists()
+    run(strategies=binary, world={"path": initial}, runtime="compiled", mode="market", seed=1,
+        ticks=3, hashes=False, reports=False, checkpoint_every=2, checkpoint=target)
+    assert json.loads(target.read_bytes())["tick"] == 3
+    alias = tmp_path / "alias"
+    alias.hardlink_to(target)
+    original = target.read_bytes()
+    assert "不同文件" in execute(binary, *flags, "--checkpoint", target, "--checkpoint-every", 1,
+                             "--log", alias, fail=True)
+    assert target.read_bytes() == original

@@ -28,10 +28,7 @@ impl State {
             || b.income
                 .iter()
                 .any(|(&h, &v)| !valid(h) || !b.household(h) || v < 0)
-            || b.payroll
-                .windows(2)
-                .any(|w| (w[0].enterprise, w[0].household) >= (w[1].enterprise, w[1].household))
-            || b.payroll.iter().any(|p| {
+            || b.labor.links.values().flat_map(|m| m.values()).any(|p| {
                 !b.definition.enterprises.contains_key(&p.enterprise)
                     || b.closed.contains(&p.enterprise)
                     || !valid(p.household)
@@ -48,29 +45,58 @@ impl State {
             return Err(invalid("业务状态无效"));
         }
         let mut used = Map::<u32, i128>::new();
-        for (&e, m) in &b.employment {
+        for (&e, m) in &b.labor.links {
             if !b.definition.enterprises.contains_key(&e) {
                 return Err(invalid("雇佣主体无效"));
             }
-            for (&h, &q) in m {
-                let total = used.entry(h).or_default();
-                *total += q as i128;
+            for (&h, p) in m {
                 if !valid(h)
                     || !b.household(h)
-                    || q <= 0
-                    || *total > i128::from(b.definition.households[&h].0)
-                    || b.payroll
-                        .binary_search_by_key(&(e, h), |p| (p.enterprise, p.household))
-                        .is_err()
+                    || p.count < 0
+                    || !b
+                        .labor
+                        .employers
+                        .get(&h)
+                        .is_some_and(|owners| owners.contains(&e))
                 {
+                    return Err(invalid("就业人数无效"));
+                }
+                for id in [e, h] {
+                    *used.entry(id).or_default() += i128::from(p.count);
+                }
+                if used[&h] > i128::from(b.definition.households[&h].0) {
                     return Err(invalid("就业人数无效"));
                 }
             }
         }
+        if used
+            .iter()
+            .any(|(&id, &n)| i128::from(b.labor.employed.get(&id).copied().unwrap_or(0)) != n)
+            || b.labor.employed.keys().any(|id| !used.contains_key(id))
+            || b.labor.employers.values().map(|s| s.len()).sum::<usize>()
+                != b.labor.links.values().map(|m| m.len()).sum::<usize>()
+        {
+            return Err(invalid("人数或雇佣反向索引不符"));
+        }
+        for (&id, d) in &b.debts {
+            if ![d.creditor, d.debtor]
+                .iter()
+                .all(|e| b.index.owners.get(e).is_some_and(|s| s.contains(&id)))
+                || b.index.overdue.contains(&id) != (d.due < self.tick)
+                || b.index.due.get(&d.due).is_some_and(|s| s.contains(&id)) != (d.due >= self.tick)
+            {
+                return Err(invalid("债务索引不符"));
+            }
+        }
         let mut assigned = Map::<u32, i128>::new();
-        for job in &b.tasks {
+        for (&id, job) in &b.work.tasks {
             let t = &job.task;
-            if t.due < self.tick
+            if !b
+                .work
+                .by_firm
+                .get(&t.enterprise)
+                .is_some_and(|s| s.contains(&id))
+                || t.due < self.tick
                 || t.batches <= 0
                 || t.workers < 0
                 || !b.definition.enterprises.contains_key(&t.enterprise)
@@ -94,10 +120,23 @@ impl State {
             }
             *assigned.entry(t.enterprise).or_default() += t.workers as i128;
         }
+        if b.work.completion.values().map(Vec::len).sum::<usize>() != b.work.tasks.len()
+            || b.work.completion.iter().any(|(&t, ids)| {
+                ids.windows(2).any(|pair| pair[0] >= pair[1])
+                    || ids
+                        .iter()
+                        .any(|id| b.work.tasks.get(id).map(|job| job.task.due) != Some(t))
+            })
+        {
+            return Err(invalid("完工索引不符"));
+        }
         for &e in b.definition.enterprises.keys() {
             let count = b.employed(e)? as i128;
             let required = assigned.get(&e).copied().unwrap_or(0);
-            if count < required || (b.bankrupt.contains(&e) && count != required) {
+            if i128::from(b.assigned(e)) != required
+                || count < required
+                || (b.bankrupt.contains(&e) && count != required)
+            {
                 return Err(invalid("任务占用人数不符"));
             }
         }

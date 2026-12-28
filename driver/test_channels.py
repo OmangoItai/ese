@@ -1,10 +1,12 @@
-"""策略入口的公开视图随回调绑定，退出或回滚后撤销。"""
+"""策略入口的公开视图随回调绑定，正常退出或失败后撤销。"""
 from market_fixture import sample_market
 from concurrent.futures import ThreadPoolExecutor
 import json
 from threading import Barrier
 
 import pytest
+
+from failure_fixture import assert_failed
 
 from ese_driver import kernel
 from tick_runner import RegulateDecl, TickRunner, build_world
@@ -128,7 +130,6 @@ def test_nested_failure_restores_outer_permissions(make):
         raise ValueError("inner")
 
     inner = TickRunner(definition(), dict(market=sample_market, decide=fail), mode="market", runtime="hot")
-    before = inner.engine.snapshot()
 
     def allocate():
         if kernel.tick == 2:
@@ -144,7 +145,8 @@ def test_nested_failure_restores_outer_permissions(make):
     outer.step()
     with pytest.raises(RuntimeError, match="outer"):
         outer.step()
-    assert outer.tick == 2 and inner.engine.snapshot() == before
+    assert_failed(inner)
+    assert_failed(outer)
     outside()
 
 

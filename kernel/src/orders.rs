@@ -109,50 +109,193 @@ impl Order {
     }
 }
 
-/// 订单表 + 清算表。
-///
-/// 订单只存在内存里，且只有两种形态活着；终态一落账就删，不留。
-/// 因此「未结算成交单剩余量」就是 `orders` 里所有 status == Filled 的订单，
-/// A3 要的索引不需要另建一份。
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[path = "orders/storage.rs"]
+mod storage;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+pub(crate) use storage::OpenOrders;
+
+type Owners = BTreeMap<u32, BTreeSet<u64>>;
+
+#[derive(Clone, Debug, Default)]
 pub struct OrderBook {
-    /// 构造时取得的只读商品目录，成交时间只从这里取。
-    catalogue: std::sync::Arc<GoodsCatalogue>,
-    /// 全部活着的订单（挂出单 + 成交单），按 order_id 升序插入。
-    orders: Vec<Order>,
-    /// order_id 水位。单调递增，不回收——回收会让旧日志/存档的 id 冲突。
+    catalogue: Arc<GoodsCatalogue>,
+    orders: storage::Slab,
     next_id: u64,
-    /// 挂单截止的小顶堆：`(deleted_at, order_id)`，按 (tick, id) 升序。
-    ///
-    /// 订单池是长期容器，不能每 tick 扫一遍找到期单。挂单截止是固定时刻，
-    /// 所以入池时压一条，每 tick 只需看堆顶：到点就弹、出池。
-    /// 弹出来发现那张单已经被吃掉（不在表里）就跳过——堆里允许留陈旧条目。
-    expiry: Vec<(u32, u64)>,
+    expiry: BTreeMap<u32, Vec<u64>>,
+    open: Owners,
+    filled: Owners,
+    view: OpenOrders,
+    sizes: BTreeMap<u32, [i128; 2]>,
+}
+
+// v9 只编码有序明细和过期索引。槽号与各派生索引不影响快照或摘要。
+impl serde::Serialize for OrderBook {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        struct Rows<'a>(&'a storage::Slab);
+        impl serde::Serialize for Rows<'_> {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.collect_seq(self.0.iter())
+            }
+        }
+        let mut state = serializer.serialize_struct("OrderBook", 4)?;
+        state.serialize_field("catalogue", &self.catalogue)?;
+        state.serialize_field("orders", &Rows(&self.orders))?;
+        state.serialize_field("next_id", &self.next_id)?;
+        state.serialize_field("expiry", &self.expiry_records())?;
+        state.end()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for OrderBook {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        #[derive(serde::Deserialize)]
+        struct Wire {
+            catalogue: Arc<GoodsCatalogue>,
+            orders: Vec<Order>,
+            next_id: u64,
+            expiry: Vec<(u32, u64)>,
+        }
+        let Wire {
+            catalogue,
+            orders,
+            next_id,
+            expiry,
+        } = Wire::deserialize(decoder)?;
+        let mut book = Self {
+            catalogue,
+            next_id,
+            ..Default::default()
+        };
+        let mut last = None;
+        for row in orders {
+            if row.order_id >= next_id
+                || last.is_some_and(|id| id >= row.order_id)
+                || row.status.is_terminal()
+                || row.qty <= 0
+                || (row.status == OrderStatus::Open && (row.buyer_id == 0) == (row.seller_id == 0))
+                || (row.status == OrderStatus::Filled && (row.seller_id == 0 || row.buyer_id == 0))
+            {
+                return Err(D::Error::custom("存档订单 ID、数量或状态无效"));
+            }
+            last = Some(row.order_id);
+            book.insert(row);
+        }
+        // 较早的 v9 用小顶堆，允许已退出的旧 ID。只恢复仍活跃且唯一的挂单。
+        let mut seen = BTreeSet::new();
+        for (i, &(until, id)) in expiry.iter().enumerate() {
+            if id >= next_id || (i > 0 && expiry[(i - 1) / 2] > (until, id)) || !seen.insert(id) {
+                return Err(D::Error::custom("存档过期索引无序或重复"));
+            }
+            if let Some(o) = book.get(id) {
+                if o.status != OrderStatus::Open || o.deleted_at != until {
+                    return Err(D::Error::custom("存档挂单过期索引无效"));
+                }
+            }
+        }
+        if book.expiry.values().flatten().any(|id| !seen.contains(id)) {
+            return Err(D::Error::custom("存档缺少挂单过期索引"));
+        }
+        Ok(book)
+    }
+}
+
+fn unlink(owners: &mut Owners, e: u32, id: u64) {
+    let ids = owners.get_mut(&e).unwrap();
+    ids.remove(&id);
+    if ids.is_empty() {
+        owners.remove(&e);
+    }
 }
 
 impl OrderBook {
     pub fn new(catalogue: GoodsCatalogue) -> Self {
-        OrderBook {
+        Self {
             catalogue: catalogue.into(),
-            orders: Vec::new(),
-            next_id: 0,
-            expiry: Vec::new(),
+            ..Default::default()
         }
     }
 
-    pub(crate) fn catalogue(&self) -> &std::sync::Arc<GoodsCatalogue> {
+    pub(crate) fn catalogue(&self) -> &Arc<GoodsCatalogue> {
         &self.catalogue
     }
 
-    pub(crate) fn discard_open(&mut self) {
-        self.expiry.clear();
-        self.orders.retain(|o| o.status != OrderStatus::Open);
+    pub(crate) fn snapshot_open(&self) -> OpenOrders {
+        self.view.clone()
     }
 
-    // 单个主体撤单沿用过期堆的惰性清理，不能清除其他主体的索引。
+    pub(crate) fn sizes(&self) -> &BTreeMap<u32, [i128; 2]> {
+        &self.sizes
+    }
+
+    fn change_size(&mut self, o: &Order, delta: i128) {
+        let pair = self.sizes.entry(o.good_id).or_default();
+        // 至多 u64::MAX 笔，每笔正 i64，按方向汇总不会超过 i128::MAX。
+        pair[usize::from(o.buyer_id == 0)] += delta;
+        if *pair == [0, 0] {
+            self.sizes.remove(&o.good_id);
+        }
+    }
+
+    fn insert(&mut self, row: Order) {
+        let o = Arc::new(row);
+        let id = o.order_id;
+        let pos = if o.status == OrderStatus::Open {
+            self.change_size(&o, i128::from(o.qty));
+            self.open
+                .entry(o.seller_id.max(o.buyer_id))
+                .or_default()
+                .insert(id);
+            self.view.put(o.clone());
+            let batch = self.expiry.entry(o.deleted_at).or_default();
+            batch.push(id);
+            batch.len() - 1
+        } else {
+            self.filled.entry(o.seller_id).or_default().insert(id);
+            self.filled.entry(o.buyer_id).or_default().insert(id);
+            0
+        };
+        self.orders.insert(o, pos);
+    }
+
+    fn remove(&mut self, id: u64) -> Arc<Order> {
+        let (o, pos) = self.orders.remove(id);
+        if o.status == OrderStatus::Open {
+            self.change_size(&o, -i128::from(o.qty));
+            unlink(&mut self.open, o.seller_id.max(o.buyer_id), id);
+            self.view.remove(&o);
+            let batch = self.expiry.get_mut(&o.deleted_at).unwrap();
+            let dropped = batch.swap_remove(pos);
+            debug_assert_eq!(dropped, id);
+            if let Some(&moved) = batch.get(pos) {
+                self.orders.set_expiry_pos(moved, pos);
+            }
+            if batch.is_empty() {
+                self.expiry.remove(&o.deleted_at);
+            }
+        } else {
+            unlink(&mut self.filled, o.seller_id, id);
+            if o.buyer_id != o.seller_id {
+                unlink(&mut self.filled, o.buyer_id, id);
+            }
+        }
+        o
+    }
+
+    pub(crate) fn discard_open(&mut self) {
+        while let Some((&e, _)) = self.open.first_key_value() {
+            self.discard_open_of(e);
+        }
+    }
+
     pub(crate) fn discard_open_of(&mut self, e: u32) {
-        self.orders
-            .retain(|o| o.status != OrderStatus::Open || o.seller_id.max(o.buyer_id) != e);
+        while let Some(&id) = self.open.get(&e).and_then(BTreeSet::first) {
+            self.remove(id);
+        }
     }
 
     pub fn next_id(&self) -> u64 {
@@ -164,54 +307,47 @@ impl OrderBook {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.orders.is_empty()
-    }
-
-    fn pos(&self, order_id: u64) -> Option<usize> {
-        self.orders
-            .binary_search_by_key(&order_id, |o| o.order_id)
-            .ok()
+        self.len() == 0
     }
 
     pub fn get(&self, order_id: u64) -> Option<&Order> {
-        self.pos(order_id).map(|p| &self.orders[p])
+        self.orders.get(order_id)
     }
 
-    pub fn all(&self) -> &[Order] {
-        &self.orders
+    pub fn all(&self) -> Vec<&Order> {
+        self.orders.iter().collect()
     }
 
-    /// 按状态过滤（按 order_id 升序）。
+    #[cfg(test)]
+    pub(crate) fn allocated_pages(&self) -> usize {
+        self.orders.pages()
+    }
+
     pub fn by_status(&self, status: OrderStatus) -> Vec<&Order> {
         self.orders.iter().filter(|o| o.status == status).collect()
     }
 
-    /// 某实体的挂出单与本方未到期成交单（`self.*` 要展示的东西，design 2.2）。
-    /// 挂出单算在 seller 头上；成交单两侧都算。
+    pub(crate) fn has_filled_of(&self, e: u32) -> bool {
+        self.filled.contains_key(&e)
+    }
+
     pub fn of_entity(&self, entity_id: u32) -> Vec<&Order> {
-        self.orders
-            .iter()
-            .filter(|o| match o.status {
-                OrderStatus::Open => o.seller_id == entity_id || o.buyer_id == entity_id,
-                OrderStatus::Filled => o.seller_id == entity_id || o.buyer_id == entity_id,
-                _ => false,
-            })
+        let empty = BTreeSet::new();
+        let open = self.open.get(&entity_id).unwrap_or(&empty);
+        let filled = self.filled.get(&entity_id).unwrap_or(&empty);
+        open.union(filled)
+            .map(|&id| self.get(id).unwrap())
             .collect()
     }
 
-    /// 全部挂出单（按 order_id 升序）。产业顺序要用它求出「表里有哪些 good」。
     pub fn open_orders(&self) -> Vec<&Order> {
-        self.orders
-            .iter()
-            .filter(|o| o.status == OrderStatus::Open)
-            .collect()
+        self.by_status(OrderStatus::Open)
     }
 
-    /// 某 good 的挂出单（按 order_id 升序）。撮合的候选集来源之一（design 2.3）。
     pub fn open_orders_of_good(&self, good_id: u32) -> Vec<&Order> {
-        self.orders
-            .iter()
-            .filter(|o| o.status == OrderStatus::Open && o.good_id == good_id)
+        self.view
+            .group(crate::market::category(good_id))
+            .filter(|o| o.good_id == good_id)
             .collect()
     }
 
@@ -304,128 +440,79 @@ impl OrderBook {
             deleted_at: listing.deleted_at,
             status: OrderStatus::Open,
         };
-        self.expiry_push(o.deleted_at, order_id);
-        self.orders.push(o);
+        self.insert(o);
         Ok(order_id)
     }
 
-    /// 小顶堆压入：按 `(tick, order_id)` 升序，堆顶就是最早到期的那条。
-    fn expiry_push(&mut self, until: u32, order_id: u64) {
-        let h = &mut self.expiry;
-        h.push((until, order_id));
-        let mut i = h.len() - 1;
-        while i > 0 {
-            let p = (i - 1) / 2;
-            if h[p] <= h[i] {
-                break;
-            }
-            h.swap(p, i);
-            i = p;
+    fn expiry_records(&self) -> Vec<(u32, u64)> {
+        let mut records = Vec::with_capacity(self.expiry_len());
+        for (&tick, batch) in &self.expiry {
+            let first = records.len();
+            records.extend(batch.iter().map(|&id| (tick, id)));
+            records[first..].sort_unstable();
         }
-    }
-
-    /// 小顶堆弹出堆顶。
-    fn expiry_pop(&mut self) -> Option<(u32, u64)> {
-        let h = &mut self.expiry;
-        if h.is_empty() {
-            return None;
-        }
-        let last = h.len() - 1;
-        h.swap(0, last);
-        let out = h.pop();
-        let n = h.len();
-        let mut i = 0;
-        loop {
-            let (l, r) = (2 * i + 1, 2 * i + 2);
-            let mut m = i;
-            if l < n && h[l] < h[m] {
-                m = l;
-            }
-            if r < n && h[r] < h[m] {
-                m = r;
-            }
-            if m == i {
-                break;
-            }
-            h.swap(i, m);
-            i = m;
-        }
-        out
+        records
     }
 
     pub(crate) fn expiry_due(&self, tick: u32) -> bool {
-        self.expiry.first().is_some_and(|&(until, _)| until <= tick)
+        self.expiry
+            .first_key_value()
+            .is_some_and(|(&until, _)| until <= tick)
     }
 
-    /// 取 `tick` 之前（含）所有到期的挂出单 id，并把这些单从池里**移除**。
-    ///
-    /// 只返回仍然活着的挂出单：堆里的陈年条目（单已被吃净或已撤）直接丢掉。
-    pub fn take_expired(&mut self, tick: u32) -> Vec<Order> {
-        let mut out = Vec::new();
-        while let Some(&(until, id)) = self.expiry.first() {
+    fn expire(&mut self, tick: u32, mut emit: impl FnMut(Arc<Order>)) -> usize {
+        let mut count = 0;
+        while let Some((&until, batch)) = self.expiry.first_key_value() {
             if until > tick {
                 break;
             }
-            self.expiry_pop();
-            if let Some(p) = self.pos(id) {
-                if self.orders[p].status == OrderStatus::Open {
-                    out.push(self.orders.remove(p));
-                }
+            count += batch.len();
+            for _ in 0..batch.len() {
+                let id = *self.expiry[&until].last().unwrap();
+                let o = self.get(id).expect("过期索引指向存活订单");
+                assert!(o.deleted_at == until && o.status == OrderStatus::Open);
+                emit(self.remove(id));
             }
         }
+        count
+    }
+
+    pub(crate) fn expire_count(&mut self, tick: u32) -> usize {
+        self.expire(tick, drop)
+    }
+
+    /// 调试入口允许跳过轮次，补取先前到期批并按截止轮次、ID 返回明细。
+    pub fn take_expired(&mut self, tick: u32) -> Vec<Order> {
+        let mut out = Vec::new();
+        self.expire(tick, |row| out.push(Arc::unwrap_or_clone(row)));
+        out.sort_unstable_by_key(|o| (o.deleted_at, o.order_id));
         out
     }
 
-    // 允许已撤销或耗尽的单留在堆中，活跃挂单必须有唯一且匹配的索引。
     pub(crate) fn validate_snapshot(&self, tick: u32) -> Result<(), String> {
         self.catalogue.validate()?;
-        if self
-            .orders
-            .windows(2)
-            .any(|p| p[0].order_id >= p[1].order_id)
-            || self.orders.iter().any(|o| {
-                o.order_id >= self.next_id
-                    || o.created_at >= tick
-                    || o.deleted_at < tick
-                    || match o.good_id {
-                        0 => o.duration == 0,
-                        1 => o.duration != 0,
-                        g => self.catalogue.delivery_duration(g) != Ok(o.duration),
-                    }
-                    || (o.status == OrderStatus::Filled
-                        && (o.good_id < 2
-                            || o.created_at.checked_add(o.duration) != Some(o.deleted_at)))
-                    || o.price_min > o.price_max
-                    || (o.good_id >= 2 && o.price_min < 0)
-            })
-        {
-            return Err("存档订单 ID、日期或价格无效".into());
-        }
-        let mut active = std::collections::BTreeSet::new();
-        for (i, &(until, id)) in self.expiry.iter().enumerate() {
-            if id >= self.next_id || (i > 0 && self.expiry[(i - 1) / 2] > (until, id)) {
-                return Err("存档过期堆无序".into());
-            }
-            if let Some(o) = self.get(id) {
-                if o.status != OrderStatus::Open
-                    || until != o.deleted_at
-                    || until <= o.created_at
-                    || until < tick
-                    || !active.insert(id)
-                {
-                    return Err("存档挂单过期索引无效".into());
+        if self.orders.iter().any(|o| {
+            o.order_id >= self.next_id
+                || o.created_at >= tick
+                || o.deleted_at < tick
+                || match o.good_id {
+                    0 => o.duration == 0,
+                    1 => o.duration != 0,
+                    g => self.catalogue.delivery_duration(g) != Ok(o.duration),
                 }
-            }
-        }
-        if active.len() != self.open_orders().len() {
-            return Err("存档缺少挂单过期索引".into());
+                || (o.status == OrderStatus::Filled
+                    && (o.good_id < 2
+                        || o.created_at.checked_add(o.duration) != Some(o.deleted_at)))
+                || o.price_min > o.price_max
+                || (o.good_id >= 2 && o.price_min < 0)
+        }) {
+            return Err("存档订单 ID、日期或价格无效".into());
         }
         Ok(())
     }
 
-    /// 堆里还剩多少条（含陈旧条目），只给测试断言用。
     pub fn expiry_len(&self) -> usize {
-        self.expiry.len()
+        (0..3).map(|i| self.view.len(i)).sum()
     }
 
     /// 成交开票的前置校验（design 1.4）：问「这一笔能不能成交」，**不改表**。
@@ -459,10 +546,9 @@ impl OrderBook {
         tick: u32,
         reserved: i64,
     ) -> Result<(), String> {
-        let p = self
-            .pos(open_id)
+        let o = self
+            .get(open_id)
             .ok_or_else(|| format!("挂出单 {} 不存在", open_id))?;
-        let o = &self.orders[p];
         if o.status != OrderStatus::Open {
             return Err(format!(
                 "订单 {} 状态是 {}，不是挂出单，不能成交",
@@ -524,7 +610,7 @@ impl OrderBook {
         }
         let order_id = self.next_id;
         self.next_id = self.next_id.checked_add(1).ok_or("订单 ID 溢出")?;
-        self.orders.push(Order {
+        self.insert(Order {
             order_id,
             seller_id,
             buyer_id,
@@ -643,11 +729,23 @@ impl OrderBook {
     ///
     /// 只在准入放行之后调——这一步是把「配上了」变成「表上的量真的少了」的唯一入口。
     pub fn commit_reserve(&mut self, order_id: u64, new_qty: i64) {
-        let Some(p) = self.pos(order_id) else { return };
-        self.orders[p].qty = new_qty;
-        if self.orders[p].qty == 0 {
-            self.orders.remove(p);
+        let Some(order) = self.get(order_id) else {
+            return;
+        };
+        if order.status != OrderStatus::Open || order.qty == new_qty {
+            return;
         }
+        if new_qty == 0 {
+            self.remove(order_id);
+            return;
+        }
+        assert!((1..order.qty).contains(&new_qty), "挂单余量必须递减");
+        let mut row = order.clone();
+        self.change_size(&row, i128::from(new_qty) - i128::from(row.qty));
+        row.qty = new_qty;
+        let row = Arc::new(row);
+        self.view.put(row.clone());
+        self.orders.replace(row);
     }
 
     /// 这张成交单进清算表哪个 tick：**永远就是 `deleted_at`**，没有别的分支。
@@ -666,11 +764,10 @@ impl OrderBook {
         }
     }
 
-    fn filled_position(&self, order_id: u64) -> Result<usize, String> {
-        let p = self
-            .pos(order_id)
+    fn filled_order(&self, order_id: u64) -> Result<&Order, String> {
+        let o = self
+            .get(order_id)
             .ok_or_else(|| format!("成交单 {} 不存在", order_id))?;
-        let o = &self.orders[p];
         if o.status != OrderStatus::Filled {
             return Err(format!(
                 "订单 {} 状态是 {}，不是成交，不能交付",
@@ -678,47 +775,42 @@ impl OrderBook {
                 o.status.name()
             ));
         }
-        Ok(p)
+        Ok(o)
     }
 
     pub(crate) fn take_filled(&mut self, order_id: u64) -> Result<Order, String> {
-        let pos = self.filled_position(order_id)?;
-        Ok(self.orders.remove(pos))
+        self.filled_order(order_id)?;
+        Ok(Arc::unwrap_or_clone(self.remove(order_id)))
     }
 
-    /// 到点交付：把成交单标成终态并从内存移除（design 1.3：落完账即出表）。
-    ///
-    /// 本函数**只做状态机那一半**：校验状态、记计数、出表。
     pub fn settle(
         &mut self,
         order_id: u64,
         ok: bool,
         ledger: &mut Ledger,
     ) -> Result<Order, String> {
-        let p = self.filled_position(order_id)?;
+        let o = self.filled_order(order_id)?;
         if !ok {
             return Err("普通商品不支持违约".into());
         }
-        let o = &self.orders[p];
         ledger.record_delivery(o.seller_id, o.buyer_id)?;
-        let mut o = self.orders.remove(p);
+        let mut o = Arc::unwrap_or_clone(self.remove(order_id));
         o.status = OrderStatus::Delivered;
         Ok(o)
     }
 
-    /// 撤单不新增状态（design 1.3）。
     pub fn remove_open(&mut self, order_id: u64) -> Result<Order, String> {
-        let p = self
-            .pos(order_id)
+        let o = self
+            .get(order_id)
             .ok_or_else(|| format!("挂出单 {} 不存在", order_id))?;
-        if self.orders[p].status != OrderStatus::Open {
+        if o.status != OrderStatus::Open {
             return Err(format!(
                 "订单 {} 状态是 {}，不是挂出单",
                 order_id,
-                self.orders[p].status.name()
+                o.status.name()
             ));
         }
-        Ok(self.orders.remove(p))
+        Ok(Arc::unwrap_or_clone(self.remove(order_id)))
     }
 }
 

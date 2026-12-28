@@ -1,110 +1,94 @@
-use super::{invalid, Business, KernelResult, Pay, State};
+use super::{invalid, unlink, Business, Debt, KernelResult, Pay, State, Workforce};
 use crate::runtime::{random, summary::Layoff};
 
-impl Business {
-    pub(super) fn employed(&self, e: u32) -> KernelResult<i64> {
-        self.employment
-            .get(&e)
-            .into_iter()
-            .flat_map(|m| m.values())
-            .try_fold(0i64, |a, &v| {
-                a.checked_add(v).ok_or_else(|| invalid("人数溢出"))
-            })
-    }
-    fn settle_segment(&mut self, e: u32, h: u32, tick: u32) -> KernelResult<()> {
-        let count = self
-            .employment
-            .get(&e)
-            .and_then(|m| m.get(&h))
-            .copied()
-            .unwrap_or(0);
-        let key = (e, h);
-        let i = match self
-            .payroll
-            .binary_search_by_key(&key, |p| (p.enterprise, p.household))
-        {
-            Ok(i) => i,
-            Err(i) => {
-                self.payroll.insert(
-                    i,
-                    Pay {
-                        enterprise: e,
-                        household: h,
-                        last: tick,
-                        earned: 0,
-                    },
-                );
-                i
+impl Workforce {
+    pub(super) fn change(&mut self, e: u32, h: u32, delta: i64) -> KernelResult<()> {
+        for id in [e, h] {
+            let total = self.employed.entry(id).or_default();
+            *total = total
+                .checked_add(delta)
+                .filter(|&n| n >= 0)
+                .ok_or("人数溢出")?;
+            if *total == 0 {
+                self.employed.remove(&id);
             }
-        };
-        self.payroll[i].accrue(count, self.definition.enterprises[&e].1, tick)
-    }
-
-    fn release(&mut self, e: u32, h: u32, n: i64, tick: u32) -> KernelResult<()> {
-        if self
-            .employment
-            .get(&e)
-            .map_or(true, |m| !m.contains_key(&h))
-        {
-            return Err(invalid("无雇佣"));
-        }
-        self.settle_segment(e, h, tick)?;
-        let m = self
-            .employment
-            .get_mut(&e)
-            .ok_or_else(|| invalid("无雇佣"))?;
-        let q = m.get_mut(&h).ok_or_else(|| invalid("无雇佣"))?;
-        if n <= 0 || n > *q {
-            return Err(invalid("裁员人数越界"));
-        }
-        *q -= n;
-        if *q == 0 {
-            m.remove(&h);
-        }
-        if m.is_empty() {
-            self.employment.remove(&e);
         }
         Ok(())
     }
 }
 
+impl Business {
+    pub(super) fn employed(&self, e: u32) -> KernelResult<i64> {
+        Ok(self.labor.employed.get(&e).copied().unwrap_or(0))
+    }
+    fn release(&mut self, e: u32, h: u32, n: i64, tick: u32) -> KernelResult<()> {
+        let m = self.labor.links.get_mut(&e).ok_or("无雇佣")?;
+        let p = m.get_mut(&h).ok_or("无雇佣")?;
+        if n <= 0 || n > p.count {
+            return Err(invalid("裁员人数越界"));
+        }
+        p.accrue(self.definition.enterprises[&e].1, tick)?;
+        p.count -= n;
+        if p.count == 0 && p.earned == 0 {
+            m.remove(&h);
+            unlink(&mut self.labor.employers, h, e);
+        }
+        if m.is_empty() {
+            self.labor.links.remove(&e);
+        }
+        self.labor.changed.insert((e, h));
+        self.labor.change(e, h, -n)
+    }
+}
+
 impl Pay {
-    pub(super) fn accrue(&mut self, count: i64, wage: i64, tick: u32) -> KernelResult<()> {
+    pub(super) fn accrue(&mut self, wage: i64, tick: u32) -> KernelResult<()> {
         let elapsed = tick.checked_sub(self.last).ok_or("计薪时点无效")?;
-        let earned = (count as i128 * wage as i128)
-            .checked_mul(elapsed as i128)
-            .and_then(|v| v.checked_add(self.earned as i128))
+        self.earned = (i128::from(self.count) * i128::from(wage))
+            .checked_mul(i128::from(elapsed))
+            .and_then(|v| v.checked_add(i128::from(self.earned)))
             .and_then(|v| i64::try_from(v).ok())
             .ok_or("工资溢出")?;
-        self.earned = earned;
         self.last = tick;
         Ok(())
     }
 }
 
 impl State {
-    pub(super) fn post_payroll(&mut self) -> KernelResult<()> {
+    // 连续预留正额工资的 ID。只保留这批临时应付款，欠薪由统一偿债路径登记。
+    pub(super) fn post_payroll(&mut self) -> KernelResult<Vec<Debt>> {
         let b = &mut self.business;
+        let mut wages = Vec::new();
         if self.tick % b.definition.pay_period != 0 {
-            return Ok(());
+            return Ok(wages);
         }
-        for mut p in std::mem::take(&mut b.payroll) {
-            let count = b
-                .employment
-                .get(&p.enterprise)
-                .and_then(|m| m.get(&p.household))
-                .copied()
-                .unwrap_or(0);
-            p.accrue(count, b.definition.enterprises[&p.enterprise].1, self.tick)?;
-            if p.earned > 0 {
-                b.debt(p.household, p.enterprise, self.tick, p.earned, true)?;
-                p.earned = 0;
+        for (&e, rows) in &mut b.labor.links {
+            let wage = b.definition.enterprises[&e].1;
+            if b.bankrupt.contains(&e) {
+                b.changes.review.insert(e);
             }
-            if count > 0 {
-                b.payroll.push(p);
+            for (&h, p) in &mut *rows {
+                p.accrue(wage, self.tick)?;
+                if p.earned > 0 {
+                    b.next_debt = b.next_debt.checked_add(1).ok_or("债务 ID 溢出")?;
+                    wages.push(Debt {
+                        creditor: h,
+                        debtor: e,
+                        due: self.tick,
+                        outstanding: std::mem::take(&mut p.earned),
+                        wage: true,
+                    });
+                }
             }
+            rows.retain(|&h, p| {
+                if p.count == 0 {
+                    unlink(&mut b.labor.employers, h, e);
+                }
+                p.count != 0
+            });
         }
-        Ok(())
+        b.labor.links.retain(|_, m| !m.is_empty());
+        Ok(wages)
     }
 
     pub(super) fn release_surplus(&mut self, e: u32) -> KernelResult<()> {
@@ -125,9 +109,7 @@ impl Business {
     }
 
     pub(in crate::runtime) fn swap_labor(&mut self, labor: &mut Business) {
-        std::mem::swap(&mut self.employment, &mut labor.employment);
-        std::mem::swap(&mut self.payroll, &mut labor.payroll);
-        std::mem::swap(&mut self.tasks, &mut labor.tasks);
+        std::mem::swap(&mut self.labor, &mut labor.labor);
     }
 
     pub(in crate::runtime) fn hire(
@@ -137,19 +119,25 @@ impl Business {
         b: u32,
         q: i64,
     ) -> KernelResult<bool> {
-        let used: i128 = self
-            .employment
-            .values()
-            .filter_map(|m| m.get(&a))
-            .map(|&v| i128::from(v))
-            .sum();
-        if used + i128::from(q) > i128::from(self.definition.households[&a].0) {
+        let used = self.employed(a)?;
+        if q <= 0 || q > self.definition.households[&a].0 - used {
             return Ok(false);
         }
-        self.settle_segment(b, a, tick)?;
-        let n = self.employment.entry(b).or_default().entry(a).or_default();
-        *n = n.checked_add(q).ok_or("人数溢出")?;
-        self.employed(b)?;
+        let row = self.labor.links.entry(b).or_default();
+        let p = row.entry(a).or_insert_with(|| {
+            self.labor.employers.entry(a).or_default().insert(b);
+            Pay {
+                household: a,
+                enterprise: b,
+                count: 0,
+                earned: 0,
+                last: tick,
+            }
+        });
+        p.accrue(self.definition.enterprises[&b].1, tick)?;
+        p.count = p.count.checked_add(q).ok_or("人数溢出")?;
+        self.labor.changed.insert((b, a));
+        self.labor.change(b, a, q)?;
         Ok(true)
     }
 
@@ -189,10 +177,10 @@ impl Business {
         let actual = count.min(available);
         for _ in 0..actual {
             let mut i = (draw()? % n as u64) as i64;
-            let h = self.employment[&e]
+            let h = self.labor.links[&e]
                 .iter()
-                .find_map(|(&h, &q)| {
-                    i -= q;
+                .find_map(|(&h, p)| {
+                    i -= p.count;
                     (i < 0).then_some(h)
                 })
                 .unwrap();

@@ -1,0 +1,5361 @@
+{
+  "batch": "formal",
+  "spec": "Scarf §2–7 v1",
+  "python": "3.12.11",
+  "system": "Windows-11-10.0.26300-SP0",
+  "kernel": "0.2.0",
+  "mode": "market",
+  "runtime": "hot",
+  "rate_precision": 6,
+  "mi_period": 1,
+  "mi_noise": 0,
+  "gi_noise": 0,
+  "delivery": 0,
+  "pay_period": 1,
+  "tax_ratio": [
+    0,
+    1
+  ],
+  "price_grid": "0.01",
+  "bounds": [
+    "0.01",
+    "200"
+  ],
+  "feedback": "0.02",
+  "sampling": "Random(seed) per case, period/tick/id/A,B: getrandbits(64), randrange(-4,5)",
+  "parameters": {
+    "entities": {
+      "sink": 0,
+      "bank": 1,
+      "government": 2,
+      "population_per_household": 1
+    },
+    "decisions": {
+      "label": "scarf",
+      "label_id": 1,
+      "priority": 1,
+      "mode": "each",
+      "interval": 1,
+      "lifetime": 1,
+      "rounding": "nearest-even"
+    },
+    "probe": {
+      "units_per_bundle": [
+        10,
+        10,
+        10
+      ],
+      "utility_factor": 1,
+      "cash": 0,
+      "ticks_per_step": 2,
+      "rk4_steps": [
+        16,
+        32
+      ],
+      "decimal_precision": 40
+    },
+    "auction": {
+      "units_per_bundle": [
+        10,
+        20,
+        400
+      ],
+      "utility_factor": 40,
+      "cash_price": 1,
+      "quantity_grid": "0.01",
+      "volume_rounding": "floor",
+      "average_weight": "0.5",
+      "shock_unit": "0.01",
+      "reset": "endowments and orders",
+      "carry": "prices and RNG"
+    },
+    "observations": {
+      "trial_fraction": "0.1",
+      "auction_window": 5,
+      "min_valid": 3,
+      "min_segments": 7,
+      "last_periods": 7,
+      "interval_half_width": "3.5"
+    }
+  },
+  "units": "stored integers, including target and net fractions; utility in real units",
+  "cases": [
+    {
+      "case": "probe-CCW-P1",
+      "mode": "probe",
+      "group": "CCW",
+      "run": "P1",
+      "seed": 42,
+      "ticks": 1000,
+      "periods": 1,
+      "h": "0.08",
+      "precision": 8,
+      "goods": [
+        2,
+        3,
+        4
+      ],
+      "initial_mi": [
+        200000000,
+        100000000,
+        100000000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            1000000000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "BC",
+          "abc": [
+            0,
+            1000000000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            1000000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 1,
+      "tick": 1000
+    },
+    {
+      "case": "probe-CCW-P2",
+      "mode": "probe",
+      "group": "CCW",
+      "run": "P2",
+      "seed": 42,
+      "ticks": 1000,
+      "periods": 1,
+      "h": "0.08",
+      "precision": 8,
+      "goods": [
+        2,
+        3,
+        4
+      ],
+      "initial_mi": [
+        100000000,
+        150000000,
+        100000000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            1000000000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "BC",
+          "abc": [
+            0,
+            1000000000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            1000000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 1,
+      "tick": 1000
+    },
+    {
+      "case": "probe-CCW-P3",
+      "mode": "probe",
+      "group": "CCW",
+      "run": "P3",
+      "seed": 42,
+      "ticks": 1000,
+      "periods": 1,
+      "h": "0.08",
+      "precision": 8,
+      "goods": [
+        2,
+        3,
+        4
+      ],
+      "initial_mi": [
+        100000000,
+        100000000,
+        125000000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            1000000000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "BC",
+          "abc": [
+            0,
+            1000000000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            1000000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 1,
+      "tick": 1000
+    },
+    {
+      "case": "probe-CW-P1",
+      "mode": "probe",
+      "group": "CW",
+      "run": "P1",
+      "seed": 42,
+      "ticks": 1000,
+      "periods": 1,
+      "h": "0.08",
+      "precision": 8,
+      "goods": [
+        2,
+        3,
+        4
+      ],
+      "initial_mi": [
+        200000000,
+        100000000,
+        100000000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            1000000000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            1000000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "CA",
+          "abc": [
+            1000000000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 1,
+      "tick": 1000
+    },
+    {
+      "case": "probe-CW-P2",
+      "mode": "probe",
+      "group": "CW",
+      "run": "P2",
+      "seed": 42,
+      "ticks": 1000,
+      "periods": 1,
+      "h": "0.08",
+      "precision": 8,
+      "goods": [
+        2,
+        3,
+        4
+      ],
+      "initial_mi": [
+        100000000,
+        150000000,
+        100000000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            1000000000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            1000000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "CA",
+          "abc": [
+            1000000000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 1,
+      "tick": 1000
+    },
+    {
+      "case": "probe-CW-P3",
+      "mode": "probe",
+      "group": "CW",
+      "run": "P3",
+      "seed": 42,
+      "ticks": 1000,
+      "periods": 1,
+      "h": "0.08",
+      "precision": 8,
+      "goods": [
+        2,
+        3,
+        4
+      ],
+      "initial_mi": [
+        100000000,
+        100000000,
+        125000000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            1000000000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            1000000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "CA",
+          "abc": [
+            1000000000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 1,
+      "tick": 1000
+    },
+    {
+      "case": "probe-CONV-P1",
+      "mode": "probe",
+      "group": "CONV",
+      "run": "P1",
+      "seed": 42,
+      "ticks": 1000,
+      "periods": 1,
+      "h": "0.08",
+      "precision": 8,
+      "goods": [
+        2,
+        3,
+        4
+      ],
+      "initial_mi": [
+        200000000,
+        100000000,
+        100000000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            1000000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "BC",
+          "abc": [
+            1000000000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "CA",
+          "abc": [
+            0,
+            1000000000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 1,
+      "tick": 1000
+    },
+    {
+      "case": "probe-CONV-P2",
+      "mode": "probe",
+      "group": "CONV",
+      "run": "P2",
+      "seed": 42,
+      "ticks": 1000,
+      "periods": 1,
+      "h": "0.08",
+      "precision": 8,
+      "goods": [
+        2,
+        3,
+        4
+      ],
+      "initial_mi": [
+        100000000,
+        150000000,
+        100000000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            1000000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "BC",
+          "abc": [
+            1000000000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "CA",
+          "abc": [
+            0,
+            1000000000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 1,
+      "tick": 1000
+    },
+    {
+      "case": "probe-CONV-P3",
+      "mode": "probe",
+      "group": "CONV",
+      "run": "P3",
+      "seed": 42,
+      "ticks": 1000,
+      "periods": 1,
+      "h": "0.08",
+      "precision": 8,
+      "goods": [
+        2,
+        3,
+        4
+      ],
+      "initial_mi": [
+        100000000,
+        100000000,
+        125000000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            1000000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "BC",
+          "abc": [
+            1000000000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "CA",
+          "abc": [
+            0,
+            1000000000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 1,
+      "tick": 1000
+    },
+    {
+      "case": "auction-CCW-0",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "0",
+      "seed": 0,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CCW-1",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "1",
+      "seed": 1,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CCW-2",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "2",
+      "seed": 2,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CCW-3",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "3",
+      "seed": 3,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CCW-4",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "4",
+      "seed": 4,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CCW-5",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "5",
+      "seed": 5,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CCW-6",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "6",
+      "seed": 6,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CCW-7",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "7",
+      "seed": 7,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CCW-8",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "8",
+      "seed": 8,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CCW-9",
+      "mode": "auction",
+      "group": "CCW",
+      "run": "9",
+      "seed": 9,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-0",
+      "mode": "auction",
+      "group": "CW",
+      "run": "0",
+      "seed": 0,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-1",
+      "mode": "auction",
+      "group": "CW",
+      "run": "1",
+      "seed": 1,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-2",
+      "mode": "auction",
+      "group": "CW",
+      "run": "2",
+      "seed": 2,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-3",
+      "mode": "auction",
+      "group": "CW",
+      "run": "3",
+      "seed": 3,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-4",
+      "mode": "auction",
+      "group": "CW",
+      "run": "4",
+      "seed": 4,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-5",
+      "mode": "auction",
+      "group": "CW",
+      "run": "5",
+      "seed": 5,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-6",
+      "mode": "auction",
+      "group": "CW",
+      "run": "6",
+      "seed": 6,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-7",
+      "mode": "auction",
+      "group": "CW",
+      "run": "7",
+      "seed": 7,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-8",
+      "mode": "auction",
+      "group": "CW",
+      "run": "8",
+      "seed": 8,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CW-9",
+      "mode": "auction",
+      "group": "CW",
+      "run": "9",
+      "seed": 9,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-0",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "0",
+      "seed": 0,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-1",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "1",
+      "seed": 1,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-2",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "2",
+      "seed": 2,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-3",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "3",
+      "seed": 3,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-4",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "4",
+      "seed": 4,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-5",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "5",
+      "seed": 5,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-6",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "6",
+      "seed": 6,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-7",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "7",
+      "seed": 7,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-8",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "8",
+      "seed": 8,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    },
+    {
+      "case": "auction-CONV-9",
+      "mode": "auction",
+      "group": "CONV",
+      "run": "9",
+      "seed": 9,
+      "ticks": 100,
+      "periods": 15,
+      "h": "",
+      "precision": 4,
+      "goods": [
+        2,
+        3,
+        0
+      ],
+      "initial_mi": [
+        320000,
+        240000
+      ],
+      "households": [
+        {
+          "id": 3,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 4,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 5,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 6,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 7,
+          "needs": "AB",
+          "abc": [
+            0,
+            0,
+            4000000
+          ]
+        },
+        {
+          "id": 8,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 9,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 10,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 11,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 12,
+          "needs": "BC",
+          "abc": [
+            100000,
+            0,
+            0
+          ]
+        },
+        {
+          "id": 13,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 14,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 15,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 16,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        },
+        {
+          "id": 17,
+          "needs": "CA",
+          "abc": [
+            0,
+            200000,
+            0
+          ]
+        }
+      ],
+      "status": "complete",
+      "period": 15,
+      "tick": 100
+    }
+  ]
+}

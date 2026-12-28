@@ -117,12 +117,13 @@ def require(condition, message):
 
 
 def _native_step(exe, initial, folder, tick):
-    # 原生程序只导出末档。每次续跑一轮，保留未被下一轮完工清除的在制任务。
+    # 每次续跑一轮，逐轮保留未被下一轮完工清除的在制任务。
     start = (["--load", folder / f"state-{tick-1:02}.json"] if tick else
              ["--world", initial, "--mode", "market", "--seed", str(SEED),
               "--mi-period", "1", "--mi-noise", "0", "--gi-noise", "0"])
     count = 1 if tick else 0
-    result = subprocess.run([exe, *start, "--ticks", str(count), "--moves", folder / "moves.jsonl",
+    result = subprocess.run([exe, *start, "--ticks", str(count), "--reports", "on", "--hashes", "off",
+                             "--moves", folder / "moves.jsonl",
                              "--save", folder / f"state-{tick:02}.json"], capture_output=True)
     if result.returncode:
         raise RuntimeError(result.stderr.decode("utf-8", errors="replace"))
@@ -149,7 +150,8 @@ def simulate(case: Case, initial: Path, folder: Path, *, build: Path | None = No
         (folder / "strategy.py").write_text(source, encoding="utf-8")
         if build is None:
             runner = TickRunner({"path": initial}, hot, mode="market", runtime="hot",
-                                seed=SEED, mi_period=1, mi_noise=0, gi_noise=0, log=log)
+                                seed=SEED, mi_period=1, mi_noise=0, gi_noise=0, log=log,
+                                reports=True, hashes=False)
             (folder / "state-00.json").write_bytes(runner.engine.snapshot().encode())
         else:
             exe = build_native(source, build, filename="strategy.py")
@@ -172,7 +174,7 @@ def simulate(case: Case, initial: Path, folder: Path, *, build: Path | None = No
                     tasks = json.loads(end.read_bytes())["business"]["tasks"]
                     require(len(tasks) == 1, "未按期开工，请检查上轮成交价和供给整除条件")
     except Exception as error:
-        # 若内核已回滚，本轮输入仍可从上次成功的轮末档和回调记录定位。
+        # 失败实例已停用，可从上次成功的轮末档和回调记录定位本轮输入。
         failure = dict(case=case.key, tick=tick, reason=str(error), trace=trace if build is None else None)
         (folder / "failure.json").write_text(json.dumps(failure, ensure_ascii=False, indent=2), encoding="utf-8")
         raise

@@ -1,4 +1,6 @@
 """只读策略输入、主体策略选择与回调适配。"""
+from collections.abc import Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 from inspect import signature
@@ -71,12 +73,30 @@ def _price(lo, hi, ratio):
     return round(lo + (hi - lo) * ratio)
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class _Subject(Mapping):
+    _id: int
+    _data: object
+
+    def __iter__(self):
+        yield "entity_id"
+        yield from self._data.keys()
+
+    def __len__(self):
+        return 1 + len(self._data.keys())
+
+    def __getitem__(self, name):
+        if not isinstance(name, str):
+            raise KeyError(name)
+        return self._id if name == "entity_id" else readonly(self._data[name])
+
+
 class Policies:
     _plan_type = Plan
     _market = staticmethod(market_view)
     _global = Global
 
-    def __init__(self, strategies, *, central=False, before=False):
+    def __init__(self, strategies, *, central=False):
         self.functions = dict(strategies)
         unknown = self.functions.keys() - {
             "priority", "roster",
@@ -89,12 +109,12 @@ class Policies:
                                        self.functions.get("priority", {}),
                                        self.functions.get("roster"))
         self.custom = central
-        if not before and (central or "allocate" in self.functions) and not callable(self.functions.get("allocate")):
+        if (central or "allocate" in self.functions) and not callable(self.functions.get("allocate")):
             raise ValueError("allocate 必须是可调用函数")
 
         self.allocate = self.functions.get("allocate")
         self.market = self.functions.get("market")
-        if not before and not self.custom and not callable(self.market):
+        if not self.custom and not callable(self.market):
             raise ValueError("默认市场必须挂载可调用的 market")
 
         self._regulate_ctx = "regulate" in self.functions and _requires_argument(self.functions["regulate"])
@@ -111,9 +131,7 @@ class Policies:
 
     @staticmethod
     def _view(data):
-        e, rows, orders, business = data
-        ledger = {g: dict(zip(k.STATE_NAMES, values)) for g, values in rows.items()}
-        return readonly(dict(entity_id=e, ledger=ledger, orders=orders, **business))
+        return _Subject(*data)
 
     def decide(self, slot, subjects, handle):
         mode, fn = self.decisions.entries[slot]
@@ -150,11 +168,7 @@ class Policies:
         fn = self.functions.get("declare_bankruptcy")
         if fn is None:
             return [], []
-        # JSON 中对象键为字符串，策略与其他通道统一使用整数 ID。
-        for row in cases.values():
-            for name in ("inventory", "debts", "claims", "pending_orders"):
-                row[name] = {int(k): v for k, v in row[name].items()}
-        result = fn(readonly({int(k): v for k, v in cases.items()}))
+        result = fn(readonly(cases))
         if isinstance(result, (tuple, list)):
             # 兼容只返回新增破产 ID 的旧策略，含恰好两个 ID 的元组。
             if all(type(e) is int for e in result):

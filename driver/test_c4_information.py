@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese.compiler.adapter import build_native
 from ese_driver import decide, kernel
 from test_business import world
@@ -203,7 +205,7 @@ def retry_from_failure(binary, initial, mode, path):
     hot = TickRunner.load(saved, POLICY)
     with pytest.raises(ValueError, match="order_due"):
         hot.step()
-    assert hot.engine.snapshot().encode() == before
+    assert_failed(hot)
     output = path / "failed"
     error = execute(binary, "--load", saved, "--ticks", 1, "--save", output, fail=True)
     assert "order_due" in error and not output.exists() and saved.read_bytes() == before

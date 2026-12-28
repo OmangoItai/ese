@@ -1,4 +1,4 @@
-//! 按绝对执行轮次稀疏存储。轮初副本共享索引，写入时只复制索引和受影响的队列。
+//! 按绝对执行轮次稀疏存储。相同版本的策略视图共享主体索引。
 use super::{invalid, Instruction, KernelResult, Map, Queue, State, TickQueues};
 use crate::Listing;
 use serde::{Deserialize, Serialize};
@@ -34,9 +34,16 @@ impl<T: Clone + Default> Timeline<T> {
 pub(super) struct Schedule {
     queues: Timeline<TickQueues>,
     requests: Timeline<Requests>,
+    #[serde(skip)]
+    owners: Arc<std::sync::OnceLock<plan::Owners>>,
 }
 
 impl Schedule {
+    fn invalidate(&mut self) {
+        if self.owners.get().is_some() || Arc::strong_count(&self.owners) > 1 {
+            self.owners = Arc::default();
+        }
+    }
     // 继承后双方可能已分属不同作用域。仅核对静态资格，不按当前域重新授权。
     pub(super) fn validate_snapshot(&self, state: &State) -> KernelResult<()> {
         for (&tick, batch) in self.queues.0.iter() {
@@ -102,19 +109,27 @@ impl Schedule {
     }
 
     pub(super) fn queues_mut(&mut self, tick: u32) -> &mut TickQueues {
+        self.invalidate();
         self.queues.at_mut(tick)
     }
 
     pub(super) fn take_requests(&mut self, tick: u32) -> Requests {
+        if self.requests.0.contains_key(&tick) {
+            self.invalidate();
+        }
         self.requests.take(tick)
     }
 
     pub(super) fn take(&mut self, tick: u32) -> (TickQueues, Requests) {
+        if self.queues.0.contains_key(&tick) || self.requests.0.contains_key(&tick) {
+            self.invalidate();
+        }
         (self.queues.take(tick), self.requests.take(tick))
     }
 
     // 破产或按域清空时只复制实际受影响的批次，保留其余队列顺序及共享。
     pub(super) fn discard_entities(&mut self, remove: impl Fn(u32) -> bool) {
+        self.invalidate();
         let involved = |f: &super::Proposal| remove(f.seller_id) || remove(f.buyer_id);
         Arc::make_mut(&mut self.queues.0).retain(|_, batch| {
             if batch
@@ -147,6 +162,7 @@ impl Schedule {
     }
 
     pub(super) fn discard_requests(&mut self) {
+        self.invalidate();
         self.requests = Timeline::default();
     }
 }
@@ -190,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_delivery_rolls_back_consumption_and_listing_ids() {
+    fn restore_after_failed_delivery_recovers_schedule_and_listing_ids() {
         let mut world = crate::World::new(5);
         world.catalogue_mut().register_good(2, &[], 0).unwrap();
         world
@@ -214,13 +230,12 @@ mod tests {
             deleted_at: 10,
             duration: None,
         });
-        state.schedule.requests.at_mut(3).cancels.push((3, 0));
         let (state, report) = state.advance(&bank).unwrap();
         assert_eq!(report.proposed, 0);
         assert!(state.book.open_orders().is_empty());
-        let trial = state.clone();
+        let checkpoint = state.snapshot().unwrap();
         assert_eq!(
-            trial
+            state
                 .advance(&Bank {
                     fail_delivery: true,
                     ..Default::default()
@@ -229,11 +244,13 @@ mod tests {
                 .as_deref(),
             Some("交付失败")
         );
+        let state = State::restore(&checkpoint, "1", &bank).unwrap();
         assert_eq!(state.tick(), 2);
         assert_eq!(state.hold(4, 0), 10);
-        let (state, report) = state.advance(&bank).unwrap();
+        let (mut state, report) = state.advance(&bank).unwrap();
         assert_eq!(report.cleared_now, [1]);
         assert_eq!(state.book.open_orders()[0].order_id, 0);
+        state.schedule.requests.at_mut(3).cancels.push((3, 0));
         let (state, report) = state.advance(&bank).unwrap();
         assert_eq!(report.proposed, 0);
         assert!(state.book.open_orders().is_empty());

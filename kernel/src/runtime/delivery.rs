@@ -5,11 +5,16 @@ use crate::Ledger;
 
 impl State {
     pub(super) fn clear<P: Policy>(&mut self, policy: &P) -> Result<Vec<u64>, P::Error> {
-        let ids = self.clearing.due_at(self.tick);
-        let order = policy.order_due(&ids)?;
-        if !is_permutation(&order, &ids) {
-            return Err(invalid("order_due 必须返回到期 ID 排列").into());
-        }
+        let ids = self.clearing.take(self.tick);
+        let order = if policy.has_order_due() {
+            let order = policy.order_due(&ids)?;
+            if !is_permutation(&order, &ids) {
+                return Err(invalid("order_due 必须返回到期 ID 排列").into());
+            }
+            order
+        } else {
+            ids
+        };
         for &id in &order {
             let p = self
                 .pending
@@ -19,7 +24,7 @@ impl State {
             self.transfer(Ledger::t3_settle(o.buyer_id, o.good_id, p.goods))?;
             self.transfer(Ledger::t3_settle(o.seller_id, 0, p.net))?;
             self.ledger.record_delivery(o.seller_id, o.buyer_id)?;
-            self.clearing.remove(self.tick, id);
+            self.business.touch_pending(id, o.seller_id, o.buyer_id);
         }
         Ok(order)
     }
@@ -52,6 +57,7 @@ impl State {
         .map_err(|_| invalid("税额溢出"))?;
         self.transfer(Ledger::t4_tax(self.business.definition.government_id, tax))?;
         self.clearing.insert(due, id);
+        self.business.touch_pending(id, f.seller_id, f.buyer_id);
         self.pending.insert(
             id,
             Pending {

@@ -61,6 +61,12 @@ impl Policy for Bank {
         }
         Ok(ids.to_vec())
     }
+    fn has_order_debts(&self) -> bool {
+        false
+    }
+    fn has_declare_bankruptcy(&self) -> bool {
+        self.insolvent.is_some()
+    }
     fn order_debts(&self, _: Map<u64, (i64, i64)>) -> Result<Option<Vec<(u64, i64)>>, String> {
         Ok(None)
     }
@@ -79,11 +85,7 @@ impl Policy for Bank {
             .collect();
         Ok((ids, vec![]))
     }
-    fn market(
-        &self,
-        _: &crate::market::Groups<&crate::Order>,
-        _: &Arc<State>,
-    ) -> Result<crate::market::Groups<crate::Fill>, String> {
+    fn market(&self, _: &Arc<State>) -> Result<crate::market::Groups<crate::Fill>, String> {
         Ok(Default::default())
     }
     fn allocate(&self, _: Plan) -> Result<Submission, String> {
@@ -308,11 +310,12 @@ fn hundred_ticks(mut bank: Bank, resume: bool) -> Vec<(String, TickReport)> {
     let mut results = vec![];
     for t in 1..=100 {
         if resume && t == 31 {
-            // P1 的旧单应正常交付，P3 故意漏掉新单。失败后按原调度重试。
+            // P1 的旧单应正常交付，P3 故意漏掉新单。失败后从第 30 轮末档恢复。
             let before = state.snapshot().unwrap();
             bank.invalid_delivery = Some(state.book.next_id());
-            let error = state.clone().advance(&bank).err().unwrap();
+            let error = state.advance(&bank).err().unwrap();
             assert!(error.contains("order_due"));
+            state = State::restore(&before, "1", &bank).unwrap();
             assert_eq!(state.snapshot().unwrap(), before);
             bank.invalid_delivery = None;
             trace.events.lock().unwrap().clear();

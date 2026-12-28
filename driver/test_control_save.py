@@ -2,6 +2,8 @@
 import json
 
 import pytest
+
+from failure_fixture import assert_failed
 from ese_driver import decide, interrupt, kernel, terminate
 from market_fixture import sample_market
 from test_scopes import world
@@ -13,7 +15,7 @@ def launch(policy, **kwargs):
 
 
 @pytest.mark.parametrize("manual", [True, False])
-def test_branch_edits_and_position_recover_before_on_failure(tmp_path, manual):
+def test_branch_edits_and_position_survive_failure_in_valid_save(tmp_path, manual):
     events = []
     path = tmp_path / "branch"
     fail = False
@@ -79,7 +81,12 @@ def test_branch_edits_and_position_recover_before_on_failure(tmp_path, manual):
     with pytest.raises(RuntimeError, match="late"):
         restored.step()
     assert events == ([1, 2, 3] if manual else [3])
-    assert restored.engine.snapshot().encode() == raw
+    assert_failed(restored)
+    assert original.read_bytes() == raw and json.loads(path.read_bytes()) == info
+    assert "before" not in info
+    legacy = tmp_path / "legacy"
+    legacy.write_text(json.dumps(dict(info, before=json.loads(raw))), encoding="utf8")
+    assert TickRunner.load(legacy, policy, macros=macros).paused
     fail = False
     r.step()
     edited = TickRunner.load(path, policy, macros=macros)
@@ -88,7 +95,7 @@ def test_branch_edits_and_position_recover_before_on_failure(tmp_path, manual):
     assert edited.ledger_of(3)[0]["hold"] == 29
     assert original.read_bytes() == raw
     for key, value in [("next_macro", -1), ("completed_tick", 0), ("control_tick", True),
-                       ("applied_switch", [True, True]), ("before", {})]:
+                       ("applied_switch", [True, True]), ("state", {})]:
         path.write_text(json.dumps(dict(info, **{key: value})), encoding="utf8")
         with pytest.raises(ValueError):
             TickRunner.load(path, policy)

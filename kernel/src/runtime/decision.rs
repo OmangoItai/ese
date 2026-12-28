@@ -1,6 +1,6 @@
 use super::schedule::plan::Removals;
 use super::{
-    invalid, Authority, Decision, DecisionScope, Instruction, KernelResult, Map, OrderView, Plan,
+    invalid, Authority, Decision, DecisionScope, Instruction, KernelResult, OrderView, Plan,
     Policy, Schedule, State, Submission,
 };
 use crate::OrderStatus;
@@ -59,24 +59,6 @@ fn next_call(tick: u32, interval: u32) -> KernelResult<u32> {
 }
 
 impl State {
-    pub(super) fn order_views(&self) -> Map<u32, Vec<OrderView<'_>>> {
-        let mut views: Map<u32, Vec<OrderView>> = Map::new();
-        for o in self.book.all() {
-            for (i, e) in [o.seller_id, o.buyer_id].into_iter().enumerate() {
-                if i == 1 && o.seller_id == e {
-                    continue;
-                }
-                if e != 0 {
-                    views.entry(e).or_default().push(OrderView {
-                        order: o,
-                        pending: self.pending.get(&o.order_id),
-                    });
-                }
-            }
-        }
-        views
-    }
-
     pub(super) fn subject<'a>(&'a self, entity: u32, orders: Vec<OrderView<'a>>) -> Decision<'a> {
         Decision {
             entity,
@@ -129,6 +111,16 @@ impl State {
         self.next_decision = vec![self.tick; scopes.len()].into();
         self.next_allocation = self.custom.then_some(self.tick);
         self.scopes = scopes;
+        self.index_decisions();
+    }
+
+    pub(super) fn index_decisions(&mut self) {
+        self.decision_due.clear();
+        for (i, &due) in self.next_decision.iter().enumerate() {
+            if due >= self.tick {
+                self.decision_due.entry(due).or_default().push(i);
+            }
+        }
     }
 
     fn active_subject(&self, e: u32) -> bool {
@@ -241,17 +233,17 @@ impl State {
             self.business.definition.bank_id,
             self.business.definition.government_id,
         );
+        let due_batch = self.decision_due.remove(&tick).unwrap_or_default();
         let regulate = || policy.regulate(tick, bank, government);
         if self.custom || self.scopes.is_empty() {
+            policy.phase("P2.2");
             return regulate();
         }
         // 清算可能使原来 ID 最小的成员破产。只按本轮实际名单决定合并顺序。
-        let mut active: Vec<_> = self
-            .scopes
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| self.next_decision[*i] <= self.tick)
-            .filter_map(|(i, scope)| {
+        let mut active: Vec<_> = due_batch
+            .into_iter()
+            .filter_map(|i| {
+                let scope = &self.scopes[i];
                 let members: Vec<_> = scope
                     .members
                     .iter()
@@ -262,28 +254,14 @@ impl State {
             })
             .collect();
         if active.is_empty() {
+            policy.phase("P2.2");
             return regulate();
         }
         active.sort_unstable_by_key(|job| job.0);
         let (submissions, rules) = thread::scope(|s| {
             let rules = s.spawn(regulate);
-            let mut views = self.order_views();
-            let jobs = active
-                .into_iter()
-                .map(|(_, i, slot, members)| {
-                    let orders: Vec<_> = members
-                        .iter()
-                        .map(|e| views.remove(e).unwrap_or_default())
-                        .collect();
-                    (i, slot, members, orders)
-                })
-                .collect();
-            let submissions = parallel_map(jobs, |(i, slot, members, orders)| {
-                let subjects = members
-                    .iter()
-                    .zip(orders)
-                    .map(|(&e, rows)| self.subject(e, rows))
-                    .collect();
+            let submissions = parallel_map(active, |(_, i, slot, members)| {
+                let subjects = members.iter().map(|&e| self.quote_subject(e)).collect();
                 let authority = Authority::Subjects(members.into());
                 let plan = Plan::new(&self.schedule, authority.clone(), tick);
                 (i, authority, policy.decide(slot, subjects, plan))
@@ -292,18 +270,18 @@ impl State {
         });
 
         // 汇齐后按排序时的槽位合并；双边撤销仍以同一底表为准。
-        let mut due = self.next_decision.clone();
         let mut schedule = self.schedule.clone();
         let mut removals = Removals::default();
         for (i, authority, result) in submissions {
             let submission = result?;
             let next = self.submit(&mut schedule, &authority, submission, &mut removals)?;
-            Arc::make_mut(&mut due)[i] = next;
+            Arc::make_mut(&mut self.next_decision)[i] = next;
+            self.decision_due.entry(next).or_default().push(i);
         }
+        policy.phase("P2.2");
         let rules = rules?;
         removals.finish(&mut schedule);
         self.schedule = schedule;
-        self.next_decision = due;
         Ok(rules)
     }
 }

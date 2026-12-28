@@ -22,6 +22,7 @@ mod loader;
 mod market;
 mod ordering;
 mod orders;
+mod philox;
 mod runtime;
 mod world;
 

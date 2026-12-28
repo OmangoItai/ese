@@ -2,7 +2,8 @@
 use super::{invalid, random, KernelResult};
 
 const SCALE: i128 = 1_000_000;
-pub(super) const MARKET: u64 = 0x6d695f6e6f697365;
+pub(super) const MARKET: u16 = 1;
+pub(super) const GLOBAL: u16 = 2;
 
 pub(super) fn amplitude(text: &str) -> KernelResult<u32> {
     let bad = || invalid("噪声幅度须为 0 到 1 之间、最多六位小数的十进制数");
@@ -52,14 +53,16 @@ pub(super) fn amplitude(text: &str) -> KernelResult<u32> {
 pub(super) struct Noise {
     seed: u64,
     tick: u32,
+    stream: u32,
     amplitude: u32,
 }
 
 impl Noise {
-    pub(super) fn new(seed: u64, tick: u32, channel: u64, stage: u64, amplitude: u32) -> Self {
+    pub(super) fn new(seed: u64, tick: u32, channel: u16, stage: u16, amplitude: u32) -> Self {
         Self {
-            seed: seed ^ random::splitmix64(channel ^ stage),
+            seed,
             tick,
+            stream: (u32::from(channel) << 16) | u32::from(stage),
             amplitude,
         }
     }
@@ -71,7 +74,7 @@ impl Noise {
         let width = u64::from(self.amplitude) * 2 + 1;
         let cutoff = width.wrapping_neg() % width;
         let k = loop {
-            let x = random::draw(self.seed, self.tick, seq)?;
+            let x = random::draw_stream(self.seed, self.tick, self.stream, seq)?;
             if x >= cutoff {
                 break i128::from(x % width) - i128::from(self.amplitude);
             }

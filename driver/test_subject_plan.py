@@ -2,6 +2,7 @@
 from threading import Barrier, Event
 
 import pytest
+from failure_fixture import assert_failed
 
 from ese_driver import decide, kernel
 from market_fixture import sample_market
@@ -155,7 +156,7 @@ def test_production_filters_preserve_order_and_delete_only_this_queue_tick_and_s
     assert [r.ledger_of(e)[71]["hold"] for e in (6, 7, 8)] == [7, 2, 1]
 
 
-def test_restore_due_plan_then_retry_failed_edit_in_original_order(tmp_path):
+def test_restore_due_plan_then_replay_failed_edit_in_original_order(tmp_path):
     calls, bank, government, prices = [], [], [], []
 
     @decide(labels=[1], mode="once")
@@ -194,10 +195,11 @@ def test_restore_due_plan_then_retry_failed_edit_in_original_order(tmp_path):
     r.run(28)
     assert calls == [1] and government == bank == list(range(1, 31))
     assert r.ledger_of(7)[71]["hold"] == 5
-    before = r.engine.snapshot()
+    saved = r.save(30, tmp_path / "day30")
     with pytest.raises(RuntimeError, match="准入失败"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
+    r = TickRunner.load(saved, policy)
     r.run(2)
     assert calls == [1, 31, 31] and prices == [2, 3, 2, 3]
     assert r.ledger_of(7)[71]["hold"] == 9
@@ -213,7 +215,7 @@ def test_restore_due_plan_then_retry_failed_edit_in_original_order(tmp_path):
     lambda p: p.production[3].delete(enterprise=7),
     lambda p: p.cancels[3].add(entity_id=7, order_id=0),
 ])
-def test_invalid_final_edit_rolls_back_before_admission(invalid):
+def test_invalid_final_edit_stops_before_admission(invalid):
     seen = []
 
     @decide(labels=[1], mode="once")
@@ -230,10 +232,10 @@ def test_invalid_final_edit_rolls_back_before_admission(invalid):
     r = TickRunner(group_world(), dict(decide=group, market=sample_market,
                                        admit=lambda f: seen.append(f) or True), mode="market", runtime="hot")
     r.step()
-    before = r.engine.snapshot()
     with pytest.raises(ValueError):
         r.step()
-    assert not seen and r.engine.snapshot() == before
+    assert not seen
+    assert_failed(r)
 
 
 def test_delete_requests_before_registration_then_cancel_only_unfilled_quantity():
@@ -257,7 +259,7 @@ def test_delete_requests_before_registration_then_cancel_only_unfilled_quantity(
         return plan, 1
 
     w = dict(group_world(), goods=[(71, [], 3)])
-    r = TickRunner(w, dict(decide=group, market=sample_market, admit=lambda f: True), mode="market", runtime="hot")
+    r = TickRunner(w, dict(decide=group, market=sample_market, admit=lambda f: True), mode="market", runtime="hot", reports=True)
     r.step()
     assert state(r)["book"]["next_id"] == 0
     assert r.step()["accepted"][0]["order_id"] == 2

@@ -38,6 +38,29 @@ def vec(parts):
     return "vec![" + ",".join(parts) + "]"
 
 
+def _argument_fields(fn, arg, grouped):
+    """Prove direct field reads. A dynamic key, alias or helper call needs the whole input."""
+    parent = {child: node for node in ast.walk(fn) for child in ast.iter_child_nodes(node)}
+    fields = set()
+    for ref, access in parent.items():
+        if not isinstance(ref, ast.Name) or ref.id != arg:
+            continue
+        if not isinstance(ref.ctx, ast.Load):
+            return None
+        if grouped:
+            if not isinstance(access, ast.Subscript) or access.value is not ref:
+                return None
+            ref, access = access, parent[access]
+        if isinstance(access, ast.Attribute) and access.value is ref:
+            fields.add(access.attr)
+        elif (isinstance(access, ast.Subscript) and access.value is ref
+              and isinstance(access.slice, ast.Constant) and isinstance(access.slice.value, str)):
+            fields.add(access.slice.value)
+        else:
+            return None
+    return sorted(fields)
+
+
 def dotted(node):
     if isinstance(node, ast.Name):
         return node.id
@@ -320,12 +343,27 @@ class Translator:
         # Only the relative order matters. Casting integer priorities to f64 can create ties.
         ranks = {value: i for i, value in enumerate(sorted(set(self.priority.values())), 1)}
         priority = [f"({tag},{ranks[value]})" for tag, value in self.priority.items()]
+        projected = {name: (mode == "once",) for name, _, _, mode in self.decisions}
+        projections = []
+        for name, groups in {**projected, "pricing": (False, False), "lending": (False, False),
+                             "declare_bankruptcy": (True,), "order_debts": (False, True)}.items():
+            if name not in self.functions:
+                continue
+            fn = self.functions[name]
+            for i, (arg, grouped) in enumerate(zip(fn.args.args, groups)):
+                fields = _argument_fields(fn, arg.arg, grouped)
+                if fields is not None:
+                    names = ",".join(map(quote, fields))
+                    projections.append(f'({quote(name)},{i})=>Some(&[{names}]),')
         return "\n".join([
             "use crate::runtime::*;",
             'pub const FUNCTIONS:&[&str]=&[' + ",".join(map(quote, self.functions)) + '];',
             'pub const DECISIONS:&[(&str,Option<u32>,&[u32],&str)]=&[' + ",".join(decisions) + '];',
             'pub const PRIORITY:&[(u32,u64)]=&[' + ",".join(priority) + '];',
             'pub const MACROS:&[(&str,&str,&str)]=&[' + ",".join(macros) + '];',
+            "pub fn fields(name:&str, arg:usize)->Option<&'static [&'static str]>{match (name,arg){",
+            *projections,
+            "_=>None}}",
             'pub fn invoke(host:&mut dyn Host,name:&str,args:Vec<Value>)->V {',
             'let args:Vec<_>=args.into_iter().map(Value::freeze).collect(); match name {',
             *[x + "," for x in calls],

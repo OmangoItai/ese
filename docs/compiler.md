@@ -39,7 +39,7 @@ assert json.loads(subprocess.check_output([exe])) == [[0, 6, 9], 15]
 
 ## C1 原生模拟
 
-下面从空白声明创建一家工厂。3 号企业可用 0 号配方生产 2 号商品。原生程序在第 1 轮安排下一轮生产，存档后重新启动，检验产量与中断宏写入的政策。
+下面从空白声明创建一家工厂。3 号企业可用 0 号配方生产 2 号商品。第 1 轮安排下一轮生产，只写周期档。读档后再运行两轮，逐轮写报告，核对产量与中断宏写入的政策。
 
 ```python
 from pathlib import Path
@@ -79,36 +79,50 @@ with TemporaryDirectory() as folder:
     draft.enterprise(products=["metal"], wage=0, money=0)
     initial = draft.export(root / "world.bin")
     first, end = root / "after-1.json", root / "after-3.json"
-    subprocess.run([exe, "--world", initial, "--mode", "market", "--ticks", "1",
-                    "--seed", "7", "--save", first], check=True, capture_output=True)
-    subprocess.run([exe, "--load", first, "--ticks", "2", "--save", end],
-                   check=True, capture_output=True)
+    reports = root / "reports.jsonl"
+    start = json.loads(subprocess.check_output([
+        exe, "--world", initial, "--mode", "market", "--ticks", "1", "--seed", "7",
+        "--checkpoint-every", "1", "--checkpoint", first, "--hashes", "off", "--reports", "off",
+    ]))
+    assert start["ticks"] == 1 and start["reports"] == start["state_hash"] == []
+    assert start["fingerprint"] is None and json.loads(first.read_bytes())["tick"] == 2
+    resumed = json.loads(subprocess.check_output([
+        exe, "--load", first, "--ticks", "2", "--save", end, "--hashes", "on", "--log", reports,
+    ]))
+    assert resumed["ticks"] == 2 and len(resumed["state_hash"]) == 3
+    assert resumed["reports"] == resumed["defaults"] == []
+    assert [json.loads(row)["tick"] for row in reports.read_bytes().splitlines()] == [2, 3]
     state = json.loads(end.read_bytes())
     assert state["tick"] == 4 and state["business"]["outputs"] == {"2": 2}
     assert state["gov"]["quota"] == 8
 ```
 
-新建须选择 `--mode market` 或 `--mode central`。读取初始世界的预计资源达到 1,000,000,000 字节时，先核实可用资源，确认继续才加 `--confirm-large`。当前模式分别需要无参 `market()` 或 `allocate()`。续跑使用 `--load`，沿用存档的模式和随机状态。`--ticks` 是本次继续执行的轮数，省略为 0。`--version` 指定本次策略版本，默认 `1`。修改源码后重新构建即可加载可恢复的旧档。
+新建须选择 `--mode market` 或 `--mode central`。读取初始世界的预计资源达到 1,000,000,000 字节时，先核实可用资源，确认继续才加 `--confirm-large`。当前模式分别需要无参 `market()` 或 `allocate()`。续跑使用 `--load`，沿用存档的模式和随机状态。`--ticks` 指定本次最多执行的轮数，省略为 0。`--version` 指定本次策略版本，默认 `1`。修改源码后重新构建即可加载可恢复的旧档。
 
 原生程序新建时可传 `--mi-period 7 --mi-noise 0.05 --gi-noise 0.03`，语义与[公开行情](SPEC.md#公开行情)相同。使用 `--load` 时只沿用存档中的统计配置，不能再传这三个参数。跨运行方式续跑须使用含本版统计和清算数据的运行存档。初始世界文件仍为 v9。完整参数及排斥条件见[原生命令行](design/compiler/compiler.md#5-原生命令行与结果)。
 
-程序在标准输出中给出 `status`、`tick`、`mode`、逐轮 `reports` 和[运行报告](SPEC.md#3-流水与报告)的各字段。原生 JSON 的 `bankrupt` 中，企业和商品 ID 作为对象键时是字符串。传入 `--save` 时，运行完成保存轮末状态，中断或终止则保存当前 P0 和下一条宏的位置。`--interrupt` 在首次进入业务前暂停。宏内可调用 `kernel.save_as(path)` 另存，在函数返回后取状态。输出路径不能覆盖来源世界或存档。
+程序在标准输出写一个 JSON 对象。`status` 为 `completed`、`paused` 或 `terminated`，`mode` 为当前模式，`tick` 为控制所在或下一轮编号，`ticks` 为本次完成的轮数。其余字段见[运行报告](SPEC.md#3-流水与报告)。`bankrupt` 中企业和商品 ID 作为 JSON 对象键时是字符串。
 
-命令行可分别指定三个追加写入的 JSONL 文件，路径须彼此独立，且与存档分开。
+`build_native` 构建 Debug 程序。生产构建可用 `ese.compiler.adapter.generate_native` 生成工程，在该目录运行 `cargo build --release`。`--hashes`、`--reports` 各自接受 `on` 或 `off`，默认 Debug 开、Release 关。每次启动可重新选择。
 
 | 选项 | 内容 |
 |---|---|
-| `--log` | 每个已完成轮次的报告 |
-| `--moves` | 七列资产流水，须在策略源码中定义 `kind(template)` |
-| `--default-log` | 逐笔借款违约事件 |
+| `--hashes on` | 计算起始和每轮末的 `state_hash` 及运行指纹。关闭时返回 `state_hash=[]`、`fingerprint=null` |
+| `--reports on` | 在 `reports` 返回逐轮明细，`defaults` 汇集违约事件。关闭报告或流式写出时两项均为 `[]` |
+| `--log FILE` | 开启流式报告，每个已完成轮次追加一行。不能与 `--reports off` 同用 |
+| `--moves FILE`、`--default-log FILE` | 分别追加七列资产流水和借款违约事件，独立于报告和哈希。流水须在策略源码中定义 `kind(template)` |
+| `--checkpoint-every N --checkpoint FILE` | 周期为非负 `u32`，默认 0 关闭。正数须给路径。每完成一个能被 N 整除的绝对轮次，用该轮末状态替换周期档 |
+| `--save FILE` | 完成时保存轮末状态，暂停或终止时保存当前 P0 和下一条宏的位置 |
 
-开启资产流水时，从本次追加位置独立重放两次，核对末态账格。未开启时 `replay_match` 为 `null`。P0 人工修改账格不产生资产流水，此时应使用存档恢复。
+三种日志均为 UTF-8 JSONL。输入、日志、周期档、末档和 P0 另存须用不同文件，包括硬链接。开启资产流水时，从本次追加位置独立重放两次，核对末态账格。未开启时 `replay_match` 为 `null`。P0 人工修改账格不产生资产流水，此时应使用存档恢复。
 
-需要在运行途中手动暂停时，启动原生程序时加 `--control-stdin --save paused.json`。向标准输入写入一行 `interrupt`，程序会在下一个 P0 先应用待生效切换，再暂停并保存。到该轮界前收到的多次请求合并为一次。可用 `--load paused.json --ticks 10` 从尚未处理的宏继续执行 10 轮。
+`--interrupt` 在首次进入业务前暂停。需要在运行途中手动暂停时，启动原生程序时加 `--control-stdin --save paused.json`。向标准输入写入一行 `interrupt`，程序会在下一个 P0 先应用待生效切换，再暂停并保存。到该轮界前收到的多次请求合并为一次。可用 `--load paused.json --ticks 10` 从尚未处理的宏继续执行至多 10 轮。
 
-`status` 为 `paused` 或 `terminated` 时，可加载对应 P0 存档继续。中断宏内的 `kernel.run()` 在当前函数返回后直接检查下一条宏。发生异常时，程序以非零状态退出，将原因写到标准错误，并保留来源存档。
+`status` 为 `paused` 或 `terminated` 时，可加载对应 P0 存档继续。宏内的 `kernel.save_as(path)` 在宏成功返回并应用编辑后另存，恢复时从下一条宏开始。中断宏调用 `kernel.run()` 后，函数返回时直接检查下一条宏。
 
-也可从 Python 调用 `driver.ese_driver.run(world={"path": path}, strategies=exe, runtime="compiled", mode="market", seed=7, ticks=1)`，其中 `exe` 为 `build_native` 返回的可执行文件路径对象。返回值与原生程序输出一致。宏随程序构建。Python 的 `log` 和 `default_log` 分别对应 `--moves` 和 `--default-log`。如需原有的逐轮日志，使用命令行 `--log`。续跑和分支另存使用上述命令行选项。
+轮内失败时，程序向标准错误写入轮次、阶段和原因，以非零状态退出，不写 `--save`。从有效存档重启。例如周期为 10，第 53 轮业务失败，可从第 50 轮末档重放，或加载第 53 轮业务前已完成的 P0 另存档。已有日志不会自动截断。
+
+也可从 Python 调用 `driver.ese_driver.run(world={"path": path}, strategies=exe, runtime="compiled", mode="market", seed=7, ticks=1)`，其中 `exe` 为可执行文件的 `Path`。返回值与原生程序输出一致。宏随程序构建。Python 的 `log`、`default_log` 和 `report_log` 分别对应 `--moves`、`--default-log` 和 `--log`。其余[输出与存档选项](api.md#输出与存档)沿用 Python 参数。原生读档续跑用命令行 `--load`。
 
 ## C2 原生扩展
 
@@ -211,4 +225,4 @@ with TemporaryDirectory() as folder:
 
 `kernel.fixed(x, precision="p")` 对应金额与商品数量，`precision="r"` 对应每轮利率。转换按实际输入的精确值缩放，最终只舍入一次，恰好居中取偶。结果须在 `i64` 范围内。人数、生产倍数、期限直接填整数。指令仍须通过内核的权限和业务校验。
 
-未映射的函数和不支持的参数会在构建时报告源码位置。运行中出现越界、维度不符、除零、整数溢出、非有限值或奇异矩阵时，策略调用失败，整轮回滚。关于求解时的主元选择和累加顺序，见[数值函数契约](design/compiler/compiler.md#数值函数契约)。
+未映射的函数和不支持的参数会在构建时报告源码位置。运行中出现越界、维度不符、除零、整数溢出、非有限值或奇异矩阵时，报告调用位置并终止本次运行。关于求解时的主元选择和累加顺序，见[数值函数契约](design/compiler/compiler.md#数值函数契约)。

@@ -2,11 +2,11 @@ use super::{KernelResult, Policy, Proposal, Requests, State};
 use crate::market;
 
 impl State {
-    pub(crate) fn macro_orders(&self) -> market::Groups<&crate::Order> {
+    pub(crate) fn macro_orders(&self) -> crate::orders::OpenOrders {
         if self.custom {
             return Default::default();
         }
-        market::listings(self.book.open_orders())
+        self.book.snapshot_open()
     }
 
     pub(crate) fn macro_plan(&self) -> super::Plan {
@@ -92,7 +92,7 @@ impl State {
         policy: &P,
     ) -> Result<Vec<Proposal>, P::Error> {
         let input = self.macro_orders();
-        let output = policy.market(&input, self)?;
+        let output = policy.market(self)?;
         market::validate(&input, &output)?;
         Ok(output.into_iter().flatten().map(Proposal::from).collect())
     }

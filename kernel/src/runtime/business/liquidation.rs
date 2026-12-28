@@ -1,5 +1,5 @@
 //! §4.8 偿债后裁决，新旧破产账户在同一批中按银行指令持续清算。
-use super::{invalid, KernelResult, Map, Proposal, Set, State};
+use super::{invalid, unlink, KernelResult, Map, Proposal, Set, State};
 use crate::runtime::{
     policy::{CaseDebt, CaseOrder},
     EnterpriseView, Liquidation,
@@ -56,7 +56,7 @@ impl State {
                 }
             }
         }
-        for job in &b.tasks {
+        for job in b.work.tasks.values() {
             let t = &job.task;
             cases
                 .get_mut(&t.enterprise)
@@ -64,17 +64,11 @@ impl State {
                 .production
                 .push(t);
         }
-        for p in &b.payroll {
+        for p in b.labor.links.values().flat_map(|m| m.values()) {
             let case = cases.get_mut(&p.enterprise).ok_or("计薪企业无效")?;
-            let count = b
-                .employment
-                .get(&p.enterprise)
-                .and_then(|m| m.get(&p.household))
-                .copied()
-                .unwrap_or(0);
             // 查询未到发薪日的应计额时不改动实际计薪游标。
             let mut segment = p.clone();
-            segment.accrue(count, b.definition.enterprises[&p.enterprise].1, self.tick)?;
+            segment.accrue(b.definition.enterprises[&p.enterprise].1, self.tick)?;
             case.accrued_wages = case
                 .accrued_wages
                 .checked_add(segment.earned)
@@ -104,9 +98,7 @@ impl State {
         }
         let creditor = debt.creditor;
         debt.outstanding -= amount;
-        if debt.outstanding == 0 {
-            self.business.debts.remove(&id);
-        }
+        self.business.change_debt(id);
         Ok(creditor)
     }
 
@@ -135,6 +127,7 @@ impl State {
             if !self.business.bankrupt.contains(&e) || self.business.closed.contains(&e) {
                 return Err(invalid("处置对象必须是尚未结束清算的破产企业"));
             }
+            self.business.review(e);
             match action {
                 Auction { good_id, qty, .. }
                 | SettleInKind { good_id, qty, .. }
@@ -196,7 +189,7 @@ impl State {
                     {
                         return Err(invalid("债权权属或受让方资格无效"));
                     }
-                    d.creditor = recipient_id;
+                    self.business.assign_claim(debt_id, recipient_id);
                 }
                 Auction {
                     buyer_id,
@@ -224,49 +217,40 @@ impl State {
         Ok(())
     }
 
-    // 同一判据用于轮末和恢复，既不能提前结束，也不能重启已终止的清算。
-    pub(super) fn disposed_enterprises(&self) -> KernelResult<Set<u32>> {
+    fn disposed(&self, e: u32) -> bool {
         let b = &self.business;
-        let mut done = b.bankrupt.clone();
-        if done.is_empty() {
-            return Ok(done);
-        }
-        done.retain(|&e| {
-            self.hold(e, 0) == 0
-                && self.ledger.holdings(e).is_empty()
-                && !b.employment.contains_key(&e)
-        });
-        for job in &b.tasks {
-            done.remove(&job.task.enterprise);
-        }
-        for p in &b.payroll {
-            if p.earned != 0 {
-                done.remove(&p.enterprise);
-            }
-        }
-        for d in b.debts.values() {
-            done.remove(&d.debtor);
-            done.remove(&d.creditor);
-        }
-        for &id in self.pending.keys() {
-            let o = self.book.get(id).ok_or("在途记录缺少成交单")?;
-            done.remove(&o.seller_id);
-            done.remove(&o.buyer_id);
-        }
-        Ok(done)
+        self.hold(e, 0) == 0
+            && self.ledger.holdings(e).is_empty()
+            && !b.work.by_firm.contains_key(&e)
+            && !b.index.owners.contains_key(&e)
+            && !self.book.has_filled_of(e)
+            // 旧档在发薪当轮解除雇佣后可能只剩零额游标，不构成待付工资。
+            && b.labor.links.get(&e).is_none_or(|rows| {
+                rows.values().all(|p| p.count == 0 && p.earned == 0)
+            })
+    }
+
+    pub(super) fn disposed_enterprises(&self) -> KernelResult<Set<u32>> {
+        Ok(self
+            .business
+            .bankrupt
+            .iter()
+            .copied()
+            .filter(|&e| self.disposed(e))
+            .collect())
     }
 
     pub(in crate::runtime) fn close_liquidations(&mut self) -> KernelResult<()> {
-        let done = self.disposed_enterprises()?;
-        if !self.business.closed.is_subset(&done) {
-            return Err(invalid("已终止清算的企业仍有待处置事项"));
-        }
-        if done.len() != self.business.closed.len() {
-            // 发薪当轮解除的雇佣可能留下余额为零的计薪游标。
-            self.business
-                .payroll
-                .retain(|p| !done.contains(&p.enterprise));
-            self.business.closed = done;
+        for e in std::mem::take(&mut self.business.changes.review) {
+            if self.disposed(e) {
+                let labor = &mut self.business.labor;
+                if let Some(rows) = labor.links.remove(&e) {
+                    for h in rows.into_keys() {
+                        unlink(&mut labor.employers, h, e);
+                    }
+                }
+                self.business.closed.insert(e);
+            }
         }
         Ok(())
     }

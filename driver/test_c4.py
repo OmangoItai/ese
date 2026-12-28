@@ -5,6 +5,8 @@ import json
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese.compiler.adapter import build_native
 from ese.compiler.experiment import variants
 from ese_driver import decide, experiment, kernel
@@ -126,7 +128,7 @@ def test_switch_both_ways_without_consuming_future_work_twice(binary, tmp_path, 
 
 
 @pytest.mark.parametrize("mode", ["market", "central"])
-def test_late_failure_after_edit_rolls_back_all_queues(binary, tmp_path, mode):
+def test_late_failure_after_edit_replays_from_saved_queues(binary, tmp_path, mode):
     path = make_world(tmp_path, 3)
     saved, output, log = (tmp_path / name for name in ("30", "31", "reports"))
     hot = TickRunner({"path": path}, POLICY, mode=mode, runtime="hot", check=True)
@@ -138,6 +140,8 @@ def test_late_failure_after_edit_rolls_back_all_queues(binary, tmp_path, mode):
     for _ in range(2):
         with pytest.raises(ValueError, match="order_due"):
             hot.step()
+        assert_failed(hot)
+        hot = TickRunner.load(saved, POLICY)
         assert hot.engine.snapshot() == before
         message = execute(binary, "--load", saved, "--ticks", 1, "--save", output,
                           "--log", log, fail=True)
@@ -147,7 +151,7 @@ def test_late_failure_after_edit_rolls_back_all_queues(binary, tmp_path, mode):
 
 @pytest.mark.parametrize("mode", ["market", "central"])
 def test_hundred_ticks_and_cross_runtime_restore(binary, initial, mode, tmp_path):
-    hot = TickRunner({"path": initial}, POLICY, seed=42, mode=mode, runtime="hot",
+    hot = TickRunner({"path": initial}, POLICY, seed=42, mode=mode, runtime="hot", reports=True,
                      check=True, mi_period=7, mi_noise="0.05", gi_noise="0.05")
     states = [hot.engine.snapshot().encode()]
     for _ in range(100):

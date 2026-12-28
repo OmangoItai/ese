@@ -279,7 +279,7 @@ def test_known_float_cannot_become_production_count(tmp_path):
         generate_project(source, tmp_path)
 
 
-def test_numeric_strategy_commit_and_rollback(tmp_path):
+def test_numeric_strategy_commit_and_failure_preserves_save(tmp_path):
     from ese.compiler.adapter import build_native
     from test_native import execute
     from test_scopes import world

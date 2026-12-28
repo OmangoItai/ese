@@ -1,10 +1,11 @@
 use super::plan::PlanHandle;
-use super::{integer, invalid, orders::project_order, parse_gov_decl, record};
+pub(super) use super::subject::subject;
+use super::{integer, invalid, parse_gov_decl};
 use crate::runtime::{
-    BusinessView, Decision, DecisionScope, Edit, EnterpriseView, Liquidation, Plan, Policy,
-    Proposal, State, Submission,
+    Decision, DecisionScope, Edit, EnterpriseView, Liquidation, Plan, Policy, Proposal, State,
+    Submission,
 };
-use crate::{market::Groups, Declarations, Fill, Order};
+use crate::{market::Groups, Declarations, Fill};
 use pyo3::{
     prelude::*,
     types::{PyDict, PyLong, PyTuple},
@@ -14,18 +15,35 @@ use std::collections::BTreeMap as Map;
 use super::channels::{Binding, Channels};
 use std::sync::Arc;
 
-pub(super) struct PythonPolicy(PyObject, Option<Arc<Channels>>);
+pub(super) struct PythonPolicy(
+    PyObject,
+    Option<Arc<Channels>>,
+    std::sync::Mutex<&'static str>,
+    [bool; 3],
+);
 
 impl PythonPolicy {
     pub(super) fn new(policy: &PyAny) -> Self {
-        Self(policy.into(), None)
+        Self(policy.into(), None, std::sync::Mutex::new("P0"), [false; 3])
     }
 
     pub(super) fn for_tick(policy: &PyAny, state: &crate::runtime::State) -> PyResult<Self> {
+        let functions = policy.getattr("functions")?;
+        let enabled =
+            |key: &str| -> PyResult<bool> { Ok(!functions.call_method1("get", (key,))?.is_none()) };
         Ok(Self(
             policy.into(),
             Some(Arc::new(Channels::new(policy, state)?)),
+            std::sync::Mutex::new("P0"),
+            [
+                enabled("order_due")?,
+                enabled("order_debts")?,
+                enabled("declare_bankruptcy")?,
+            ],
         ))
+    }
+    pub(super) fn current_phase(&self) -> &'static str {
+        *self.2.lock().unwrap()
     }
 
     fn channels(&self) -> Arc<Channels> {
@@ -50,21 +68,20 @@ impl PythonPolicy {
         market: Option<&Arc<State>>,
     ) -> PyResult<(&'py PyAny, Vec<Edit>)> {
         let channels = self.channels();
-        let (orders, snapshot) = channels.stage(py);
+        let orders = channels.stage(py);
         let owner = Arc::new(());
-        let handle = PyCell::new(py, PlanHandle::new(writable.unwrap_or(snapshot), &owner))?;
         let policy = self.0.as_ref(py);
-        let plan = policy.getattr("_plan_type")?.call1((handle,))?;
+        let plan = std::rc::Rc::new(super::channels::MacroPlan::new(policy, writable));
         let response = {
             let _binding = Binding::enter(entry, channels, Some(owner)).with_global(
                 policy,
                 orders,
-                plan.into(),
+                plan.clone(),
                 market,
             )?;
             policy.call_method1(entry, args)
         };
-        let edits = handle.borrow_mut().finish();
+        let edits = plan.finish(py);
         Ok((response?, edits))
     }
 
@@ -112,36 +129,6 @@ impl From<PyErr> for CallbackError {
     }
 }
 
-fn own<'py>(py: Python<'py>, view: BusinessView<'_>) -> PyResult<&'py PyDict> {
-    let d = PyDict::new(py);
-    if let Some((goods, wage)) = view.enterprise {
-        d.set_item("production_goods", goods)?;
-        d.set_item("wage_per_tick", wage)?;
-    }
-    if let Some(income) = view.income {
-        d.set_item("income", income)?;
-    }
-    d.set_item("debts", record(py, &view.debts)?)?;
-    d.set_item("employment", view.employment)?;
-    d.set_item("production", record(py, &view.production)?)?;
-    d.set_item("payroll", record(py, &view.payroll)?)?;
-    Ok(d)
-}
-
-pub(super) fn subject(py: Python<'_>, input: Decision<'_>) -> PyResult<PyObject> {
-    let mut orders = Vec::new();
-    for view in input.orders {
-        let item = project_order(py, view.order, true)?;
-        if let Some(p) = view.pending {
-            item.set_item("pending", record(py, p)?)?;
-        }
-        orders.push(item);
-    }
-    let business = own(py, input.business)?;
-    business.set_item("labels", input.labels)?;
-    Ok((input.entity, input.rows, orders, business).into_py(py))
-}
-
 fn market_fill(d: &PyDict) -> PyResult<Fill> {
     let good_id = integer(d, "good_id")?;
     let fill = Fill {
@@ -167,6 +154,18 @@ fn market_fill(d: &PyDict) -> PyResult<Fill> {
 impl Policy for PythonPolicy {
     type Error = CallbackError;
 
+    fn phase(&self, name: &'static str) {
+        *self.2.lock().unwrap() = name;
+    }
+    fn has_order_due(&self) -> bool {
+        self.3[0]
+    }
+    fn has_order_debts(&self) -> bool {
+        self.3[1]
+    }
+    fn has_declare_bankruptcy(&self) -> bool {
+        self.3[2]
+    }
     fn observe(&self, state: &State) -> Result<(), Self::Error> {
         Python::with_gil(|py| Ok(self.channels().observe(py, state)?))
     }
@@ -256,20 +255,20 @@ impl Policy for PythonPolicy {
         cases: Map<u32, EnterpriseView<'_>>,
     ) -> Result<(Vec<u32>, Vec<Liquidation>), Self::Error> {
         Python::with_gil(|py| {
-            let result = self.call(py, "declare_bankruptcy", (record(py, &cases)?,))?;
-            let encoded: String = py
-                .import("json")?
-                .call_method1("dumps", (result,))?
-                .extract()?;
-            serde_json::from_str(&encoded)
-                .map_err(|e| invalid(format!("declare_bankruptcy 返回值无效: {e}")).into())
+            let data = super::subject::cases(py, cases)?;
+            let (ids, actions): (Vec<u32>, Vec<&PyDict>) =
+                self.call(py, "declare_bankruptcy", (data,))?.extract()?;
+            Ok((
+                ids,
+                actions
+                    .into_iter()
+                    .map(super::subject::liquidation)
+                    .collect::<PyResult<Vec<_>>>()
+                    .map_err(|e| invalid(format!("declare_bankruptcy 返回值无效: {e}")))?,
+            ))
         })
     }
-    fn market(
-        &self,
-        _input: &Groups<&Order>,
-        state: &Arc<crate::runtime::State>,
-    ) -> Result<Groups<Fill>, Self::Error> {
+    fn market(&self, state: &Arc<crate::runtime::State>) -> Result<Groups<Fill>, Self::Error> {
         Python::with_gil(|py| {
             let groups: Groups<&PyDict> = self
                 .global(py, "market", (), None, Some(state))?
@@ -292,7 +291,7 @@ impl Policy for PythonPolicy {
     fn admit(&self, proposal: &Proposal) -> Result<bool, Self::Error> {
         Python::with_gil(|py| {
             Ok(self
-                .call(py, "admit", (record(py, proposal)?,))?
+                .call(py, "admit", (super::subject::proposal(py, proposal)?,))?
                 .extract()?)
         })
     }

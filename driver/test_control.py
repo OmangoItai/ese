@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese_driver import decide, interrupt, kernel, terminate
 from market_fixture import sample_market
 from test_scopes import world
@@ -10,7 +12,7 @@ from tick_runner import RegulateDecl, TickRunner
 
 
 def make(macros, **options):
-    return TickRunner(world(), dict(market=sample_market, kind=str), macros=macros, **options, mode="market", runtime="hot")
+    return TickRunner(world(), dict(market=sample_market, kind=str), macros=macros, **options, mode="market", runtime="hot", reports=True)
 
 
 def test_pause_resume_multiple_breakpoints_intervals_and_state():
@@ -67,7 +69,7 @@ def test_manual_interrupt_before_macros_and_edit_all_state():
         assert kernel.state["ledger"]["rows"][3][0]["bal"][0] == 29
         stages.append(kernel.tick)
 
-    r = TickRunner(world(), dict(market=sample_market, decide=factory, regulate=regulate), macros=[stop], mode="market", runtime="hot")
+    r = TickRunner(world(), dict(market=sample_market, decide=factory, regulate=regulate), macros=[stop], mode="market", runtime="hot", reports=True)
     assert len(r.run(12)) == 10 and not stages and r.tick == 11
     assert r.ledger_of(6)[71]["hold"] == 4
     draft = kernel.state
@@ -127,14 +129,13 @@ def test_termination_has_no_business_for_current_tick(tmp_path, save):
     assert r.tick == 2
 
 
-def test_broken_macro_restores_all_edited_state():
+def test_broken_macro_aborts_edited_world():
     @interrupt(when=lambda: True)
     def fail():
         kernel.state["seed"] = 33
         raise RuntimeError("fail")
 
     r = make([fail])
-    before = r.engine.snapshot()
     with pytest.raises(RuntimeError, match="fail"):
         r.step()
-    assert r.engine.snapshot() == before and r.tick == 1
+    assert_failed(r)

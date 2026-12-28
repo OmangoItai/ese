@@ -20,6 +20,8 @@ mod market;
 mod ordering;
 #[path = "../../../kernel/src/orders.rs"]
 mod orders;
+#[path = "../../../kernel/src/philox.rs"]
+mod philox;
 #[path = "../../../kernel/src/runtime/mod.rs"]
 mod runtime;
 #[path = "../../../kernel/src/world.rs"]
@@ -39,7 +41,11 @@ mod tests;
 pub use debug_market::*;
 
 mod control;
+mod generated;
+use generated::numeric;
+pub use generated::runtime as values;
 mod information;
+mod input;
 mod plan;
 mod policy;
 mod report;
@@ -47,6 +53,7 @@ mod views;
 
 pub use control::{run, Options};
 pub use information::{Field, Published};
+pub use input::json_value;
 pub use policy::Context;
 pub use serde_json::{self, Value as Json};
 
@@ -61,7 +68,11 @@ pub trait Program: Sync {
     fn decisions(&self) -> &'static [Rule];
     fn priority(&self) -> &'static [(u32, u64)];
     fn macros(&self) -> &'static [Macro];
-    fn invoke(&self, ctx: &mut Context<'_>, name: &str, args: Vec<Json>) -> Res<Json>;
+    /// None means a dynamic access, Some(&[]) a provably unused argument.
+    fn fields(&self, _name: &str, _arg: usize) -> Option<&'static [&'static str]> {
+        None
+    }
+    fn invoke(&self, ctx: &mut Context<'_>, name: &str, args: Vec<values::Value>) -> values::V;
 }
 
 fn error(e: impl std::fmt::Display) -> String {

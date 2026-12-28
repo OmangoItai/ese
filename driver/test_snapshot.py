@@ -262,7 +262,7 @@ def test_hundred_ticks_match_resume_with_and_without_logging(tmp_path, custom):
 
         return dict(policy, allocate=allocate)
 
-    continuous = TickRunner(world, strategies(), seed=42, log=tmp_path / "continuous", mode="central" if custom else "market", runtime="hot")
+    continuous = TickRunner(world, strategies(), seed=42, log=tmp_path / "continuous", mode="central" if custom else "market", runtime="hot", reports=True)
     initial = continuous.engine.snapshot()
     trace = tick_trace(continuous, 100)
     expected = continuous.engine.snapshot()
@@ -270,7 +270,7 @@ def test_hundred_ticks_match_resume_with_and_without_logging(tmp_path, custom):
 
     for log in (None, tmp_path / "resumed"):
         reversed_world = dict(world, holdings=world["holdings"][::-1], goods=world["goods"][::-1])
-        runner = TickRunner(reversed_world, strategies(), seed=42, log=log, mode="central" if custom else "market", runtime="hot")
+        runner = TickRunner(reversed_world, strategies(), seed=42, log=log, mode="central" if custom else "market", runtime="hot", reports=True)
         assert runner.engine.snapshot() == initial
         assert tick_trace(runner, 30) == trace[:30]
         path = runner.save(30, tmp_path / "checkpoint")
@@ -293,7 +293,7 @@ def test_hundred_ticks_match_resume_with_and_without_logging(tmp_path, custom):
         assert (b["definition"]["precision"], b["definition"]["rate_precision"]) == (2, 6)
         assert b["debts"]["0"]["outstanding"] == 105
         assert len(saved["pending"]) == 1 and len(saved["book"]["orders"]) == (1 if custom else 2)
-        resumed = TickRunner.load(path, strategies(), log=log)
+        resumed = TickRunner.load(path, strategies(), log=log, reports=True)
         assert resumed.save(30, tmp_path / "again").read_bytes() == path.read_bytes()
         assert [resumed.ledger_of(h)[0]["hold"] for h in (6, 7)] == [500, 800]
         due = resumed.due_at(40)

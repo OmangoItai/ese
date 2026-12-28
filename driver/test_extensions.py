@@ -156,7 +156,7 @@ def test_link_prebuilt_archive_and_check_header(tmp_path, mappings):
     assert json.loads(subprocess.check_output([exe])) == -2
 
 
-def test_status_error_rolls_back_scheduled_edits(tmp_path, mappings):
+def test_status_error_protects_saved_schedule(tmp_path, mappings):
     from ese.compiler.adapter import build_native
     from test_native import execute, world, build_world
 

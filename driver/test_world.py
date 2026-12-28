@@ -2,6 +2,7 @@
 from market_fixture import sample_market
 import json
 import pytest
+from failure_fixture import assert_failed
 import ese_kernel as k
 from ese_driver import kernel
 from test_allocation import direct
@@ -21,7 +22,7 @@ def test_required_field(field):
     w = definition()
     del w[field]
     with pytest.raises(ValueError, match=field):
-        TickRunner(w, dict(market=sample_market), mode="market", runtime="hot")
+        TickRunner(w, dict(market=sample_market), mode="market", runtime="hot", reports=True)
 
 
 @pytest.mark.parametrize("change", [
@@ -38,7 +39,7 @@ def test_required_field(field):
 ])
 def test_invalid_world(change):
     with pytest.raises(ValueError):
-        TickRunner(dict(definition(), **change), dict(market=sample_market), mode="market", runtime="hot")
+        TickRunner(dict(definition(), **change), dict(market=sample_market), mode="market", runtime="hot", reports=True)
 
 
 @pytest.mark.parametrize("good", [0, 71])
@@ -102,8 +103,8 @@ def test_file_world_preserves_definition_and_first_tax(tmp_path):
 
     policy = dict(market=sample_market, decide=decide, admit=lambda f: True,
                   regulate=lambda c: RegulateDecl((0, 1)))
-    r = TickRunner(dict(path=path), policy, mode="market", runtime="hot")
-    assert r.engine.snapshot() == TickRunner(definition(), policy, mode="market", runtime="hot").engine.snapshot()
+    r = TickRunner(dict(path=path), policy, mode="market", runtime="hot", reports=True)
+    assert r.engine.snapshot() == TickRunner(definition(), policy, mode="market", runtime="hot", reports=True).engine.snapshot()
     assert [step["accepted"][0]["tax"] for step in r.run(2)] == [2, 0]
     s = json.loads(r.engine.snapshot())
     assert s["business"]["definition"]["tax_ratio"] == [1, 5]
@@ -134,7 +135,7 @@ def test_fixed_point_wide_product_and_audit(custom):
         p["allocate"] = direct(Fill(3, 4, 71, qty, price))
     else:
         p["decide"] = decide
-    r = TickRunner(w, p, mode="central" if custom else "market", runtime="hot")
+    r = TickRunner(w, p, mode="central" if custom else "market", runtime="hot", reports=True)
     assert r.step()["accepted"][0]["tax"] == gross // 5
     assert r.ledger_of(0)[0]["in_transit"] == gross * 4 // 5
     r.engine.verify()
@@ -143,7 +144,7 @@ def test_fixed_point_wide_product_and_audit(custom):
 
 
 @pytest.mark.parametrize("counter", ["move_count", "settled_count"])
-def test_counter_overflow_rolls_back(make, counter):
+def test_counter_overflow_terminates(make, counter):
     r = make(duration=0)
     s = json.loads(r.engine.snapshot())
     if counter == "move_count":
@@ -151,28 +152,26 @@ def test_counter_overflow_rolls_back(make, counter):
     else:
         s["ledger"][counter][4] = 2**64 - 1
     r.engine = k.Engine.restore(json.dumps(s), r.policy, "1", False)
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="溢出"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_fixed_point_overflow_rejected_before_admission():
     from tick_runner import Fill
     p = dict(allocate=direct(Fill(3, 4, 71, 2**62, 300)),
              admit=lambda f: pytest.fail("金额溢出未被拦截"))
-    r = TickRunner(dict(definition(), precision=2), p, mode="central", runtime="hot")
-    before = r.engine.snapshot()
+    r = TickRunner(dict(definition(), precision=2), p, mode="central", runtime="hot", reports=True)
     with pytest.raises(ValueError, match="溢出"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 @pytest.mark.parametrize("price,gross,tax", [(50,0,0), (51,1,0), (150,2,1), (250,2,1), (299,3,1), (300,3,2)])
 def test_round_gross_and_tax_independently(price, gross, tax):
     from tick_runner import Fill
     r = TickRunner(dict(definition(), precision=2, tax_ratio=(1, 2)),
-                   dict(allocate=direct(Fill(3, 4, 71, 1, price)), admit=lambda f: True), mode="central", runtime="hot")
+                   dict(allocate=direct(Fill(3, 4, 71, 1, price)), admit=lambda f: True), mode="central", runtime="hot", reports=True)
     assert r.step()["accepted"][0]["tax"] == tax
     assert r.ledger_of(4)[0]["hold"] == 20 - gross
     r.engine.verify()
@@ -187,7 +186,7 @@ def test_market_midpoint_ties(lo, expected):
         side = dict(seller_id=e) if e == 3 else dict(buyer_id=e)
         plan.goods_orders[c.t].append(Listing(71, 1, lo, lo+1, 2, **side))
         return plan, 1
-    r = TickRunner(dict(definition(), precision=2), dict(market=sample_market, decide=decide, admit=lambda f: True), mode="market", runtime="hot")
+    r = TickRunner(dict(definition(), precision=2), dict(market=sample_market, decide=decide, admit=lambda f: True), mode="market", runtime="hot", reports=True)
     assert r.step()["accepted"][0]["price"] == expected
 
 
@@ -207,7 +206,7 @@ def test_initial_market_is_published_once(tmp_path, custom):
         return 1
 
     policy = dict(allocate=allocate) if custom else dict(market=sample_market, decide=decide)
-    r = TickRunner(dict(path=path), policy, mode="central" if custom else "market", runtime="hot")
+    r = TickRunner(dict(path=path), policy, mode="central" if custom else "market", runtime="hot", reports=True)
     assert r.tick == 1
     assert json.loads(r.engine.snapshot())["seq"] == 0
     with pytest.raises(ValueError):

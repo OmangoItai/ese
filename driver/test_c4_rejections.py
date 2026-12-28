@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese.compiler.adapter import build_native
 from ese_driver import decide, kernel
 from test_business import world
@@ -134,7 +136,7 @@ def compare(binary, tmp_path, mode, case, choice, ticks, *, error=None, **option
     logs = [tmp_path / name for name in ("hot.moves", "hot.defaults", "native.moves", "native.defaults")]
     for path in logs:
         path.touch()
-    hot = TickRunner({"path": source}, POLICY, runtime="hot", mode=mode, seed=42, check=True,
+    hot = TickRunner({"path": source}, POLICY, runtime="hot", mode=mode, seed=42, check=True, reports=True,
                      log=logs[0], default_log=logs[1])
     start = ["--world", source, "--mode", mode, "--seed", 42]
     states = {}
@@ -142,11 +144,11 @@ def compare(binary, tmp_path, mode, case, choice, ticks, *, error=None, **option
         end = tmp_path / str(t)
         args = [*start, "--ticks", 1, "--save", end, "--moves", logs[2], "--default-log", logs[3]]
         if error and t == ticks:
-            before = hot.engine.snapshot()
             protected = {p: p.read_bytes() for p in [source, *logs]}
             with pytest.raises(ValueError, match=error):
                 hot.step()
-            assert hot.engine.snapshot() == before and not hot.defaults
+            assert_failed(hot)
+            assert not hot.defaults
             message = execute(binary, *args, fail=True)
             if error == "order_debts":
                 # 错误的返回类型在原生端由反序列化拒绝，尚未进入内核。
@@ -208,7 +210,7 @@ def test_whole_claim_after_partial_repayment(binary, tmp_path, mode, recipient):
 
 
 @pytest.mark.parametrize("recipient", [0, 3, 8, 99])
-def test_invalid_stock_recipient_rolls_back_cash_transfer(binary, tmp_path, mode, recipient):
+def test_invalid_stock_recipient_stops_after_cash_transfer(binary, tmp_path, mode, recipient):
     compare(binary, tmp_path, mode, 107, 100 + recipient, 2, holdings=[(3, 0, 100), (3, 2, 2)],
             error="清算接收方")
 

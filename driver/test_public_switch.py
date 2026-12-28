@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from failure_fixture import assert_failed
 
 from ese_driver import decide, interrupt, kernel
 from market_fixture import sample_market
@@ -13,7 +14,7 @@ from tick_runner import Fill, RegulateDecl, TickRunner
 
 def new(policy, *, mode="market", definition=None, **kwargs):
     return TickRunner(model() if definition is None else definition, policy,
-                      runtime="hot", mode=mode, **kwargs)
+                      runtime="hot", mode=mode, reports=True, **kwargs)
 
 
 def all_queues(plan, tick):
@@ -78,7 +79,7 @@ def test_only_macro_entries_switch_and_both_arguments_are_required():
     assert r.mode == "market" and state(r).get("pending_switch") is None
 
 
-def test_missing_market_rolls_back_the_request_and_keeps_the_plan():
+def test_missing_market_stops_run_and_saved_plan_can_resume(tmp_path):
     def allocate():
         kernel.plan.goods[3].add(Fill(3, 4, 2, 1, 4))
         return 30
@@ -91,10 +92,12 @@ def test_missing_market_rolls_back_the_request_and_keeps_the_plan():
     strategy = dict(allocate=allocate, regulate=regulate, admit=lambda f: True)
     r = new(strategy, mode="central")
     r.step()
-    original, before = r.policy, r.engine.snapshot()
+    saved = r.save(1, tmp_path / "before-switch")
     with pytest.raises(ValueError, match="market"):
         r.step()
-    assert r.mode == "central" and r.policy is original and r.engine.snapshot() == before
+    assert_failed(r)
+    r = TickRunner.load(saved, strategy, reports=True)
+    assert r.mode == "central" and r.engine.snapshot().encode() == saved.read_bytes()
     r.mount(dict(strategy, market=sample_market), "2")
     assert r.step()["tick"] == 2 and r.mode == "central"
     assert [row["price"] for row in r.step()["accepted"]] == [4]
@@ -180,7 +183,7 @@ def test_round_end_signal_and_after_activation_snapshots(initial, target, pendin
     assert restored.mode == target and decisions == [(initial, 1), (target, 2)]
     second = restored.save(2, tmp_path / "applied")
     assert json.loads(second.read_bytes()).get("pending_switch") is None
-    r = TickRunner.load(second, policy)
+    r = TickRunner.load(second, policy, reports=True)
     assert r.mode == target and r.engine.snapshot().encode() == second.read_bytes()
     assert r.step()["proposed"] == 0
     report = r.step()
@@ -273,13 +276,16 @@ def test_conflict_between_regulate_and_admit_cannot_publish_state_or_logs(first,
     r = new(dict(decide=group, market=sample_market, regulate=regulate, kind=str,
                  allocate=lambda: 30, admit=admit), log=path, seed=42)
     r.step()
-    before = r.engine.snapshot()
+    saved = r.save(1, tmp_path / "before-conflict")
+    before = saved.read_bytes()
     raw = path.read_bytes()
     with pytest.raises(ValueError, match="冲突"):
         r.step()
-    assert r.engine.snapshot() == before and path.read_bytes() == raw
-    assert r.mode == "market" and state(r).get("pending_switch") is None
+    assert_failed(r)
+    assert saved.read_bytes() == before and path.read_bytes() == raw
     conflict = False
+    r = TickRunner.load(saved, r.policy.functions, log=path, reports=True)
+    assert r.mode == "market" and state(r).get("pending_switch") is None
     assert len(r.step()["accepted"]) == 1
     assert state(r)["seq"] > json.loads(before)["seq"]
     assert path.read_bytes() != raw and r.mode == "market"
@@ -304,18 +310,19 @@ def test_current_mode_cancel_is_a_noop_but_conflicts_with_another_request():
         return [], [], []
 
     conflict = True
-    r = new(dict(decide=group, market=market, admit=lambda _: True, allocate=lambda: 30))
-    before = r.engine.snapshot()
+    policy = dict(decide=group, market=market, admit=lambda _: True, allocate=lambda: 30)
+    r = new(policy)
     with pytest.raises(ValueError, match="冲突"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
     conflict = False
+    r = new(policy)
     assert not r.step()["accepted"] and len(r.step()["accepted"]) == 1
     assert r.mode == "market" and calls == [1, 1]
 
 
 @pytest.mark.parametrize("reason", ["conflict", "production"])
-def test_p0_failure_reinstates_last_rounds_pending_switch_and_retry_consumes_once(reason):
+def test_p0_failure_replays_last_saved_pending_switch_once(reason, tmp_path):
     events = []
     bad = True
 
@@ -340,13 +347,15 @@ def test_p0_failure_reinstates_last_rounds_pending_switch_and_retry_consumes_onc
     definition = dict(world(), recipes={8: ({}, {71: 3}, 0, 0)})
     r = new(dict(market=market, allocate=allocate), definition=definition, macros=[activate])
     r.step()
-    before = r.engine.snapshot()
+    saved = r.save(1, tmp_path / "pending")
     assert state(r)["pending_switch"] == [True, False]
     with pytest.raises(ValueError, match="冲突" if reason == "conflict" else "溢出"):
         r.step()
-    assert r.engine.snapshot() == before and r.mode == "market" and r.tick == 2
+    assert_failed(r)
     assert not r.paused
     bad = False
+    r = TickRunner.load(saved, r.policy.functions, macros=[activate])
+    assert r.mode == "market" and r.tick == 2
     r.run(2)
     assert r.mode == "central" and state(r).get("pending_switch") is None
     assert events == ([2] if reason == "conflict" else [2, 2])

@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese_driver import decide as scope, kernel
 from market_fixture import switch_engine
 from test_business import ask, bid, orders, world
@@ -16,7 +18,7 @@ def forbidden(*args):
 @pytest.mark.parametrize("bad", [{}, {"market": None}, {"market": 1}])
 def test_required_market_at_start_restore_and_failed_replacement(bad, tmp_path):
     with pytest.raises(ValueError, match="market"):
-        TickRunner(world(), bad, mode="market", runtime="hot")
+        TickRunner(world(), bad, mode="market", runtime="hot", reports=True)
 
     seen = []
 
@@ -30,7 +32,7 @@ def test_required_market_at_start_restore_and_failed_replacement(bad, tmp_path):
         seen.append((kernel.tick, [o["quantity"] for o in goods]))
         return [], [], []
 
-    runner = TickRunner(world(), dict(market=market, decide=decide), mode="market", runtime="hot")
+    runner = TickRunner(world(), dict(market=market, decide=decide), mode="market", runtime="hot", reports=True)
     runner.step()
     with pytest.raises(ValueError, match="market"):
         TickRunner.load(runner.save(1, tmp_path / "checkpoint"), bad)
@@ -53,7 +55,7 @@ def test_failed_switch_back_keeps_central_schedule(bad):
         return 30
 
     runner = TickRunner(world(holdings=[(3, 2, 1), (4, 0, 7)]),
-                        dict(allocate=allocate, admit=lambda f: True), mode="central", runtime="hot")
+                        dict(allocate=allocate, admit=lambda f: True), mode="central", runtime="hot", reports=True)
     runner.step()
     original, before = runner.policy, runner.engine.snapshot()
     with pytest.raises(ValueError, match="market"):
@@ -86,7 +88,7 @@ def test_expired_cancelled_new_and_live_orders_only():
             assert o["status"] == "挂单" and o["deleted_at"] > kernel.tick
         return (), (), ()
 
-    runner = TickRunner(world(), dict(decide=decide, market=market), mode="market", runtime="hot")
+    runner = TickRunner(world(), dict(decide=decide, market=market), mode="market", runtime="hot", reports=True)
     assert [r["expired"] for r in runner.run(3)] == [0, 1, 2]
     assert seen == [(1, [(0, 1), (1, 1), (2, 1)]), (2, [(2, 1), (3, 2)]), (3, [])]
 
@@ -99,7 +101,7 @@ def test_expired_cancelled_new_and_live_orders_only():
     {"ask_order": False}, {"bid_order": 2**64}, {"qty": 2**63}, {"duration": 1},
     {"exempt": True}, "price", "ask_order", "bid_order",
 ])
-def test_invalid_last_fill_never_reaches_admission_and_retry_reuses_ids(make, change):
+def test_invalid_last_fill_never_reaches_admission_and_fresh_run_reproduces_ids(make, change):
     attempts = []
 
     def market():
@@ -115,10 +117,10 @@ def test_invalid_last_fill_never_reaches_admission_and_retry_reuses_ids(make, ch
         return [first, last], [], []
 
     runner = make(market=market, admit=lambda f: len(attempts) == 2 or forbidden())
-    before = runner.engine.snapshot()
     with pytest.raises(ValueError):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
+    runner = make(market=market, admit=lambda f: len(attempts) == 2 or forbidden())
     assert [f["price"] for f in runner.step()["accepted"]] == [10, 20]
     assert attempts == [[0, 1], [0, 1]]
 
@@ -136,11 +138,10 @@ def test_source_and_running_totals(case):
                  "ask_total": dict(bid_order=5), "bid_total": dict(ask_order=2)}.get(case, {}))
     output = {"category": ([], [first], []), "last_group": ([first], [], [first])}.get(
         case, ([first, last], [], []))
-    runner = TickRunner(world(), dict(decide=decide, market=lambda *_: output, admit=forbidden), mode="market", runtime="hot")
-    before = runner.engine.snapshot()
+    runner = TickRunner(world(), dict(decide=decide, market=lambda *_: output, admit=forbidden), mode="market", runtime="hot", reports=True)
     with pytest.raises(ValueError):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
 
 
 @pytest.mark.parametrize("change", [{"qty": 3}, {"duration": 2}, {"duration": 0},
@@ -155,11 +156,10 @@ def test_cash_requires_entire_principal_term_and_rate_intersection(change):
         loan["duration"] = 4
     else:
         loan.update(change)
-    runner = TickRunner(world(), dict(decide=decide, market=lambda *_: ([], [loan], []), admit=forbidden), mode="market", runtime="hot")
-    before = runner.engine.snapshot()
+    runner = TickRunner(world(), dict(decide=decide, market=lambda *_: ([], [loan], []), admit=forbidden), mode="market", runtime="hot", reports=True)
     with pytest.raises(ValueError):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
 
 
 @pytest.mark.parametrize("employer,price", [(4, 6), (4, 7), (5, 9)])
@@ -175,15 +175,14 @@ def test_labor_fixed_wage_and_household_range(employer, price):
 
     w = world(enterprises={4: ([3], 6), 5: ([3], 9)})
     valid = employer == 4 and price == 6
-    runner = TickRunner(w, dict(decide=decide, market=market, admit=lambda _: valid or forbidden()), mode="market", runtime="hot")
+    runner = TickRunner(w, dict(decide=decide, market=market, admit=lambda _: valid or forbidden()), mode="market", runtime="hot", reports=True)
     if valid:
         assert runner.step()["accepted"][0]["price"] == 6
         assert json.loads(runner.engine.snapshot())["business"]["employment"] == {"4": {"6": 1}}
     else:
-        before = runner.engine.snapshot()
         with pytest.raises(ValueError):
             runner.step()
-        assert runner.engine.snapshot() == before
+        assert_failed(runner)
 
 
 def test_only_requested_fills_in_user_order_no_repricing_or_reservations(make):
@@ -222,7 +221,7 @@ def test_direct_trade_keeps_priority_and_does_not_enter_market():
         return [Fill(3, 4, 2, 1, 6, ask_order=0, bid_order=1)], [], []
 
     w = world(labels={3: [1], 4: [1]}, holdings=[(3, 2, 1), (4, 0, 11)])
-    runner = TickRunner(w, dict(decide=group, market=market, admit=lambda f: True), mode="market", runtime="hot")
+    runner = TickRunner(w, dict(decide=group, market=market, admit=lambda f: True), mode="market", runtime="hot", reports=True)
     report = runner.step()
     assert report["proposed"] == 2 and [f["price"] for f in report["accepted"]] == [5]
     assert [o["qty"] for o in json.loads(runner.engine.snapshot())["book"]["orders"]] == [1, 1]
@@ -249,7 +248,77 @@ def test_cannot_reuse_filled_source_even_while_invoice_is_pending(make):
 
     runner = make(duration=3, market=market)
     assert runner.step()["accepted"][0]["order_id"] == 2
-    before = runner.engine.snapshot()
     with pytest.raises(ValueError, match="market"):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
+
+
+
+def test_order_pool_lazy_views_keep_stage_identity_after_partial_fill(make):
+    previous = []
+
+    def market():
+        rows = kernel.orders.goods
+        assert rows is kernel.orders.goods and rows[-1] is rows[1]
+        assert tuple(rows) == rows[:] and tuple(reversed(rows)) == rows[::-1]
+        assert len(rows) == 2 and rows[0] is rows[0]
+        with pytest.raises(IndexError):
+            _ = rows[-3]
+        with pytest.raises(IndexError):
+            _ = rows[2]
+        if previous:
+            with pytest.raises(PermissionError):
+                kernel.pricing(rows[-1], previous[0][0])
+            assert [o["quantity"] for o in previous[0]] == [10, 10]
+            assert [o["quantity"] for o in rows] == [6, 6]
+            return [], [], []
+        previous.append(rows)
+        return [Fill(3, 4, 71, 4, 15, ask_order=0, bid_order=1)], [], []
+
+    r = make(market=market)
+    r.policy._plan_type = forbidden
+    r.run(2)
+    assert [o["quantity"] for o in previous[0]] == [10, 10]
+
+
+def _exercise_default_quotes(pairs):
+    from time import perf_counter
+
+    @scope(labels=[1], mode="once")
+    def group(subjects, plan):
+        for k, good in enumerate((2, 0)):
+            batch = (plan.goods_orders if good else plan.loan_orders)[1]
+            terms = {} if good else dict(duration=5)
+            for _ in range(k, pairs, 2):
+                batch.add(good_id=good, qty=1, price_min=8, price_max=13,
+                          seller_id=3, deleted_at=8, **terms)
+                batch.add(good_id=good, qty=1, price_min=8, price_max=13,
+                          buyer_id=4, deleted_at=8, **terms)
+        return plan, 30
+
+    trials = []
+
+    def market():
+        for rows, quote in [(kernel.orders.goods, kernel.pricing), (kernel.orders.loans, kernel.lending)]:
+            for i in range(0, len(rows), 2):
+                assert quote(rows[i+1], rows[i]) == 10
+            trials.append(len(rows) // 2)
+        return [], [], []
+
+    w = world(labels={3: [1], 4: [1]})
+    runner = TickRunner(w, dict(decide=group, market=market), seed=42, mode="market",
+                        runtime="hot", reports=False, hashes=False)
+    # 默认报价必须在构造定价函数参数前短路。
+    runner.policy._quote = forbidden
+    start = perf_counter()
+    runner.step()
+    assert sum(trials) == pairs
+    return perf_counter() - start
+
+
+def test_order_pool_default_quotes_do_not_construct_subject_arguments():
+    _exercise_default_quotes(8)
+
+
+if __name__ == "__main__":
+    print(f"default_pairs=50000 elapsed={_exercise_default_quotes(50_000):.6f}s")

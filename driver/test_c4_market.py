@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese.compiler.adapter import build_native
 from ese_driver import decide, kernel
 from test_business import world
@@ -81,13 +83,15 @@ def compare(binary, tmp_path, number, *, stock=3, cash=24, fail=False):
     hot = TickRunner({"path": initial}, POLICY, mode="market", runtime="hot", check=True)
     args = ["--world", initial, "--mode", "market", "--ticks", 1, "--save", saved]
     if fail:
-        before = hot.engine.snapshot()
         with pytest.raises(ValueError) as expected:
             hot.step()
-        assert hot.engine.snapshot() == before
+        assert_failed(hot)
         log.write_bytes(b"prefix\n")
         message = execute(binary, *args, "--log", log, fail=True)
-        assert str(expected.value) in message
+        stage = "P3.3" if number == 4 else "P3.2"
+        prefix = f"tick=1 {stage}"
+        assert str(expected.value).startswith(prefix + " ")
+        assert prefix in message and str(expected.value).removeprefix(prefix + " ") in message
         assert not saved.exists() and log.read_bytes() == b"prefix\n"
         return
     hot.step()

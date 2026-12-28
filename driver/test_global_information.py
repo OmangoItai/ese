@@ -1,6 +1,8 @@
 """15c。全局信息的发布时点、查询权限、基础值复用和续跑。"""
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese_driver import decide, kernel
 from market_fixture import sample_market
 from test_business import ask, bid, state, world
@@ -68,7 +70,7 @@ def test_initial_state_and_capacity(mode, from_file, tmp_path):
     assert state(runner)["seq"] == 0
 
 
-def test_all_callbacks_see_prior_publication_across_switch_and_late_rollback():
+def test_all_callbacks_see_prior_publication_across_switch_and_late_failure(tmp_path):
     called = set()
     fail = True
 
@@ -157,11 +159,12 @@ def test_all_callbacks_see_prior_publication_across_switch_and_late_rollback():
                   order_debts=lambda ids, rows: check("order_debts") or [(i, rows[i]["outstanding"]) for i in ids])
     runner = TickRunner(w, policy, runtime="hot", mode="market")
     runner.step()
-    before = runner.engine.snapshot()
+    checkpoint = runner.save(1, tmp_path / "before-delivery")
     with pytest.raises(RuntimeError, match="交付失败"):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
     fail = False
+    runner = TickRunner.load(checkpoint, policy)
     runner.run(2)
     assert called == set(policy)
 

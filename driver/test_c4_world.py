@@ -3,6 +3,8 @@ from inspect import getsource
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese.compiler.adapter import build_native
 from ese_driver import decide, kernel, run
 from test_business import world
@@ -168,7 +170,7 @@ def test_catalogue_initial_publications_and_defaults(binary, mode, tmp_path):
     assert state["gov"]["case"] == 10
     assert (state["seq"], state["mi_period"], state["mi_noise"], state["gi_noise"]) == (0, 1, 0, 0)
     for model in (definition, {"path": path}):
-        assert run(runtime="compiled", mode=mode, seed=42, ticks=2, world=model,
+        assert run(runtime="compiled", mode=mode, seed=42, ticks=2, world=model, hashes=True, reports=True,
                    strategies=binary) == default
         for opts in ({}, dict(mi_period=1, mi_noise=0, gi_noise=0)):
             hot = TickRunner(model, POLICY, mode=mode, runtime="hot", seed=42, **opts)
@@ -222,6 +224,8 @@ def test_overflow_preserves_start_and_logs(binary, mode, tmp_path, case, reason)
     for _ in range(2):
         with pytest.raises((ValueError, OverflowError), match=reason if case != 15 else "溢出|overflow|i64"):
             hot.step()
+        assert_failed(hot)
+        hot = TickRunner.load(checkpoint, POLICY)
         assert hot.engine.snapshot().encode() == before
         message = execute(binary, "--load", checkpoint, "--ticks", 1, "--save", target,
                           "--log", log, fail=True)

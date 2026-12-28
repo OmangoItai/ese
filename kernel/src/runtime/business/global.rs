@@ -1,10 +1,9 @@
 //! 轮末发布全局信息。资产只处理本轮触及的账格；在制和债务按稳定身份保留读数。
-use super::{Basket, KernelResult, Map, State};
-use crate::runtime::noise::Noise;
+use super::{pages::Pages, Basket, KernelResult, Map, State};
+use crate::runtime::noise::{Noise, GLOBAL};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-const GLOBAL: u64 = 0x67695f6e6f697365;
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Entity {
     pub(crate) cash: i64,
@@ -46,6 +45,26 @@ pub(crate) struct TaskRow {
     pub(crate) occupied: i64,
     pub(crate) due_tick: u32,
 }
+
+// 每家企业按开工次序发布，内部序号仅用于直接移除本批已完工任务。
+#[derive(Clone, Default)]
+pub(crate) struct Production(Pages<u64, TaskRow>);
+
+impl Serialize for Production {
+    fn serialize<S: serde::Serializer>(&self, out: S) -> Result<S::Ok, S::Error> {
+        out.collect_seq(self.0.values())
+    }
+}
+
+impl<'de> Deserialize<'de> for Production {
+    fn deserialize<D: serde::Deserializer<'de>>(data: D) -> Result<Self, D::Error> {
+        let mut rows = Self::default();
+        for (i, row) in Vec::<TaskRow>::deserialize(data)?.into_iter().enumerate() {
+            rows.0.insert(i as u64, row);
+        }
+        Ok(rows)
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Claim {
     pub(crate) creditor_id: u32,
@@ -57,14 +76,14 @@ pub(crate) struct Claim {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Global {
     pub(crate) tick: u32,
-    pub(crate) goods: Vec<u32>,
-    pub(crate) households: Arc<Map<u32, Household>>,
-    pub(crate) enterprises: Arc<Map<u32, Firm>>,
+    pub(crate) goods: Arc<[u32]>,
+    pub(crate) households: Arc<Pages<u32, Household>>,
+    pub(crate) enterprises: Arc<Pages<u32, Firm>>,
     pub(crate) recipes: Arc<Map<u32, RecipeRow>>,
-    pub(crate) entities: Arc<Map<u32, Entity>>,
-    pub(crate) transit: Arc<Map<u64, Transit>>,
-    pub(crate) production: Arc<Map<u32, Vec<TaskRow>>>,
-    pub(crate) debts: Arc<Map<u64, Claim>>,
+    pub(crate) entities: Arc<Pages<u32, Entity>>,
+    pub(crate) transit: Arc<Pages<u64, Transit>>,
+    pub(crate) production: Arc<Pages<u32, Production>>,
+    pub(crate) debts: Arc<Pages<u64, Claim>>,
 }
 
 // 与公开值分开保存。一次雇佣的取样两端共用，不能由两端各自取样。
@@ -174,7 +193,7 @@ impl State {
                     ..Default::default()
                 },
             );
-            Arc::make_mut(&mut gi.production).insert(id, vec![]);
+            Arc::make_mut(&mut gi.production).insert(id, Production::default());
         }
         seq = 0;
         let mut basis = Basis::default();
@@ -263,41 +282,52 @@ impl State {
                 row.inventory.insert(g, value);
             }
         }
-        let b = &self.business;
-        let mut households = Map::<u32, (i64, i64)>::new();
-        let mut firms = Basket::new();
-        let mut links = Map::new();
+        let b = &mut self.business;
+        let mut households = Map::<u32, i128>::new();
+        let mut firms = Map::<u32, i128>::new();
         seq = 0;
-        for (&e, workers) in &b.employment {
-            let mut row = Map::new();
-            for (&h, &actual) in workers {
-                let value = match basis.employment.get(&e).and_then(|m| m.get(&h)) {
-                    Some(&(n, value)) if n == actual => value,
-                    _ => noise(3).value(actual, &mut seq)?,
-                };
-                row.insert(h, (actual, value));
-                let (raw, shown) = households.entry(h).or_default();
-                *raw = raw.checked_add(actual).ok_or("就业人数溢出")?;
-                *shown = shown.checked_add(value).ok_or("就业读数溢出")?;
-                let employed = firms.entry(e).or_default();
-                *employed = employed.checked_add(value).ok_or("雇佣读数溢出")?;
+        for (e, h) in std::mem::take(&mut b.labor.changed) {
+            let actual = b
+                .labor
+                .links
+                .get(&e)
+                .and_then(|rows| rows.get(&h))
+                .map_or(0, |p| p.count);
+            let (prior, shown) = basis
+                .employment
+                .get(&e)
+                .and_then(|m| m.get(&h))
+                .copied()
+                .unwrap_or_default();
+            if prior == actual {
+                continue;
             }
-            links.insert(e, row);
+            let value = if actual == 0 {
+                if let Some(m) = basis.employment.get_mut(&e) {
+                    m.remove(&h);
+                    if m.is_empty() {
+                        basis.employment.remove(&e);
+                    }
+                }
+                0
+            } else {
+                let value = noise(3).value(actual, &mut seq)?;
+                basis
+                    .employment
+                    .entry(e)
+                    .or_default()
+                    .insert(h, (actual, value));
+                value
+            };
+            let delta = i128::from(value) - i128::from(shown);
+            *households.entry(h).or_default() += delta;
+            *firms.entry(e).or_default() += delta;
         }
-        for old in basis.employment.values() {
-            for &h in old.keys() {
-                households.entry(h).or_default();
-            }
-        }
-        for &e in basis.employment.keys() {
-            firms.entry(e).or_default();
-        }
-        basis.employment = links;
         seq = 0;
-        for (h, (used, employed)) in households {
+        for (h, delta) in households {
             let available = b.definition.households[&h]
                 .0
-                .checked_sub(used)
+                .checked_sub(b.employed(h)?)
                 .filter(|n| *n >= 0)
                 .ok_or("就业人数越界")?;
             let row = Arc::make_mut(&mut gi.households)
@@ -307,83 +337,97 @@ impl State {
                 Arc::make_mut(&mut basis.available).insert(h, available);
                 row.available = noise(2).value(available, &mut seq)?;
             }
-            row.employed = employed;
-            row.population = row.available.checked_add(employed).ok_or("人口读数溢出")?;
+            row.employed =
+                i64::try_from(i128::from(row.employed) + delta).map_err(|_| "就业读数溢出")?;
+            row.population = row
+                .available
+                .checked_add(row.employed)
+                .ok_or("人口读数溢出")?;
         }
-        for (e, n) in firms {
+        for (e, delta) in firms {
+            let row = Arc::make_mut(&mut gi.enterprises)
+                .get_mut(&e)
+                .ok_or("全局统计缺少企业")?;
+            row.employed =
+                i64::try_from(i128::from(row.employed) + delta).map_err(|_| "雇佣读数溢出")?;
+        }
+        for e in std::mem::take(&mut b.changes.bankrupt) {
             Arc::make_mut(&mut gi.enterprises)
                 .get_mut(&e)
                 .ok_or("全局统计缺少企业")?
-                .employed = n;
+                .bankrupt = b.bankrupt.contains(&e);
         }
-        for e in &b.bankrupt {
-            if !gi.enterprises.get(e).ok_or("全局统计缺少企业")?.bankrupt {
-                Arc::make_mut(&mut gi.enterprises)
-                    .get_mut(e)
-                    .unwrap()
-                    .bankrupt = true;
+        seq = 0;
+        for id in std::mem::take(&mut b.changes.transit) {
+            if let Some(p) = self.pending.get(&id) {
+                if gi.transit.get(&id).is_none() {
+                    let o = self.book.get(id).ok_or("在途订单不存在")?;
+                    Arc::make_mut(&mut gi.transit).insert(
+                        id,
+                        Transit {
+                            seller_id: o.seller_id,
+                            buyer_id: o.buyer_id,
+                            good_id: o.good_id,
+                            qty: noise(4).value(p.goods, &mut seq)?,
+                            due_tick: o.deleted_at,
+                        },
+                    );
+                }
+            } else if gi.transit.get(&id).is_some() {
+                Arc::make_mut(&mut gi.transit).remove(&id);
             }
         }
         seq = 0;
-        Arc::make_mut(&mut gi.transit).retain(|id, _| self.pending.contains_key(id));
-        for (&id, p) in &self.pending {
-            if let std::collections::btree_map::Entry::Vacant(slot) =
-                Arc::make_mut(&mut gi.transit).entry(id)
-            {
-                let o = self.book.get(id).ok_or("在途订单不存在")?;
-                slot.insert(Transit {
-                    seller_id: o.seller_id,
-                    buyer_id: o.buyer_id,
-                    good_id: o.good_id,
-                    qty: noise(4).value(p.goods, &mut seq)?,
-                    due_tick: o.deleted_at,
-                });
-            }
-        }
-        seq = 0;
-        Arc::make_mut(&mut gi.debts).retain(|id, _| b.debts.contains_key(id));
-        basis.outstanding.retain(|id, _| b.debts.contains_key(id));
-        for (&id, d) in &b.debts {
-            if basis.outstanding.insert(id, d.outstanding) == Some(d.outstanding) {
-                Arc::make_mut(&mut gi.debts)
-                    .get_mut(&id)
-                    .ok_or("全局统计缺少债务")?
-                    .creditor_id = d.creditor;
+        for id in std::mem::take(&mut b.index.changed) {
+            if let Some(d) = b.debts.get(&id) {
+                if basis.outstanding.insert(id, d.outstanding) == Some(d.outstanding) {
+                    let old = gi.debts.get(&id).ok_or("全局统计缺少债务")?;
+                    if (old.creditor_id, old.debtor_id, old.due_tick)
+                        != (d.creditor, d.debtor, d.due)
+                    {
+                        let row = Arc::make_mut(&mut gi.debts).get_mut(&id).unwrap();
+                        row.creditor_id = d.creditor;
+                        row.debtor_id = d.debtor;
+                        row.due_tick = d.due;
+                    }
+                } else {
+                    Arc::make_mut(&mut gi.debts).insert(
+                        id,
+                        Claim {
+                            creditor_id: d.creditor,
+                            debtor_id: d.debtor,
+                            outstanding: noise(5).value(d.outstanding, &mut seq)?,
+                            due_tick: d.due,
+                        },
+                    );
+                }
             } else {
-                Arc::make_mut(&mut gi.debts).insert(
-                    id,
-                    Claim {
-                        creditor_id: d.creditor,
-                        debtor_id: d.debtor,
-                        outstanding: noise(5).value(d.outstanding, &mut seq)?,
-                        due_tick: d.due,
-                    },
-                );
+                basis.outstanding.remove(&id);
+                Arc::make_mut(&mut gi.debts).remove(&id);
             }
         }
-        // 任务按追加顺序保存，生产期间批数和占用不会改变。
-        for e in std::mem::take(&mut basis.active) {
+        for (e, position) in std::mem::take(&mut b.work.completed) {
             let rows = Arc::make_mut(&mut gi.production)
                 .get_mut(&e)
                 .ok_or("全局统计缺少生产记录")?;
             let firm = Arc::make_mut(&mut gi.enterprises)
                 .get_mut(&e)
                 .ok_or("全局统计缺少企业")?;
-            rows.retain(|t| t.due_tick > tick);
-            if !rows.is_empty() {
-                basis.active.insert(e);
+            let row = rows.0.get(&position).ok_or("全局统计缺少完工任务")?;
+            firm.occupied = firm
+                .occupied
+                .checked_sub(row.occupied)
+                .filter(|&n| n >= 0)
+                .ok_or("在制占用读数无效")?;
+            rows.0.remove(&position);
+            if rows.0.len() == 0 {
+                basis.active.remove(&e);
             }
-            firm.occupied = rows
-                .iter()
-                .try_fold(0i64, |n, t| n.checked_add(t.occupied))
-                .ok_or("在制占用溢出")?;
         }
         seq = 0;
-        for job in &b.tasks {
+        for id in std::mem::take(&mut b.work.started) {
+            let job = &b.work.tasks[&id];
             let t = &job.task;
-            if t.due.checked_sub(job.terms()?.duration) != Some(tick) {
-                continue;
-            }
             basis.active.insert(t.enterprise);
             let row = TaskRow {
                 recipe: t.recipe,
@@ -401,8 +445,33 @@ impl State {
             Arc::make_mut(&mut gi.production)
                 .get_mut(&t.enterprise)
                 .ok_or("全局统计缺少生产记录")?
-                .push(row);
+                .0
+                .insert(job.position, row);
         }
         Ok(())
+    }
+
+    // P0 允许整份替换业务明细。仅在显式编辑时建立需要与旧发布版本比对的键集。
+    pub(in crate::runtime) fn mark_edited_records(&mut self) {
+        let b = &mut self.business;
+        for (&e, m) in &self.basis.employment {
+            b.labor.changed.extend(m.keys().map(|&h| (e, h)));
+        }
+        for (&e, m) in &b.labor.links {
+            b.labor.changed.extend(m.keys().map(|&h| (e, h)));
+        }
+        b.index
+            .changed
+            .extend(self.basis.outstanding.keys().chain(b.debts.keys()).copied());
+        b.changes
+            .transit
+            .extend(self.gi.transit.keys().chain(self.pending.keys()).copied());
+        b.changes.bankrupt.extend(
+            self.gi
+                .enterprises
+                .keys()
+                .filter(|e| self.gi.enterprises[e].bankrupt != b.bankrupt.contains(*e))
+                .copied(),
+        );
     }
 }

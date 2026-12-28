@@ -10,6 +10,7 @@ mod global;
 mod orders;
 mod plan;
 mod policy;
+mod subject;
 mod views;
 pub(crate) mod world;
 
@@ -21,6 +22,7 @@ pub use world::WorldBuilder;
 
 pub(crate) fn register(m: &PyModule) -> PyResult<()> {
     m.add("kernel", Py::new(m.py(), channels::Kernel)?)?;
+    m.add("DEBUG_BUILD", cfg!(debug_assertions))?;
     m.add("WORLD_VERSION", WORLD_VERSION)?;
     m.add("LABOR_GOOD_ID", 1u32)?;
     m.add("MONEY_GOOD_ID", MONEY_GOOD_ID)?;

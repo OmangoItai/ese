@@ -141,7 +141,7 @@ def measure(folder, runtime, strategies, ticks, expected):
     journal = folder / f"{runtime}.jsonl"
     start = perf_counter()
     result = run(world={"path": folder / "initial.bin"}, strategies=strategies, mode="market",
-                 runtime=runtime, seed=1, ticks=ticks, log=journal)
+                 runtime=runtime, seed=1, ticks=ticks, log=journal, hashes=False, reports=False)
     elapsed = perf_counter() - start
     if result["ticks"] != ticks or result["replay_match"] is not True:
         raise ValueError(f"{runtime} 轮数或交收重放不符")

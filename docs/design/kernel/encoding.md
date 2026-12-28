@@ -40,14 +40,16 @@
 | `schedule.queues[t]` | 依次为 `loans, layoffs, goods, employment, production` 五个数组。直接拟成交字段依次为 `seller_id, buyer_id, good_id, qty, price`，借贷另有 `duration`。裁员为 `[企业,人数]`，生产为 `[企业,配方,倍数]`。不保存市场挂单来源 ID 或仅当轮有效的拍卖授权 |
 | `schedule.requests[t]` | `listings` 为挂单请求，依次写 `duration, good_id, seller_id, buyer_id, qty, price_min, price_max, deleted_at`。无期限写 `null`，未填的一方写 0。`cancels` 为 `[主体,挂单 ID]` 数组。两条时间线都用绝对轮次，按队内顺序执行，不重建已取消指令 |
 | `scopes, next_decision, next_allocation` | 各域按完整成员 ID 数组标识，与绝对调用轮次一一对应。中央计划的调用轮次单列。策略函数或 Python 对象不入档 |
-| `business` | `definition` 同世界定义。`debts[id]` 含 `creditor, debtor, due, outstanding, wage`，`next_debt` 为水位。`bankrupt, closed` 分别记破产、清算结束的 ID。`employment` 按企业和家庭记录人数。`payroll` 按关系保存 `{enterprise, household, last, earned}`，其中 `last` 是上次计薪轮次，`earned` 是已计未入债金额。`income` 按家庭累计实收工资，`inputs, outputs` 按商品累计消耗与完工量 |
+| `business` | `definition` 同世界定义。`debts[id]` 含 `creditor, debtor, due, outstanding, wage`，`next_debt` 为水位。`bankrupt, closed` 分别记破产、清算结束的 ID。`employment` 按企业和家庭记录在职人数。仅在存档中把同一雇佣记录拆为人数和计薪两部分。`payroll` 按关系保存 `{enterprise, household, last, earned}`，其中 `last` 是上次计薪轮次，`earned` 是已计未入债金额。`income` 按家庭累计实收工资，`inputs, outputs` 按商品累计消耗与完工量 |
 | `business.tasks` | 任务含 `enterprise, recipe, batches, workers, due` 和 `started`。开工记录固定每倍产出、人数和耗时。跨档不得把后来修改的配方应用到已开工任务。确实缺开工记录的旧档只能按所存配方补齐 |
 | `tax, gov, seed, seq` | 当前税率与其他政策分开存，裁员序号跨轮递增。策略级 `kernel.gov` 可读 `tax_ratio` |
 | `mi, mi_period, mi_noise, gi_noise, gi, basis, market, history` | 均价快捷表、窗口长、两个百万分幅度、全局读数、增量基数、完整行情、从旧到新的各轮贡献。按[取样顺序](determinism.md)复用读数 |
 | `strategy_version, custom, pending_switch` | `custom=true` 为中央计划。可选 `pending_switch=[目标是否为中央计划,是否清空]`，没有请求就省略。恢复时不重复消费已生效信号 |
 | `initial_hold, initial` | 初始非零 `[主体,商品,持有量]` 按前两项排序，及按商品汇总的初始总量。用于核账和恢复检查 |
 
-P0 档是外层对象 `{completed_tick, control_tick, next_macro, applied_switch, state, before}`。`control_tick = completed_tick + 1`，两份内层状态的 `tick` 均为控制轮次。`state` 为已编辑工作状态，`before` 用于本轮失败回滚。`next_macro` 从零开始，已执行宏不重放。切换决议和续接规则见[中断与分支](kernel-snapshot.md#73-中断与分支实验)。P0 外层的 JSON 空白不参与轮末状态摘要。
+订单槽位、反向索引、批次位置、派生计数和极值队列均从有序明细重建，不改变 v9 字节顺序。
+
+P0 档是外层对象 `{completed_tick, control_tick, next_macro, applied_switch, state}`。`control_tick = completed_tick + 1 = state.tick`。`state` 为已编辑工作状态，旧档的 `before` 不参与恢复。`next_macro` 从零开始，已执行宏不重放。切换决议和续接规则见[中断与分支](kernel-snapshot.md#73-中断与分支实验)。P0 外层的 JSON 空白不参与轮末状态摘要。
 
 ## 3. 资产流水与结果
 
@@ -67,6 +69,14 @@ P0 档是外层对象 `{completed_tick, control_tick, next_macro, applied_switch
 从本次起始快照和文件原有字节数起，独立回放资产流水两遍，逐格比较两次结果与实际末态。关闭流水时 `replay_match=null`。每轮提交后才对外发布。流水无法恢复策略、排程、宏编辑或随机状态。
 
 `state_hash` 先记录起始快照，再按顺序记录每轮提交后的快照。每项是对原始 UTF-8 快照字节求出的 SHA-256 小写十六进制摘要。`fingerprint` 对这些摘要的**原始 32 字节**依次拼接后再做一次 SHA-256。只计完成的轮次，零轮仍有一项摘要。`defaults` 和 `bankrupt` 分别列本次违约和末态破产企业资产债务。此运行指纹与 §1 的初始世界指纹分别计算。
+
+| 选项 | 开启 | 关闭 |
+|---|---|---|
+| `hashes` | 计算初态和逐轮摘要、运行指纹 | `state_hash=[]`、`fingerprint=null`。跳过仅供摘要用的快照、序列化和散列 |
+| `reports` | 逐轮明细按完成顺序存入 `reports`，违约记入 `defaults` | `reports=[]`、`defaults=[]`，单步只返回 `tick`，跳过明细构造、转换和留存 |
+| `report_log` | 逐轮写一行 UTF-8 JSON，`reports=[]`、`defaults=[]`，不积累明细 | 缺省不写报告文件 |
+
+前两项独立，省略时 Debug 开、生产 Release 关。指定报告文件隐含开启报告，与显式关闭冲突。资产流水、违约日志、核账、存档和经济行为均独立于上述选择。算例及逐轮对照显式开启所需输出。
 
 ## 4. 两轮互操作算例
 

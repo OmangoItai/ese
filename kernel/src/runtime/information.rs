@@ -9,7 +9,7 @@ const RELEASE: usize = 2;
 const LOAN: usize = 3;
 const LABOR: usize = 4;
 const GOODS: usize = 5;
-const BOOK: u64 = 6;
+const BOOK: u16 = 6;
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, sync::Arc};
 
@@ -74,6 +74,80 @@ impl Flow {
 type Flows = Map<u32, Flow>;
 pub(super) type History = VecDeque<Arc<Flows>>;
 type Sample = Map<u32, [i128; 2]>;
+
+#[derive(Clone, Default)]
+pub(super) struct Window {
+    totals: Flows,
+    extrema: Map<u32, Extremes>,
+}
+#[derive(Clone, Default)]
+struct Extremes {
+    low: VecDeque<(u32, i64)>,
+    high: VecDeque<(u32, i64)>,
+}
+
+impl Window {
+    fn insert(&mut self, t: u32, round: &Flows) -> KernelResult<()> {
+        for (&g, f) in round {
+            self.totals.entry(g).or_default().merge(f)?;
+            if let (Some(lo), Some(hi)) = (f.low, f.high) {
+                let ext = self.extrema.entry(g).or_default();
+                while ext.low.back().is_some_and(|&(_, p)| p >= lo) {
+                    ext.low.pop_back();
+                }
+                while ext.high.back().is_some_and(|&(_, p)| p <= hi) {
+                    ext.high.pop_back();
+                }
+                ext.low.push_back((t, lo));
+                ext.high.push_back((t, hi));
+            }
+        }
+        Ok(())
+    }
+
+    fn expire(&mut self, t: u32, round: &Flows) -> KernelResult<()> {
+        for (&g, old) in round {
+            let sum = self.totals.get_mut(&g).ok_or("行情窗口缺少移出项")?;
+            sum.volume = sum.volume.checked_sub(old.volume).ok_or("行情移出溢出")?;
+            sum.trades = sum.trades.checked_sub(old.trades).ok_or("行情移出溢出")?;
+            sum.weighted = sum
+                .weighted
+                .checked_sub(old.weighted)
+                .ok_or("行情移出溢出")?;
+            sum.turnover = sum
+                .turnover
+                .checked_sub(old.turnover)
+                .ok_or("行情移出溢出")?;
+            sum.duration = sum
+                .duration
+                .checked_sub(old.duration)
+                .ok_or("行情移出溢出")?;
+            sum.due = sum.due.checked_sub(old.due).ok_or("行情移出溢出")?;
+            sum.unpaid = sum.unpaid.checked_sub(old.unpaid).ok_or("行情移出溢出")?;
+            sum.defaults = sum
+                .defaults
+                .checked_sub(old.defaults)
+                .ok_or("行情移出溢出")?;
+            sum.layoffs = sum.layoffs.checked_sub(old.layoffs).ok_or("行情移出溢出")?;
+            if let Some(ext) = self.extrema.get_mut(&g) {
+                for q in [&mut ext.low, &mut ext.high] {
+                    if q.front().is_some_and(|&(u, _)| u == t) {
+                        q.pop_front();
+                    }
+                }
+                sum.low = ext.low.front().map(|&(_, p)| p);
+                sum.high = ext.high.front().map(|&(_, p)| p);
+                if ext.low.is_empty() {
+                    self.extrema.remove(&g);
+                }
+            }
+            if *sum == Flow::default() {
+                self.totals.remove(&g);
+            }
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Working {
@@ -220,20 +294,15 @@ impl State {
     }
 
     pub(super) fn sample_book(&mut self, after: bool) -> KernelResult<()> {
-        let mut sizes = Sample::new();
-        for order in self.book.open_orders() {
-            let side = usize::from(order.buyer_id == 0);
-            add(
-                &mut sizes.entry(order.good_id).or_default()[side],
-                order.qty.into(),
-            )?;
-        }
+        // 登记、出池与扣量时维护原始量。两次采样分别取值，保留按标的、
+        // 先买后卖的随机序号；不得把加噪后的量写回活动订单池。
+        let mut sizes = self.book.sizes().clone();
         if self.mi_noise > 0 {
             let noise = Noise::new(
                 self.seed,
                 self.tick,
                 MARKET,
-                BOOK + u64::from(after),
+                BOOK + u16::from(after),
                 self.mi_noise,
             );
             let mut seq = 0;
@@ -250,7 +319,7 @@ impl State {
     }
 
     fn sample_mi(&mut self, stage: usize, value: i64) -> KernelResult<i64> {
-        Noise::new(self.seed, self.tick, MARKET, stage as u64, self.mi_noise)
+        Noise::new(self.seed, self.tick, MARKET, stage as u16, self.mi_noise)
             .value(value, &mut self.working.counters[stage])
     }
 
@@ -314,22 +383,37 @@ impl State {
         Ok(())
     }
 
+    pub(super) fn restore_window(&mut self) -> KernelResult<()> {
+        let start = self
+            .tick
+            .checked_sub(u32::try_from(self.history.len()).map_err(invalid)?)
+            .ok_or("行情窗口长度无效")?;
+        self.window = Window::default();
+        for (t, round) in (start..).zip(&self.history) {
+            self.window.insert(t, round)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn publish_market(&mut self) -> KernelResult<()> {
         let mut data = std::mem::take(&mut self.working);
+        if self.mi_period == 0 {
+            return Err(invalid("mi_period 必须为正"));
+        }
+        if self.history.len() >= self.mi_period as usize {
+            let old = self.history.pop_front().unwrap();
+            self.window.expire(
+                self.tick
+                    .checked_sub(self.mi_period)
+                    .ok_or("行情窗口轮次无效")?,
+                &old,
+            )?;
+        }
+        self.window.insert(self.tick, &data.flows)?;
         self.history
             .push_back(Arc::new(std::mem::take(&mut data.flows)));
-        if self.history.len() > self.mi_period as usize {
-            self.history.pop_front();
-        }
-        // 只合并窗口内已汇总的贡献。空轮也占一个位置，旧极值随整轮移除。
-        let mut totals = Flows::new();
-        for round in &self.history {
-            for (&id, flow) in round.iter() {
-                totals.entry(id).or_default().merge(flow)?;
-            }
-        }
         let empty = Flow::default();
-        let flow = |g| totals.get(&g).unwrap_or(&empty);
+        let flow = |g| self.window.totals.get(&g).unwrap_or(&empty);
         let mut market = Market::default();
         for &g in self.business.definition.initial_mi.keys() {
             let f = flow(g);
@@ -349,5 +433,95 @@ impl State {
         self.mi = market.prices();
         self.market = Arc::new(market);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod book_tests {
+    use super::*;
+    use crate::runtime::{allocations::measure, tests::Bank};
+    use crate::{Listing, World};
+
+    fn sampled_orders(n: u32) {
+        let mut world = World::new(5);
+        for id in [2, 3] {
+            world.catalogue_mut().register_good(id, &[], 1).unwrap();
+        }
+        world
+            .configure(crate::tests::trading_definition(&world))
+            .unwrap();
+        let mut state = State::new(&world, 42, "1".into(), &Bank::default()).unwrap();
+        state.set_output(false, false);
+        for i in 0..n {
+            state
+                .book
+                .insert_open(
+                    Listing {
+                        seller_id: if i % 2 == 0 { 3 } else { 0 },
+                        buyer_id: if i % 2 == 1 { 4 } else { 0 },
+                        good_id: 2 + (i / 2) % 2,
+                        qty: i64::from(i + 101),
+                        price_min: 1,
+                        price_max: 5,
+                        deleted_at: 101,
+                        duration: None,
+                    },
+                    1,
+                )
+                .unwrap();
+        }
+        let check = |s: &mut State, after: bool| {
+            let mut raw = Sample::new();
+            for o in s.book.open_orders() {
+                raw.entry(o.good_id).or_default()[usize::from(o.buyer_id == 0)] +=
+                    i128::from(o.qty);
+            }
+            for amp in [0, 50_000] {
+                s.mi_noise = amp;
+                let mut expected = raw.clone();
+                let noise = Noise::new(42, 1, MARKET, if after { 7 } else { 6 }, amp);
+                let mut seq = 0;
+                for v in expected.values_mut().flatten() {
+                    *v = noise.wide(*v, &mut seq).unwrap();
+                }
+                let t = std::time::Instant::now();
+                let (_, count, bytes) = measure(|| s.sample_book(after).unwrap());
+                let elapsed = t.elapsed();
+                let actual = if after {
+                    &s.working.after
+                } else {
+                    &s.working.before
+                };
+                assert_eq!(actual, &expected);
+                assert_eq!(s.book.sizes(), &raw);
+                if n >= 100_000 {
+                    println!("orders={} copied_keys={} amp={amp} after={after} sample={elapsed:?} allocations={count} bytes={bytes}",
+                        s.book.len(), actual.len());
+                }
+            }
+        };
+        check(&mut state, false);
+        state.book.commit_reserve(0, 51);
+        state.book.commit_reserve(1, 0);
+        state.book.remove_open(2).unwrap();
+        state.book.commit_reserve(3, 104);
+        check(&mut state, true);
+        state.book.discard_open_of(3);
+        check(&mut state, true);
+        state.book.discard_open();
+        assert_eq!(state.book.expire_count(101), 0);
+        check(&mut state, true);
+    }
+
+    #[test]
+    fn order_pool_supply_and_noise_match_rescan() {
+        sampled_orders(512);
+    }
+
+    #[test]
+    #[ignore = "R4.1 挂单采样专项，单进程 Release 下运行"]
+    fn benchmark_order_pool_sampling() {
+        sampled_orders(100_000);
+        sampled_orders(1_000_000);
     }
 }

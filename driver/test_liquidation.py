@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese_driver import decide, kernel, ledger, replay
 from market_fixture import sample_market
 from snapshot_reader import bankruptcy_report
@@ -16,7 +18,7 @@ def launch(w, declare, *, mode="central", log=None, **hooks):
     policy = dict(market=sample_market, allocate=lambda: 1, admit=lambda f: True,
                   declare_bankruptcy=declare, kind=str)
     policy.update(hooks)
-    return TickRunner(w, policy, runtime="hot", mode=mode, seed=42, log=log, check=True)
+    return TickRunner(w, policy, runtime="hot", mode=mode, seed=42, log=log, check=True, reports=True)
 
 
 def lend():
@@ -28,7 +30,7 @@ def partial(ids, debts):
     return [(i, 40 if kernel.tick == 2 else debts[i]["outstanding"]) for i in ids]
 
 
-def test_in_kind_write_off_preserve_default_and_rollback_bad_last_action(tmp_path):
+def test_in_kind_write_off_preserve_default_and_reject_bad_last_action(tmp_path):
     bad = True
 
     def declare(cases):
@@ -57,11 +59,13 @@ def test_in_kind_write_off_preserve_default_and_rollback_bad_last_action(tmp_pat
     runner = launch(w, declare, allocate=lend, order_debts=partial, log=log)
     start = runner.engine.snapshot()
     runner.step()
-    before, moves = runner.engine.snapshot(), log.read_bytes()
+    checkpoint, moves = runner.save(1, tmp_path / "before-default"), log.read_bytes()
     with pytest.raises(ValueError):
         runner.step()
-    assert runner.engine.snapshot() == before and log.read_bytes() == moves and not runner.defaults
+    assert_failed(runner)
+    assert log.read_bytes() == moves and not runner.defaults
     bad = False
+    runner = TickRunner.load(checkpoint, runner.policy.functions, log=log, reports=True)
     assert not runner.step()["accepted"]
     assert runner.defaults == [dict(tick=2, debt_id=0, creditor_id=3, debtor_id=4, default_amount=60)]
     assert runner.ledger_of(3)[0]["hold"] == 40 and runner.ledger_of(3)[2]["hold"] == 7
@@ -141,10 +145,9 @@ def test_allocate_cannot_modify_bank_auction(operation):
 
     runner = launch(world(holdings=[(4, 2, 2), (5, 0, 20)]),
                     lambda _: ([4], [Auction(4, 5, 2, 2, 10)]), allocate=allocate)
-    before = runner.engine.snapshot()
     with pytest.raises((ValueError, PermissionError), match="清算"):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
 
 
 @pytest.mark.parametrize("mode", ["market", "central"])
@@ -166,10 +169,10 @@ def test_auction_reservation_is_checked_before_admission(mode, second):
     runner = launch(w, declare, mode=mode, allocate=lend, decide=group, order_debts=partial,
                     admit=lambda f: pytest.fail("重复承诺的库存不应送审"))
     runner.step()
-    before = runner.engine.snapshot()
     with pytest.raises(ValueError):
         runner.step()
-    assert runner.engine.snapshot() == before and not runner.defaults
+    assert_failed(runner)
+    assert not runner.defaults
 
 
 @pytest.mark.parametrize("recipient", [5, 0, 1, 3, 4, 8, 99])
@@ -187,11 +190,11 @@ def test_transfer_assets_and_assign_whole_partial_claim(recipient, tmp_path):
     w = world(holdings=[(3, 0, 100), (3, 2, 2)])
     runner = launch(w, declare, allocate=lend, order_debts=partial)
     runner.step()
-    before = runner.engine.snapshot()
     if recipient != 5:
         with pytest.raises(ValueError):
             runner.step()
-        assert runner.engine.snapshot() == before and not runner.defaults
+        assert_failed(runner)
+        assert not runner.defaults
         return
     runner.step()
     assert runner.ledger_of(5)[0]["hold"] == 40 and runner.ledger_of(5)[2]["hold"] == 2
@@ -220,10 +223,10 @@ def test_invalid_amount_ownership_or_recipient_is_atomic(action, args):
     runner = launch(w, lambda _: ([4, 8], [action(*args)]) if kernel.tick == 2 else ([], []),
                     allocate=lend, order_debts=partial)
     runner.step()
-    before = runner.engine.snapshot()
     with pytest.raises(ValueError):
         runner.step()
-    assert runner.engine.snapshot() == before and not runner.defaults
+    assert_failed(runner)
+    assert not runner.defaults
 
 
 def test_multi_firm_history_completion_accrual_and_terminal_restore(tmp_path):
@@ -386,20 +389,18 @@ def test_immediate_auction_proceeds_wait_for_next_debt_service():
 ])
 def test_malformed_or_duplicate_declarations_do_not_commit(result):
     runner = launch(world(holdings=[(4, 0, 1)]), lambda _: result)
-    before = runner.engine.snapshot()
     with pytest.raises(ValueError, match="declare_bankruptcy"):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
 
 
-def test_transfer_overflow_rolls_back_prior_inventory_move():
+def test_transfer_overflow_stops_after_prior_inventory_move():
     w = world(holdings=[(4, 2, 1), (4, 0, 1), (5, 0, 2**63 - 1)])
     actions = [TransferAsset(4, 5, 2, 1), TransferAsset(4, 5, 0, 1)]
     runner = launch(w, lambda _: ([4], actions))
-    before = runner.engine.snapshot()
     with pytest.raises((ValueError, OverflowError)):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
 
 
 @pytest.mark.parametrize("retain_stock", [False, True])

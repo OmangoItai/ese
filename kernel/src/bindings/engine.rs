@@ -10,10 +10,20 @@ use pyo3::{
 
 #[pyclass]
 pub(super) struct Engine {
-    state: State,
+    state: Option<State>,
     policy: PyObject,
 }
 impl Engine {
+    fn live(&self) -> PyResult<&State> {
+        self.state
+            .as_ref()
+            .ok_or_else(|| invalid("运行已失败，请从有效存档恢复"))
+    }
+    fn live_mut(&mut self) -> PyResult<&mut State> {
+        self.state
+            .as_mut()
+            .ok_or_else(|| invalid("运行已失败，请从有效存档恢复"))
+    }
     fn install(
         &mut self,
         py: Python,
@@ -22,9 +32,10 @@ impl Engine {
         clear: Option<bool>,
         switch: bool,
     ) -> PyResult<()> {
-        self.state
+        let old = PythonPolicy::new(self.policy.as_ref(py));
+        self.live_mut()?
             .mount(
-                &PythonPolicy::new(self.policy.as_ref(py)),
+                &old,
                 &PythonPolicy::new(policy.as_ref(py)),
                 version,
                 switch,
@@ -69,7 +80,10 @@ impl Engine {
             (mi_period, mi_noise, gi_noise),
         )
         .map_err(|e| e.0)?;
-        Ok(Self { state, policy })
+        Ok(Self {
+            state: Some(state),
+            policy,
+        })
     }
     #[pyo3(signature = (policy, version, *, clear=None))]
     fn mount(
@@ -82,13 +96,16 @@ impl Engine {
         self.install(py, policy, version, clear, false)
     }
 
-    fn _pending_switch(&self) -> Option<(bool, bool)> {
-        self.state.pending_switch()
+    fn _pending_switch(&self) -> PyResult<Option<(bool, bool)>> {
+        Ok(self.live()?.pending_switch())
     }
 
-    // 仅在 P0 的工作副本上消费，失败时保留已提交世界中的原信号。
-    fn _consume_switch(&mut self) {
-        self.state.set_pending_switch(None);
+    fn _consume_switch(&mut self) -> PyResult<()> {
+        self.live_mut()?.set_pending_switch(None);
+        Ok(())
+    }
+    fn _abort(&mut self) {
+        self.state = None;
     }
 
     // Python 已在 P0 归并同一生效轮次的请求。
@@ -102,22 +119,17 @@ impl Engine {
         self.install(py, policy, version, Some(clear), true)
     }
 
-    fn _fork(&self, py: Python) -> Self {
-        Self {
-            state: self.state.clone(),
-            policy: self.policy.clone_ref(py),
-        }
-    }
     fn _edit(&mut self, py: Python, data: &str) -> PyResult<()> {
+        self.live()?;
         self.state =
-            State::edited(data, &PythonPolicy::new(self.policy.as_ref(py))).map_err(|e| e.0)?;
+            Some(State::edited(data, &PythonPolicy::new(self.policy.as_ref(py))).map_err(|e| e.0)?);
         Ok(())
     }
     fn snapshot(&self) -> PyResult<String> {
-        self.state.snapshot().map_err(invalid)
+        self.live()?.snapshot().map_err(invalid)
     }
     #[staticmethod]
-    #[pyo3(signature = (data, policy, version, full, *, control=false, before=false))]
+    #[pyo3(signature = (data, policy, version, full, *, control=false))]
     fn restore(
         py: Python,
         data: &str,
@@ -125,52 +137,93 @@ impl Engine {
         version: String,
         full: bool,
         control: bool,
-        before: bool,
     ) -> PyResult<Self> {
         let adapter = PythonPolicy::new(policy.as_ref(py));
-        let state = if before {
-            State::restore_before(data, &version, &adapter)
-        } else if control {
+        let state = if control {
             State::restore_control(data, &version, &adapter)
         } else {
             State::restore(data, &version, &adapter)
         }
         .map_err(|e| e.0)?;
         let _ = full; // 保留旧调用签名，自动断言由构建模式决定。
-        Ok(Self { state, policy })
+        Ok(Self {
+            state: Some(state),
+            policy,
+        })
     }
     #[getter]
-    fn tick(&self) -> u32 {
-        self.state.tick()
+    fn tick(&self) -> PyResult<u32> {
+        Ok(self.live()?.tick())
+    }
+    fn bankrupt(&self, py: Python) -> PyResult<PyObject> {
+        let state = self.live()?;
+        let out = PyDict::new(py);
+        for (id, outstanding) in state.bankrupt_outstanding() {
+            let row = PyDict::new(py);
+            let mut stock: std::collections::BTreeMap<_, _> = state
+                .balances(id)
+                .into_iter()
+                .filter_map(|(g, b)| (b[0] != 0).then_some((g, b[0])))
+                .collect();
+            row.set_item("cash", stock.remove(&0).unwrap_or(0))?;
+            row.set_item("inventory", stock)?;
+            row.set_item("outstanding", outstanding)?;
+            out.set_item(id, row)?;
+        }
+        Ok(out.into())
     }
     fn verify(&self) -> PyResult<()> {
-        self.state.verify().map_err(invalid)
+        self.live()?.verify().map_err(invalid)
     }
-    fn balances(&self, e: u32) -> Vec<(u32, [i64; 3])> {
-        self.state.balances(e)
+    fn balances(&self, e: u32) -> PyResult<Vec<(u32, [i64; 3])>> {
+        Ok(self.live()?.balances(e))
     }
-    fn settled_count(&self, e: u32) -> u64 {
-        self.state.settled_count(e)
+    fn settled_count(&self, e: u32) -> PyResult<u64> {
+        Ok(self.live()?.settled_count(e))
     }
-    fn due_at(&self, t: u32) -> Vec<u64> {
-        self.state.due_at(t)
+    fn due_at(&self, t: u32) -> PyResult<Vec<u64>> {
+        Ok(self.live()?.due_at(t))
     }
-    fn run_tick(&mut self, py: Python) -> PyResult<PyObject> {
-        let policy = PythonPolicy::for_tick(self.policy.as_ref(py), &self.state)?;
-        // 等待分支时不能占用 GIL。各策略入口在自己的调用线程重新获取。
-        let (next, report) = py
-            .allow_threads(|| self.state.clone().advance(&policy))
-            .map_err(|e| e.0)?;
-        let result = encode_report(py, report)?;
-        self.state = next;
+
+    #[pyo3(signature = (*, reports=true, moves=true, defaults=true))]
+    fn run_tick(
+        &mut self,
+        py: Python,
+        reports: bool,
+        moves: bool,
+        defaults: bool,
+    ) -> PyResult<PyObject> {
+        let policy = PythonPolicy::for_tick(self.policy.as_ref(py), self.live()?)?;
+        let mut state = self.state.take().unwrap();
+        state.set_output(reports, moves);
+        let (next, report) = py.allow_threads(|| state.advance(&policy)).map_err(|e| {
+            let _ = e.0.value(py).setattr("ese_stage", policy.current_phase());
+            e.0
+        })?;
+        let result = encode_report(py, report, reports, moves, defaults)?;
+        self.state = Some(next);
         Ok(result.into())
     }
 }
 
-fn encode_report(py: Python, report: TickReport) -> PyResult<&PyDict> {
+fn encode_report(
+    py: Python,
+    report: TickReport,
+    reports: bool,
+    moves: bool,
+    defaults: bool,
+) -> PyResult<&PyDict> {
     let out = PyDict::new(py);
     out.set_item("tick", report.tick)?;
-    out.set_item("defaults", record(py, &report.defaults)?)?;
+    if defaults {
+        out.set_item("defaults", record(py, &report.defaults)?)?;
+    }
+    if moves {
+        out.set_item("moves", encode_moves(py, report.moves))?;
+    }
+    if !reports {
+        return Ok(out);
+    }
     out.set_item("expired", report.expired)?;
     out.set_item("cleared_past", report.cleared_past)?;
     out.set_item("skipped", report.skipped)?;
@@ -193,7 +246,6 @@ fn encode_report(py: Python, report: TickReport) -> PyResult<&PyDict> {
     }
     out.set_item("accepted", accepted)?;
     out.set_item("cleared_now", report.cleared_now)?;
-    out.set_item("moves", encode_moves(py, report.moves))?;
     Ok(out)
 }
 

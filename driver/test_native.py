@@ -221,7 +221,7 @@ def intervene():
     assert result["status"] == "completed" and result["mode"] == "central"
     saved = read(branch)
     assert (saved["control_tick"], saved["next_macro"]) == (2, 1)
-    assert saved["before"]["custom"] is False and saved["state"]["custom"] is True
+    assert "before" not in saved and saved["state"]["custom"] is True
     assert saved["applied_switch"] == [True, False]
     assert saved["state"]["gov"]["trace"] == 42
     assert saved["state"]["schedule"]["queues"]["3"]["production"][1][2] == 7
@@ -388,3 +388,114 @@ def market():
     assert [[m[-1] for m in tick["moves"]] for tick in report["reports"]] == [[3, 1, 1], [4]]
     assert read(rebuilt)["scopes"] == [[6], [7], [8]]
     assert read(rebuilt)["next_decision"] == [7, 7, 31]
+
+
+def test_periodic_checkpoint_and_p0_replay_after_native_failure(project, binary_world, tmp_path):
+    checkpoint, branch, final = (tmp_path / s for s in ("50", "p0", "final"))
+    source = """
+from ese import kernel, interrupt, decide
+
+@decide(entity_id=6)
+def scheduled(me, plan):
+    batch = plan.production[53]
+    batch.add(entity_id=6, recipe=8, batches=1)
+    batch.update({"batches": 9223372036854775807}, entity_id=6)
+    return plan, 100
+
+@interrupt(when=lambda: kernel.tick == 53)
+def mark():
+    kernel.save_as(BRANCH)
+    kernel.run()
+
+def market():
+    return [], [], []
+"""
+    binary = build_native(source.replace("BRANCH", repr(str(branch))), project)
+    initial = ["--world", binary_world, "--seed", 1, "--mode", "market"]
+    first = execute(binary, *initial, "--ticks", 60, "--save", final,
+                    "--checkpoint-every", 10, "--checkpoint", checkpoint, fail=True)
+    assert "tick=53" in first and "P3.5" in first
+    assert not final.exists() and read(checkpoint)["tick"] == 51
+    assert read(branch)["control_tick"] == 53 and "before" not in read(branch)
+    saved = checkpoint.read_bytes()
+    again = execute(binary, "--load", checkpoint, "--ticks", 3, fail=True)
+    assert first == again and checkpoint.read_bytes() == saved
+    legacy = tmp_path / "legacy"
+    legacy.write_text(json.dumps(dict(read(branch), before={"unused": True})), encoding="utf8")
+    for path in (branch, legacy):
+        assert execute(binary, "--load", path, "--ticks", 1, fail=True) == first
+    @decide(entity_id=6)
+    def already_scheduled(me, plan):
+        raise AssertionError("第 101 轮前不应再次决策")
+
+    policy = dict(market=sample_market, decide=already_scheduled)
+    hot = TickRunner.load(checkpoint, policy, runtime="hot", hashes=True)
+    hot.run(2)
+    native = execute(binary, "--load", checkpoint, "--ticks", 2, "--hashes", "on")
+    assert native["state_hash"] == hot.state_hash
+    # 反向交接。热端从初始世界独立生成第 50 轮末档，再把第 53 轮 P0 交给原生。
+    from ese_driver import interrupt
+
+    hot_checkpoint, hot_branch = tmp_path / "hot50", tmp_path / "hot53"
+
+    @decide(entity_id=6)
+    def schedule_hot(me, plan):
+        plan.production[53].add(entity_id=6, recipe=8, batches=9223372036854775807)
+        return plan, 100
+
+    @interrupt(when=lambda: kernel.tick == 53)
+    def mark_hot():
+        kernel.save_as(hot_branch)
+        kernel.run()
+
+    reverse = TickRunner({"path": binary_world}, dict(policy, decide=schedule_hot), seed=1,
+                         mode="market", runtime="hot", macros=[mark_hot], hashes=True,
+                         checkpoint_every=10, checkpoint=hot_checkpoint)
+    with pytest.raises(ValueError, match=r"tick=53 P3\.5"):
+        reverse.run(53)
+    assert hot_checkpoint.read_bytes() == saved
+    assert reverse.state_hash[50:] == native["state_hash"]
+    assert execute(binary, "--load", hot_checkpoint, "--ticks", 3, fail=True) == first
+    assert execute(binary, "--load", hot_branch, "--ticks", 1, fail=True) == first
+    assert hot_checkpoint.read_bytes() == saved
+    hot_p0 = TickRunner.load(branch, policy, runtime="hot")
+    for runner in (hot, hot_p0):
+        with pytest.raises(ValueError, match=r"tick=53 P3\.5"):
+            runner.step()
+
+
+def test_native_subject_fields_and_dynamic_access(project, binary_world):
+    source = """
+from ese import kernel, decide
+
+def count_orders(me):
+    return len(me["orders"])
+
+@decide(entity_id=6)
+def each(me, plan):
+    if me["entity_id"] != 6 or me["ledger"][71]["hold"] != 4:
+        return plan, 0
+    return plan, 1
+
+@decide(labels=[1], mode="once")
+def grouped(subjects, plan):
+    if subjects[7]["entity_id"] == 7 and subjects[7]["wage_per_tick"] == 5:
+        return plan, 1
+    return plan, 0
+
+@decide(entity_id=3)
+def indirect(me, plan):
+    if count_orders(me) or me["entity_id"] != 3:
+        return plan, 0
+    return plan, 1
+
+def market():
+    return [], [], []
+"""
+    binary = build_native(source, project)
+    generated = (project / "src" / "program.rs").read_text(encoding="utf8")
+    assert '("each",0)=>Some(&["entity_id","ledger"])' in generated
+    assert '("grouped",0)=>Some(&["entity_id","wage_per_tick"])' in generated
+    assert '("indirect",0)=>' not in generated
+    result = execute(binary, "--world", binary_world, "--mode", "market", "--ticks", 1)
+    assert result["ticks"] == 1

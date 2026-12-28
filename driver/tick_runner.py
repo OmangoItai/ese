@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
 import sys
 
@@ -9,7 +10,7 @@ import ese_kernel as k
 
 
 if __package__:
-    from .control import Control, interrupt, terminate, kernel, validate_macros
+    from .control import Control, atomic_save, interrupt, terminate, kernel, validate_macros
     from .declarations import (DecisionCtx, Fill, Listing, RegulateDecl, SettleInKind,
                                Auction, WriteOff, TransferAsset, AssignClaim)
     from .move_log import append_moves
@@ -17,7 +18,7 @@ if __package__:
     from .scopes import decide
     from .snapshot_reader import configuration as snapshot_configuration
 else:
-    from control import Control, interrupt, terminate, kernel, validate_macros
+    from control import Control, atomic_save, interrupt, terminate, kernel, validate_macros
     from declarations import (DecisionCtx, Fill, Listing, RegulateDecl, SettleInKind,
                                Auction, WriteOff, TransferAsset, AssignClaim)
     from move_log import append_moves
@@ -88,7 +89,8 @@ class TickRunner(Control):
     """
     def __init__(self, world, strategies, *, mode, runtime, seed=0, version="1", log=None, default_log=None, check=False,
                  confirm_load=False, confirm_large=False, macros=(), on_terminate=None, mi_period=1,
-                 mi_noise=0, gi_noise=0):
+                 mi_noise=0, gi_noise=0, hashes=None, reports=None, report_log=None,
+                 checkpoint=None, checkpoint_every=0):
         if type(mi_period) is not int or not 0 < mi_period < 2**32:
             raise ValueError("mi_period 必须为正 u32")
         if mode not in ("market", "central"):
@@ -103,22 +105,61 @@ class TickRunner(Control):
                                mi_period=mi_period, mi_noise=str(mi_noise), gi_noise=str(gi_noise))
         if log and not callable(self.policy.functions.get("kind")):
             raise ValueError("启用日志须提供 kind 函数")
-        self._configure_logs(log, default_log)
         self.version = version
         self._init_control(macros, on_terminate)
+        if isinstance(world, dict) and "path" in world:
+            self._source = Path(world["path"]).resolve()
+        self._configure_logs(log, default_log, hashes, reports, report_log, checkpoint, checkpoint_every)
 
-    def _configure_logs(self, log, default_log):
+    def _protect(self, target, *, periodic=False):
+        for other in (self._source, self.log, self.default_log, self.report_log, None if periodic else self.checkpoint):
+            if other and (target.resolve() == Path(other).resolve() or
+                          (target.exists() and Path(other).exists() and target.samefile(other))):
+                raise ValueError("另存路径不能指向原档、日志或周期档")
+
+    def _configure_logs(self, log, default_log, hashes, reports, report_log, checkpoint, checkpoint_every):
+        if any(v is not None and type(v) is not bool for v in (reports, hashes)):
+            raise ValueError("reports 和 hashes 必须为 bool")
+        if reports is False and report_log is not None:
+            raise ValueError("reports=False 不能指定 report_log")
+        if type(checkpoint_every) is not int or not 0 <= checkpoint_every < 2**32:
+            raise ValueError("checkpoint_every 必须为非负 u32")
+        if checkpoint_every and checkpoint is None:
+            raise ValueError("周期存档缺少 checkpoint")
+        self.checkpoint_every = checkpoint_every
+        self.checkpoint = Path(checkpoint) if checkpoint is not None else None
+        self.hashes = k.DEBUG_BUILD if hashes is None else hashes
+        self.report_log = Path(report_log) if report_log is not None else None
+        self.reports = (k.DEBUG_BUILD or report_log is not None) if reports is None else reports
+        self.retain_reports = self.reports and self.report_log is None
+        self._include_moves = self.report_log is not None
+        self.completed = 0
+        self.state_hash = []
+        self._digest = sha256()
+        if self.hashes:
+            self._hash(self.engine.snapshot())
         self.log = log
         self.defaults = []
         self.default_log = Path(default_log) if default_log is not None else None
-        if log and self.default_log:
-            moves = Path(log)
-            if (moves.resolve() == self.default_log.resolve() or
-                    moves.exists() and self.default_log.exists() and moves.samefile(self.default_log)):
-                raise ValueError("违约事件与资产流水须使用不同文件")
+        paths = [Path(p) for p in (self._source, log, self.default_log, self.report_log,
+                                   self.checkpoint, self._on_terminate) if p]
+        for i, path in enumerate(paths):
+            for other in paths[:i]:
+                if path.resolve() == other.resolve() or (path.exists() and other.exists() and path.samefile(other)):
+                    raise ValueError("原档、违约事件、报告、资产流水与存档须使用不同文件")
+
+    def _hash(self, snapshot):
+        value = sha256(snapshot.encode()).digest()
+        self.state_hash.append(value.hex())
+        self._digest.update(value)
+
+    @property
+    def fingerprint(self):
+        return self._digest.hexdigest() if self.hashes else None
 
     def mount(self, strategies=None, version=None, *, schedule=None, pending=None, macros=None):
         """轮界热替换。更换当前决策入口时须显式选择排程处理方式。"""
+        self._require_live()
         if pending is not None:
             if pending not in ("keep", "cancel") or schedule is not None:
                 raise ValueError("热替换须唯一指定 pending 为 keep 或 cancel")
@@ -154,43 +195,81 @@ class TickRunner(Control):
         return self.engine.due_at(tick)
 
     def step(self):
-        out = self._advance()
-        if out is None:
-            return None
-        events = out.pop("defaults")
-        if events:
-            self.defaults.extend(events)
-            if self.default_log:
+        self._require_live()
+        if self._running:
+            raise RuntimeError("禁止递归运行同一个世界")
+        tick = self.tick
+        try:
+            out = self._advance()
+            if out is None:
+                return None
+            self._phase = "轮末输出"
+            events = out.pop("defaults", [])
+            if self.retain_reports:
+                self.defaults.extend(events)
+            if self.default_log and events:
                 with self.default_log.open("a", encoding="utf8") as stream:
                     for event in events:
                         stream.write(json.dumps(event) + "\n")
-        self._log_moves(out["tick"], out.pop("moves"))
-        return out
+            moves = out.pop("moves", [])
+            self._log_moves(out["tick"], moves)
+            if self.reports and self._include_moves:
+                out["moves"] = [[k, g, list(a) if a else None, list(b) if b else None, q]
+                                for k, g, a, b, q in moves]
+                out["defaults"] = events
+            if self.report_log:
+                with self.report_log.open("a", encoding="utf8") as stream:
+                    stream.write(json.dumps(out, ensure_ascii=False) + "\n")
+            periodic = self.checkpoint_every and tick % self.checkpoint_every == 0
+            if periodic or self.hashes:
+                snapshot = self.engine.snapshot()
+                if periodic:
+                    self._protect(self.checkpoint, periodic=True)
+                    atomic_save(self.checkpoint, snapshot.encode())
+                if self.hashes:
+                    self._hash(snapshot)
+            self.completed += 1
+            if self.report_log:
+                out.pop("moves")
+                out.pop("defaults")
+            return out
+        except BaseException as error:
+            self._abort()
+            stage = getattr(error, "ese_stage", self._phase)
+            error.args = (f"tick={tick} {stage} {error}",)
+            raise
 
     def _log_moves(self, tick, moves):
         if self.log:
             append_moves(self.log, tick, moves, self.policy.functions)
 
     def run(self, ticks):
+        self._require_live()
+        if type(ticks) is not int or not 0 <= ticks < 2**32:
+            raise ValueError("ticks 必须为非负 u32")
         reports = []
         for _ in range(ticks):
             report = self.step()
             if report is None:
                 break
-            reports.append(report)
+            if self.retain_reports:
+                reports.append(report)
         return reports
 
     def save(self, tick, path=None):
+        self._require_live()
         if path is None:
             path = Path(f"ese-{tick}.json")
         if self.paused or self._running or self.terminated or tick < 1 or tick + 1 != self.tick:
             raise ValueError("只保存当前 tick 末状态")
-        Path(path).write_bytes(self.engine.snapshot().encode())
+        self._protect(Path(path))
+        atomic_save(Path(path), self.engine.snapshot().encode())
         return path
 
     @classmethod
     def load(cls, path, strategies, *, version="1", log=None, default_log=None, check=False,
-             macros=(), on_terminate=None, runtime="hot"):
+             macros=(), on_terminate=None, runtime="hot", hashes=None, reports=None, report_log=None,
+             checkpoint=None, checkpoint_every=0):
         if runtime != "hot":
             raise ValueError("TickRunner 续跑须使用 hot")
         self = cls.__new__(cls)
@@ -198,7 +277,7 @@ class TickRunner(Control):
         saved = json.loads(data)
         control = isinstance(saved, dict) and "control_tick" in saved
         if control:
-            if not {"completed_tick", "next_macro", "applied_switch", "state", "before"} <= saved.keys():
+            if not {"completed_tick", "next_macro", "applied_switch", "state"} <= saved.keys():
                 raise ValueError("P0 存档缺少必要字段")
             data = json.dumps(saved["state"])
         self.labels, central = snapshot_configuration(data)
@@ -206,15 +285,12 @@ class TickRunner(Control):
         self.engine = k.Engine.restore(data, self.policy, version, check, control=control)
         if log and not callable(self.policy.functions.get("kind")):
             raise ValueError("启用日志须提供 kind 函数")
-        self._configure_logs(log, default_log)
         self.version = version
         self._init_control(macros, on_terminate)
         self._source = Path(path).resolve()
         if control:
-            before = json.dumps(saved["before"])
-            _, previous = snapshot_configuration(before)
-            policy = Policies(strategies, central=previous, before=True)
-            self._restore_control(saved, k.Engine.restore(before, policy, version, check, before=True), policy)
+            self._restore_control(saved)
+        self._configure_logs(log, default_log, hashes, reports, report_log, checkpoint, checkpoint_every)
         return self
 
     @classmethod

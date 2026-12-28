@@ -1,41 +1,9 @@
 //! Included by a generated Cargo project. No Python or dynamic library probing.
 use crate::{
     numeric, program,
-    runtime::{Host, Information, Keywords, Reader, Value, V},
+    runtime::{Host, Keywords, Value, V},
 };
-use ese_native::{
-    self as host,
-    serde_json::{self, json},
-    Context, Json, Program, Res,
-};
-
-fn json_value(x: &Value) -> Res<Json> {
-    Ok(match x {
-        Value::None => Json::Null,
-        Value::Bool(b) => Json::Bool(*b),
-        Value::Int(i) => json!(i),
-        Value::Float(f) if f.is_finite() => json!(f),
-        Value::Str(s) => Json::String(s.clone()),
-        Value::Tuple(_) | Value::List(_) => {
-            Json::Array(x.items()?.iter().map(json_value).collect::<Res<_>>()?)
-        }
-        Value::Map(_) | Value::View(_) | Value::Market { .. } => {
-            let mut map = serde_json::Map::new();
-            for (k, v) in x.entries()? {
-                let key = match k {
-                    Value::Str(s) => s,
-                    Value::Int(i) => i.to_string(),
-                    _ => return Err("内核映射键须为字符串或整数".into()),
-                };
-                if map.insert(key, json_value(&v)?).is_some() {
-                    return Err("内核映射键重复".into());
-                }
-            }
-            Json::Object(map)
-        }
-        _ => return Err("内核接口不支持此类型".into()),
-    })
-}
+use ese_native::{self as host, json_value, Context, Json, Program, Res};
 
 fn value(x: Json) -> V {
     convert(x, true)
@@ -46,47 +14,6 @@ fn market(prices: Json, fields: Json) -> V {
         prices: value(prices)?.freeze().into(),
         fields: value(fields)?.freeze().into(),
     })
-}
-
-fn published(data: host::Published) -> Value {
-    Value::Published(Reader(std::rc::Rc::new(data)))
-}
-
-impl Information for host::Published {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn same(&self, other: &dyn std::any::Any) -> bool {
-        other.downcast_ref::<Self>() == Some(self)
-    }
-    fn length(&self) -> Res<usize> {
-        self.length()
-    }
-    fn read(&self, key: &Value) -> V {
-        let field = match key {
-            Value::Str(name) => self.field(name)?,
-            _ => self.row(u64::try_from(key.integer()?).map_err(|_| "ID 超出范围")?)?,
-        };
-        match field {
-            host::Field::Data(row) => Ok(value(row)?.freeze()),
-            host::Field::Map(index) => Ok(published(index)),
-            host::Field::Record(fields, name, index) => {
-                let row = value(fields)?;
-                row.assign(Value::str(name), published(index))?;
-                Ok(row.freeze())
-            }
-        }
-    }
-    fn keys(&self) -> Res<Vec<Value>> {
-        Ok(self
-            .ids()?
-            .into_iter()
-            .map(|id| Value::Int(id.into()))
-            .collect())
-    }
-    fn total(&self, field: &str, good_id: Option<u32>) -> Res<i128> {
-        self.total(field, good_id)
-    }
 }
 
 fn convert(x: Json, numeric_ids: bool) -> V {
@@ -142,7 +69,7 @@ impl Host for Invocation<'_, '_> {
                 .as_ref()
                 .map(|s| json_value(&s.attr("gi")?))
                 .transpose()?;
-            return Ok(published(self.ctx.global(edited)?));
+            return self.ctx.global(edited);
         }
         if name == "kernel.state" {
             if let Some(v) = &self.state {
@@ -150,7 +77,7 @@ impl Host for Invocation<'_, '_> {
             }
             // The editable state has the same string keys as the snapshot,
             // e.g. state["schedule"]["queues"]["11"]. Other views use numeric IDs.
-            let v = convert(self.ctx.call(name, &[], &Default::default())?, false)?;
+            let v = convert(self.ctx.editable()?, false)?;
             self.state = Some(v.clone());
             return Ok(v);
         }
@@ -195,23 +122,15 @@ impl Host for Invocation<'_, '_> {
             };
             return Ok(Value::Int(numeric::fixed(x, precision)?.into()));
         }
-        // Serialization erases the distinction between an order view and a user-built copy.
-        if matches!(name, "kernel.pricing" | "kernel.lending")
-            && args
-                .iter()
-                .chain(kw.iter().map(|(_, v)| v))
-                .any(|v| !matches!(v, Value::View(_)))
-        {
-            return Err("只能使用本次 market 的原始挂单".into());
-        }
-        let mut params = args.iter().map(json_value).collect::<Res<Vec<_>>>()?;
-        let mut named = serde_json::Map::new();
-        for (key, x) in kw {
-            named.insert(key, json_value(&x)?);
-        }
+        let mut params = args;
+        let mut named = kw;
         if name == "kernel.switch" && self.state.is_some() {
             let current = self.ctx.call("kernel.mode", &[], &Default::default())?;
-            if params.first().or_else(|| named.get("mode")) != Some(&current) {
+            if params
+                .first()
+                .or_else(|| named.iter().find(|(k, _)| k == "mode").map(|(_, v)| v))
+                != Some(&current)
+            {
                 self.ctx
                     .edit_state(json_value(&self.state.take().unwrap())?)?;
             }
@@ -224,19 +143,16 @@ impl Host for Invocation<'_, '_> {
             _ => &[],
         };
         for &key in fields.iter().skip(params.len()) {
-            params.push(named.remove(key).ok_or_else(|| format!("缺少参数 {key}"))?);
+            let i = named
+                .iter()
+                .position(|(k, _)| k == key)
+                .ok_or_else(|| format!("缺少参数 {key}"))?;
+            params.push(named.remove(i).1);
         }
-        let result = self.ctx.call(name, &params, &named)?;
-        if name == "kernel.plan" {
-            Ok(Value::Plan)
-        } else if name == "kernel.mi" {
-            let [prices, fields] = serde_json::from_value(result).map_err(|_| "行情格式无效")?;
-            market(prices, fields)
-        } else if name == "kernel.gov" {
-            convert(result, false)
-        } else {
-            value(result)
+        if !fields.is_empty() && (!named.is_empty() || params.len() != fields.len()) {
+            return Err(format!("{name} 参数无效"));
         }
+        self.ctx.call(name, &params, &named)
     }
 }
 
@@ -254,8 +170,10 @@ impl Program for Strategies {
     fn macros(&self) -> &'static [host::Macro] {
         program::MACROS
     }
-    fn invoke(&self, ctx: &mut Context<'_>, name: &str, inputs: Vec<Json>) -> Res<Json> {
-        let mut args = inputs.into_iter().map(value).collect::<Res<Vec<_>>>()?;
+    fn fields(&self, name: &str, arg: usize) -> Option<&'static [&'static str]> {
+        program::fields(name, arg)
+    }
+    fn invoke(&self, ctx: &mut Context<'_>, name: &str, mut args: Vec<Value>) -> V {
         let decide = ctx.entry == "decide";
         if decide {
             args.push(Value::Plan);
@@ -268,15 +186,15 @@ impl Program for Strategies {
         if decide {
             if let Value::Tuple(pair) = result {
                 if let [Value::Plan, interval] = &pair[..] {
-                    return json_value(interval);
+                    return Ok(interval.clone());
                 }
             }
             return Err("decide 必须返回 (plan, next_tick)".into());
         }
         if matches!(ctx.entry, "interrupt" | "terminate") {
-            return Ok(Json::Null);
+            return Ok(Value::None);
         }
-        json_value(&result)
+        Ok(result)
     }
 }
 

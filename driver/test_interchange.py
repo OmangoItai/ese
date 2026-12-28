@@ -14,11 +14,13 @@ from tick_runner import TickRunner, build_world
 CHECKPOINT = Path(__file__).resolve().parents[1] / "docs/design/vectors/small-v9-t1.json"
 OPTIONS = dict(mode="central", seed=42, mi_period=2, mi_noise="0.05", gi_noise="0.05")
 HASHES = [
-    "439fff4e2ed8d0afe598b5c5867598ec49f266250e35f443b952e051a2be5704",
-    "be821cd51d59d575f962e9057c5566443c6152c710a8d09329d0e880bc7c82a5",
-    "431c31743c8bcff6a30cc92ae97480e3f8d59c192d6aa9aa8db9460f3c6dfb9f",
+    "d1d17cab8886576fea846a653dcbd386530bf53ea0ced9a41043ed3a0e725f4f",
+    "f914e1c94e302a3d964e48360e6783954d64caf475a1a3a8028c1ff02fcadde6",
+    "8022d3f03732d5324fb8582df44f603ac11c9ff6769fec7f213f964281e7d6fe",
 ]
-FINGERPRINT = "fccadbeb08a657849a40f9dbd253461042834b7b325799424d1fa5f4e3b88cd8"
+FINGERPRINT = "58dda21a07e4ccd373f02a5ed46006f3accffce045eeeec06a3dbd0523f7d423"
+# The v9 reference file contains first-tick readings from the prior generator.
+LEGACY_RESUMED = "86dcc12de3ea4b08a3588beab03606d9025bc6be453c116ae38a46422fec46f6"
 
 
 def encode_fixture(state):
@@ -67,23 +69,27 @@ def test_world_and_hot_checkpoint(tmp_path):
     assert sha256(blob).hexdigest() == "1fd7d68d25b3b31371601d5ff2df67c0449cc1789190d654ae0253031cfca1c5"
     strategies = dict(allocate=allocate, admit=admit)
     options = dict(world=world.world, strategies=strategies, runtime="hot", **OPTIONS)
-    report = run(**options, ticks=2)
+    report = run(**options, ticks=2, hashes=True)
     assert report["state_hash"] == HASHES and report["fingerprint"] == FINGERPRINT
 
     runner = TickRunner(**options)
     runner.step()
-    saved = runner.save(1, tmp_path / "first.json").read_bytes()
-    assert saved == CHECKPOINT.read_bytes()
-    state = json.loads(saved)
+    saved = runner.save(1, tmp_path / "first.json")
+    assert sha256(saved.read_bytes()).hexdigest() == HASHES[1]
+    state = json.loads(saved.read_bytes())
     quote = state["market"]["goods"]["2"]
-    assert (quote["volume"], quote["price_avg"], quote["turnover"]) == (101, 255, 239)
-    assert state["gi"]["transit"]["0"]["qty"] == 101
+    assert (quote["volume"], quote["price_avg"], quote["turnover"]) == (96, 246, 250)
+    assert state["gi"]["transit"]["0"]["qty"] == 96
     assert state["pending"]["0"] == {"goods": 100, "net": 250, "tax": 0}
-    resumed = TickRunner.load(CHECKPOINT, strategies)
+    resumed = TickRunner.load(saved, strategies)
     assert runner.step() == resumed.step()
     assert runner.engine.snapshot() == resumed.engine.snapshot()
     assert resumed.ledger_of(3)[2]["hold"] == 100
     assert resumed.ledger_of(6)[0]["hold"] == 6250
+    legacy = TickRunner.load(CHECKPOINT, strategies)
+    assert legacy.engine.snapshot().encode() == CHECKPOINT.read_bytes()
+    legacy.step()
+    assert sha256(legacy.engine.snapshot().encode()).hexdigest() == LEGACY_RESUMED
 
 
 def test_native_reads_and_writes_reference_checkpoint(tmp_path):
@@ -94,12 +100,14 @@ def test_native_reads_and_writes_reference_checkpoint(tmp_path):
     args = ["--world", world, "--mode", "central", "--seed", 42, "--mi-period", 2,
             "--mi-noise", "0.05", "--gi-noise", "0.05"]
     execute(binary, *args, "--ticks", 1, "--save", path)
-    assert path.read_bytes() == CHECKPOINT.read_bytes()
+    assert sha256(path.read_bytes()).hexdigest() == HASHES[1]
     result = execute(binary, *args, "--ticks", 2)
     assert result["state_hash"] == HASHES and result["fingerprint"] == FINGERPRINT
     end = tmp_path / "second.json"
-    execute(binary, "--load", CHECKPOINT, "--ticks", 1, "--save", end)
+    execute(binary, "--load", path, "--ticks", 1, "--save", end)
     assert sha256(end.read_bytes()).hexdigest() == HASHES[2]
+    execute(binary, "--load", CHECKPOINT, "--ticks", 1, "--save", end)
+    assert sha256(end.read_bytes()).hexdigest() == LEGACY_RESUMED
 
 
 MARKET_CHECKPOINT = CHECKPOINT.with_name("market-v9-t1.json")

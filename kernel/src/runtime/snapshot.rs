@@ -29,6 +29,9 @@ impl State {
             schedule: Default::default(),
             scopes: Default::default(),
             next_decision: Default::default(),
+            decision_due: Default::default(),
+            window: Default::default(),
+            output: None,
             next_allocation: None,
             business: Business::new(def.clone()),
             pending: Map::new(),
@@ -108,13 +111,17 @@ impl State {
         if initial != self.initial {
             return Err(invalid("初始持有量与初始总量不符"));
         }
-        self.validate_business()?;
         self.verify()
     }
-    // 手动干预只解码状态并恢复函数槽位。存档的完整一致性校验仍由 restore 执行。
+    // 手动干预重建业务索引并核对人数。存档的完整一致性校验仍由 restore 执行。
     pub(crate) fn edited<P: Policy>(data: &str, policy: &P) -> Result<Self, P::Error> {
         let mut state: Self = serde_json::from_str(data).map_err(invalid)?;
-        state.business.bind_legacy_tasks()?;
+        state.business.rebuild_indexes(state.tick);
+        if state.business.definition.pay_period == 0 {
+            return Err(invalid("发薪周期必须为正").into());
+        }
+        state.validate_business()?;
+        state.mark_edited_records();
         let scopes = state.configured_scopes(policy, state.custom)?;
         if state.custom != policy.custom()?
             || state
@@ -127,6 +134,8 @@ impl State {
             return Err(invalid("编辑后的作用域与当前策略无法绑定").into());
         }
         state.scopes = scopes;
+        state.index_decisions();
+        state.restore_window()?;
         Ok(state)
     }
 
@@ -138,7 +147,7 @@ impl State {
         version: &str,
         policy: &P,
     ) -> Result<Self, P::Error> {
-        Self::restore_snapshot(data, version, policy, false, false)
+        Self::restore_snapshot(data, version, policy, false)
     }
 
     pub(crate) fn restore_control<P: Policy>(
@@ -146,16 +155,7 @@ impl State {
         version: &str,
         policy: &P,
     ) -> Result<Self, P::Error> {
-        Self::restore_snapshot(data, version, policy, true, false)
-    }
-
-    // P0 之前的世界只用于回滚。已切换时不要求新程序保留旧模式的入口。
-    pub(crate) fn restore_before<P: Policy>(
-        data: &str,
-        version: &str,
-        policy: &P,
-    ) -> Result<Self, P::Error> {
-        Self::restore_snapshot(data, version, policy, false, true)
+        Self::restore_snapshot(data, version, policy, true)
     }
 
     fn restore_snapshot<P: Policy>(
@@ -163,16 +163,18 @@ impl State {
         version: &str,
         policy: &P,
         control: bool,
-        before: bool,
     ) -> Result<Self, P::Error> {
         let mut state: State = serde_json::from_str(data).map_err(invalid)?;
         if state.version != WORLD_VERSION {
             return Err(invalid("存档世界版本不一致").into());
         }
-        state.business.bind_legacy_tasks()?;
+        state.business.rebuild_indexes(state.tick);
         state.validate(control)?;
+        if control {
+            state.mark_edited_records();
+        }
         state.schedule.validate_snapshot(&state)?;
-        if (!before && state.custom != policy.custom()?)
+        if state.custom != policy.custom()?
             || (state.custom && !state.book.open_orders().is_empty())
         {
             return Err(invalid("存档与策略分配模式不一致").into());
@@ -197,6 +199,8 @@ impl State {
             })
             .collect();
         state.scopes = scopes;
+        state.index_decisions();
+        state.restore_window()?;
         state.strategy_version = version.to_owned();
         Ok(state)
     }
@@ -250,18 +254,16 @@ impl State {
         let choice = || clear.ok_or_else(|| invalid("切换或替换决策须指定清空或继承排程"));
         if custom != self.custom {
             let clear = choice()?;
-            let mut next = self.clone();
             if clear {
-                next.schedule = Default::default();
+                self.schedule = Default::default();
             }
             if custom {
-                next.book.discard_open();
-                next.schedule.discard_requests();
+                self.book.discard_open();
+                self.schedule.discard_requests();
             }
-            next.custom = custom;
-            next.install_scopes(scopes);
-            next.check_tick()?;
-            *self = next;
+            self.custom = custom;
+            self.install_scopes(scopes);
+            self.check_tick()?;
         } else if custom {
             if !policy.same_decision(previous, None, None)? {
                 if choice()? {
@@ -305,6 +307,7 @@ impl State {
             }
             self.next_decision = due.into();
             self.scopes = scopes;
+            self.index_decisions();
         }
         self.strategy_version = version;
         Ok(())

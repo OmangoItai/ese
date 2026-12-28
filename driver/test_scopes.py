@@ -4,6 +4,7 @@ from market_fixture import sample_market
 import json
 
 import pytest
+from failure_fixture import assert_failed
 
 from ese_driver import decide, kernel
 from tick_runner import Listing, TickRunner, build_world
@@ -240,10 +241,9 @@ def test_invalid_last_instruction_rejects_entire_scope_before_matching(bad):
 
     r = TickRunner(world(), dict(market=sample_market, decide=[group, special]), mode="market", runtime="hot")
     r.step()
-    before = r.engine.snapshot()
     with pytest.raises(ValueError):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_each_cannot_act_for_another_member_of_the_same_label():
@@ -254,13 +254,12 @@ def test_each_cannot_act_for_another_member_of_the_same_label():
         return plan, 1
 
     r = TickRunner(world(), dict(market=sample_market, decide=each), mode="market", runtime="hot")
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="作用域"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
-def test_cancel_does_not_disclose_whether_another_scope_has_an_order():
+def test_cancel_does_not_disclose_whether_another_scope_has_an_order(tmp_path):
     @decide(entity_id=3)
     def seller(me, plan):
         if kernel.tick == 1:
@@ -276,12 +275,16 @@ def test_cancel_does_not_disclose_whether_another_scope_has_an_order():
 
     runner = TickRunner(world(), dict(market=sample_market, decide=[seller, other]), mode="market", runtime="hot")
     runner.step()
+    saved = runner.save(1, tmp_path / "order")
     errors = []
     for order_id in (0, 999):
+        runner = TickRunner.load(saved, runner.policy.functions)
+        assert runner.tick == 2
         with pytest.raises(ValueError) as error:
             runner.step()
+        assert_failed(runner)
         errors.append(str(error.value))
-    assert errors[0] == errors[1] and runner.tick == 2
+    assert errors[0] == errors[1]
 
 
 def test_queue_merge_by_minimum_member_then_submission_order():
@@ -334,4 +337,4 @@ def test_bankrupt_members_removed_before_decision_and_authorization():
     assert [o["buyer_id"] for o in json.loads(before)["book"]["orders"]] == [7, 8]
     with pytest.raises(ValueError, match="作用域"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)

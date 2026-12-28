@@ -1,5 +1,5 @@
 //! §4.1 用户决定配对与报价。内核只分组、校验，不改订单簿。
-use crate::Order;
+use crate::{orders::OpenOrders, Order};
 use std::collections::BTreeMap;
 
 pub(crate) type Groups<T> = [Vec<T>; 3];
@@ -21,7 +21,7 @@ pub struct Fill {
     pub duration: Option<u32>,
 }
 
-fn category(good_id: u32) -> usize {
+pub(crate) fn category(good_id: u32) -> usize {
     match good_id {
         0 => 1, // 借贷
         1 => 2, // 雇佣
@@ -29,28 +29,27 @@ fn category(good_id: u32) -> usize {
     }
 }
 
-pub(crate) fn listings(open: Vec<&Order>) -> Groups<&Order> {
-    let mut groups: Groups<_> = Default::default();
-    for order in open {
-        groups[category(order.good_id)].push(order);
-    }
-    groups
+pub(crate) fn validate(input: &OpenOrders, output: &Groups<Fill>) -> Result<(), String> {
+    validate_balances(input, output).map(drop)
 }
 
-pub(crate) fn validate(input: &Groups<&Order>, output: &Groups<Fill>) -> Result<(), String> {
-    for (index, (orders, fills)) in input.iter().zip(output).enumerate() {
-        if fills.is_empty() {
-            continue;
-        }
-        let mut live: BTreeMap<_, _> = orders.iter().map(|&o| (o.order_id, (o, o.qty))).collect();
+pub(crate) fn validate_balances(
+    input: &OpenOrders,
+    output: &Groups<Fill>,
+) -> Result<usize, String> {
+    let mut remaining = BTreeMap::new();
+    for (index, fills) in output.iter().enumerate() {
         for f in fills {
             let source = |id| {
-                live.get(&id)
-                    .copied()
+                input
+                    .get(id)
+                    .filter(|o| category(o.good_id) == index)
                     .ok_or_else(|| format!("market 未知或跨类来源 {id}"))
             };
-            let (ask, supply) = source(f.ask_order)?;
-            let (bid, demand) = source(f.bid_order)?;
+            let ask = source(f.ask_order)?;
+            let bid = source(f.bid_order)?;
+            let supply = *remaining.get(&f.ask_order).unwrap_or(&ask.qty);
+            let demand = *remaining.get(&f.bid_order).unwrap_or(&bid.qty);
             if category(f.good_id) != index
                 || ask.good_id != f.good_id
                 || bid.good_id != f.good_id
@@ -80,16 +79,24 @@ pub(crate) fn validate(input: &Groups<&Order>, output: &Groups<Fill>) -> Result<
             } else if f.duration.is_some() {
                 return Err("market 仅借贷拟成交填写期限".into());
             }
-            live.insert(f.ask_order, (ask, supply - f.qty));
-            live.insert(f.bid_order, (bid, demand - f.qty));
+            remaining.insert(f.ask_order, supply - f.qty);
+            remaining.insert(f.bid_order, demand - f.qty);
         }
     }
-    Ok(())
+    Ok(remaining.len())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listings(rows: Vec<&Order>) -> OpenOrders {
+        let mut view = OpenOrders::default();
+        for row in rows {
+            view.put(row.clone().into());
+        }
+        view
+    }
 
     fn order(order_id: u64, good_id: u32, seller_id: u32, buyer_id: u32) -> Order {
         Order {

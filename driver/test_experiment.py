@@ -15,13 +15,16 @@ def config(make):
 
 
 def reference(world, strategies, ticks, seed):
-    runner = TickRunner(world, strategies, seed=seed, mode="market", runtime="hot")
+    runner = TickRunner(world, strategies, seed=seed, mode="market", runtime="hot", reports=True, hashes=True)
+    # 单次运行的报告在单步字段之外还需保留资产流水和违约事件。
+    runner._include_moves = True
     snapshots = [runner.engine.snapshot()]
+    reports = []
     for _ in range(ticks):
-        runner.step()
+        reports.append(runner.step())
         snapshots.append(runner.engine.snapshot())
     hashes = [sha256(s.encode("utf8")).digest() for s in snapshots]
-    report = dict(seed=seed, ticks=ticks, state_hash=[h.hex() for h in hashes],
+    report = dict(seed=seed, ticks=ticks, reports=reports, state_hash=[h.hex() for h in hashes],
                   fingerprint=sha256(b"".join(hashes)).hexdigest(),
                   replay_match=None, defaults=[], bankrupt={})
     return report, snapshots[0], snapshots[-1]
@@ -54,7 +57,7 @@ def test_report(make, tmp_path):
     cfg = config(make)
     cfg["strategies"]["kind"] = kind
     expected, initial, end = reference(**cfg, seed=1)
-    assert run(**cfg, seed=1, mode="market", runtime="hot") == expected
+    assert run(**cfg, seed=1, mode="market", runtime="hot", reports=True, hashes=True) == expected
     path = tmp_path / "log"
     path.write_bytes('{"历史":true}\n'.encode())
     transit = [0, "in_transit"]
@@ -64,10 +67,15 @@ def test_report(make, tmp_path):
         (2, 0, 71, 10, transit, [4, "hold"]),
         (2, 1, 0, 150, transit, [3, "hold"]),
     ]
+    for row in expected["reports"]:
+        assert row["defaults"] == []
+        assert [movement[1:] for movement in row["moves"]] == [
+            [g, src, dst, q] for t, _, g, q, src, dst in moves if row["tick"] == t
+        ]
     for _ in range(2):
         old = path.read_bytes()
         kinds.clear()
-        assert run(**cfg, seed=1, log=path, mode="market", runtime="hot") == dict(expected, replay_match=True)
+        assert run(**cfg, seed=1, log=path, mode="market", runtime="hot", reports=True, hashes=True) == dict(expected, replay_match=True)
         data = path.read_bytes()
         assert data.startswith(old)
         assert [json.loads(line) for line in data[len(old):].splitlines()] == [

@@ -1,8 +1,10 @@
-"""C4 §2. One market program exercises mounted scopes, edits and rollback."""
+"""C4 §2. One market program exercises mounted scopes, edits and failure recovery."""
 from inspect import getsource
 import json
 
 import pytest
+
+from failure_fixture import assert_failed
 
 from ese.compiler import CompileError, generate_project
 from ese.compiler.adapter import build_native
@@ -219,7 +221,7 @@ def test_delete_per_scope_cancel_remainder_and_finish_delivery(binary, tmp_path)
 
 
 @pytest.mark.parametrize("tag,exception,error", [
-    (11, ValueError, "作用域"), (12, ValueError, "invalid type"), (13, ValueError, "order_id"),
+    (11, ValueError, "作用域"), (12, ValueError, "缺少计划字段 duration"), (13, ValueError, "order_id"),
     (14, ValueError, "只能撤自己的挂单"), (15, ValueError, "作用域"), (16, ValueError, "早于"),
     (17, TypeError, "只读"), (18, TypeError, "只读"), (19, KeyError, "找不到键"),
 ])
@@ -235,6 +237,8 @@ def test_final_edit_fails_before_admission(binary, tmp_path, tag, exception, err
     for _ in range(2):
         with pytest.raises(exception):
             hot.step()
+        assert_failed(hot)
+        hot = TickRunner.load(point, hot.policy.functions)
         assert hot.engine.snapshot() == before
         message = execute(binary, "--load", point, "--ticks", 1, "--save", output,
                           "--log", log, fail=True)

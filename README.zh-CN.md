@@ -21,6 +21,30 @@
 
 [研究报告](research/loader/README.md)核对四套构造的期初资源和第 1–30 轮的给定计划。各模板的消费篮子不同，参数也未经现实数据校准。结果不能用于比较生活水平，实际成交和短缺后的停工、补产还要另做策略实验。
 
+<a id="三个经典模型的检验结果"></a>
+
+## 四个经典模型的检验结果
+
+| 实验与复算 | 对照依据 | ESE 结果 |
+|---|---|---|
+| [列昂惕夫投入产出](research/leontief/SUMMARY.md) · [复算](research/leontief/SUMMARY.md#复算方法) | 两部门年度物量表与独立方程解 | 小麦 100 蒲式耳、布 50 码、未治理排放 60 克。[15 项指标](research/leontief/data/summary.csv)差额均为零 |
+| [蛛网定理](research/cobweb/SUMMARY.md) · [复算](research/cobweb/SUMMARY.md#复算方法) | 一期生产时滞，三组自设供给系数，理论递推十期 | [30 笔主实验成交](research/cobweb/data/trades.csv)的量价误差均为零。另将首价提高 2，次期交付分别增加 1、2、3 件 |
+| [零智能双向拍卖](research/zi/SUMMARY.md) · [复算](research/zi/SUMMARY.md#复算方法) | 四个市场、六个种子，逐笔重演 [48 场拍卖](research/zi/data/efficiency.csv) | 允许亏本和禁止亏本两组的平均配置效率分别为 **76.39%** 和 **99.46%** |
+| [Scarf 交换经济](research/scarf/SUMMARY.md) · [复算](research/scarf/SUMMARY.md#复算方法) | 各机制内只轮换初始禀赋，[9 场试探与 30 场拍卖](research/scarf/data/summary.csv) | 9 场试探均符合预测。拍卖中，两个循环组的 20 场净旋转方向全部相符，19 场绕满一圈。理论收敛组仅 1/10 场末五期比首五期更接近均衡 |
+
+零智能拍卖每轮重新抽价，直到没有可行交易。原论文采用固定时限，以上效率只适用于本次市场与停止条件。Scarf 拍卖使用自设的家庭报价规则，450 期共 38,580 笔成交，不能据此推断真人行为。[复现范围](research/README.md#四项经典实验复现到了哪一步) · [图表与独立复算](research/README.md#图表参数和复算材料)
+
+### 同一场拍卖的两种运行方式
+
+零智能拍卖市场 D、禁止亏本组、种子 1。两端共用初始世界和预先抽好的报价输入，各跑 224,429 轮，18 笔成交的 72 条交收流水逐条一致。
+
+| 策略 | 构建 | 运行 | 合计 |
+|---|---:|---:|---:|
+| Python 热替换 | 无需单独构建 | 153.200 秒 | 153.200 秒 |
+| Rust 原生 Release | 67.947 秒 | 55.476 秒 | 123.423 秒 |
+
+仅计运行，Python 用时为原生的 **2.76 倍**。在 Windows 11、i5-12600KF、Python 3.12.11、rustc 1.87.0 上各测一次。保留交收日志，关闭逐轮哈希和详细报告。该场成交稀疏，耗时比只代表这次测量。[原始计时](research/zi/data/benchmark.json) · [计时范围与复测方法](research/EVALUATION.md#同一场拍卖要跑多久)
+
 ## 引擎能做什么
 
 - [构建世界](docs/loader.md)，声明家庭、企业、银行与政府，设置生产配方、工资、库存和运输时间。
@@ -73,6 +97,8 @@ for arrival in (6, 7):
 ## 总体架构
 
 [Loader](docs/design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](docs/design/compiler/compiler.md)共用同一套 [Rust 内核](docs/design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
+
+逐轮报告和状态哈希可分别开关，Debug 构建默认开启，Release 构建默认关闭。运行中出错时，引擎会报告轮次、阶段和原因并停止。可从[有效存档](docs/SPEC.md#中断另存与分支续跑)新建实例续跑。
 
 ![世界声明与策略经装载、热替换或编译后进入 Rust 内核](docs/images/zh-CN/architecture.svg)
 

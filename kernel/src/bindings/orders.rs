@@ -381,7 +381,7 @@ impl OrderBookView {
 
     /// 清算表全部条目 [(due_tick, order_id)]。
     fn clearing_entries(&self) -> Vec<(u32, u64)> {
-        self.clearing.entries().to_vec()
+        self.clearing.entries()
     }
 
     fn settle(&mut self, order_id: u64, ok: bool) -> PyResult<String> {

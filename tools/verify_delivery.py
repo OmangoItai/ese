@@ -12,29 +12,46 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ("small", "agrarian", "industrial", "modern-industrial")
 DIAGRAMS = ("architecture", "compiler", "economy", "kernel", "loader", "queues", "tick")
+STUDY_FIGURES = {
+    "leontief": ("emissions",),
+    "cobweb": ("amplitude", "cobweb", "intervention", "prices", "quantities"),
+    "zi": ("efficiency", "prices", "profits", "supply-demand"),
+    "scarf": ("activity", "auction", "deviation", "probe"),
+}
 REQUIRED = {
     ".gitignore", ".gitattributes", "pyproject.toml", "uv.lock", "README.md", "README.zh-CN.md",
     "kernel/pyproject.toml", "kernel/Cargo.toml", "kernel/Cargo.lock", "kernel/src/lib.rs",
     "kernel/src/loader/mpfr.txt", "ese/native/Cargo.toml", "ese/native/Cargo.lock",
+    "kernel/src/orders/storage.rs", "kernel/src/bindings/subject.rs",
+    "kernel/src/runtime/allocations.rs", "kernel/src/runtime/regression.rs",
+    "kernel/src/runtime/business/pages.rs", "kernel/src/runtime/business/wire.rs",
+    "kernel/src/runtime/business/tests.rs", "driver/failure_fixture.py", "driver/test_runtime_outputs.py",
+    "ese/native/src/input.rs", "ese/native/src/generated.rs", "ese/compiler/runtime.rs", "ese/compiler/numeric.rs",
     "ese/native/bridge.rs", "ese/native/src/lib.rs", "ese/compiler/adapter.py",
     "ese/loader/__init__.py", "ese/loader/small.py", "ese/loader/societies.py",
     "driver/conftest.py", "driver/market_fixture.py", "driver/ese_driver.py", "driver/tick_runner.py",
-    "driver/test_interchange.py", "driver/test_documentation.py",
+    "driver/test_interchange.py", "driver/test_documentation.py", "driver/test_execution.py", "driver/test_market.py",
     "driver/test_leontief.py", "driver/test_cobweb.py", "driver/test_cobweb_summary.py", "driver/test_zi.py",
+    "driver/test_scarf.py", "driver/test_scarf_report.py",
     "docs/design/vectors/small-v9-t1.json", "docs/design/vectors/market-v9-t1.json",
     "tools/README.md", "tools/bench_loader.py", "tools/bench_zi.py", "tools/check_c4_parallel.py",
     "tools/check_compiler_numeric.py", "tools/check_loader_math.py", "tools/gen_world.py",
-    "tools/run_gates.py", "tools/check_docs.py", "tools/verify_delivery.py",
+    "tools/check_output_modes.py", "tools/limited_run.py", "tools/run_gates.py", "tools/check_docs.py", "tools/verify_delivery.py",
     "docs/design/README.md", "docs/design/interfaces.md", "docs/design/ACCEPTANCE.md",
     "docs/design/python-policy.md", "docs/design/kernel/kernel.md", "docs/design/kernel/encoding.md",
     "docs/design/kernel/determinism.md", "docs/design/loader/model.md",
     "docs/design/loader/loader-templates.md", "docs/design/loader/loader-acceptance.md",
     "docs/design/compiler/compiler.md", "docs/design/compiler/compiler-acceptance.md",
-    "research/README.md", "research/loader/README.md", "research/loader/reproduce.py",
-    *(f"research/{case}/{file}" for case in ("leontief", "cobweb", "zi")
-      for file in ("SUMMARY.md", f"{case}.py", "theory.py", "figures.py")),
+    "research/README.md", "research/EVALUATION.md", "research/loader/README.md", "research/loader/reproduce.py",
+    *(f"research/{case}/{file}" for case in STUDY_FIGURES
+      for file in ("SPEC.md", "SUMMARY.md", f"{case}.py", "theory.py", "figures.py")),
+    *(f"research/{case}/figures/{name}.svg" for case, names in STUDY_FIGURES.items() for name in names),
     "research/leontief/data/summary.csv", "research/cobweb/data/trades.csv",
-    "research/zi/data/trades.csv", "research/zi/data/efficiency.csv",
+    "research/zi/data/trades.csv", "research/zi/data/efficiency.csv", "research/zi/data/benchmark.json",
+    *(f"research/scarf/{name}.py" for name in ("analysis", "audit", "cases", "pilot")),
+    "research/scarf/data/manifest.json",
+    *(f"research/scarf/data/{name}.csv" for name in ("holdings", "paired", "periods", "probe", "summary",
+                                                    "trades", "pilot-auction", "pilot-periods", "pilot-probe")),
     *(f"research/loader/figures/{name}.svg" for name in (*MODELS, "per-household")),
     *(f"docs/images/{lang}/{name}.svg" for lang in ("en", "zh-CN") for name in DIAGRAMS),
     *(f"docs/{name}.md" for name in ("README", "quickstart", "api", "examples", "SPEC", "compiler",
@@ -109,8 +126,15 @@ def verify(work, env, inventory_only):
         "assert pathlib.Path(sys.prefix).resolve() == (root / '.venv').resolve(); "
         "assert pathlib.Path(ese_kernel.__file__).resolve().is_relative_to(root)")
     run(*python, "tools/run_gates.py")
-    run("cargo", "test", "--locked", "--manifest-path", "kernel/Cargo.toml", "--", "--ignored")
-    run("cargo", "test", "--locked", "--manifest-path", "ese/native/Cargo.toml", "--", "--include-ignored")
+    run("cargo", "test", "--locked", "--manifest-path", "ese/native/Cargo.toml")
+    release = ("cargo", "test", "--lib", "--locked", "--release", "--manifest-path")
+    run(*release, "kernel/Cargo.toml", "--", "--include-ignored", "--nocapture", "--test-threads=1")
+    # 原生宿主复用内核模块，只需补测宿主自己的审批专项。
+    run(*release, "ese/native/Cargo.toml", "native_admit_100k",
+        "--", "--ignored", "--nocapture", "--test-threads=1")
+    run(*python, "driver/test_market.py")
+    run(*python, "driver/test_execution.py")
+    run(*python, "tools/check_output_modes.py")
     run(*python, "tools/check_docs.py", "--examples")
     run(*python, "research/loader/reproduce.py")
     run(*python, "research/loader/reproduce.py", "--write", "--html")

@@ -1,13 +1,14 @@
 //! Field projections and typed decoding mirror the Python declarations.
 //! The kernel Plan owns scope checks, scheduling, write isolation and commit.
 use crate::{
-    decode,
+    input::{read, view},
     runtime::{Edit, Instruction, Plan, Proposal, Queue},
-    Json, Res,
+    values::{Keywords, Value, V},
+    Res,
 };
-use serde_json::{json, Map};
+use std::collections::BTreeMap;
 use Queue::*;
-type Fields = Map<String, Json>;
+type Fields = BTreeMap<String, Value>;
 
 fn queue(name: &str) -> Res<Queue> {
     Ok(match name {
@@ -60,18 +61,18 @@ fn fields(kind: Queue) -> &'static [&'static str] {
     }
 }
 
-fn check(plan: &Plan, kind: Queue, fields_in: &Fields, visible: &[Json]) -> Res<()> {
+fn check(plan: &Plan, kind: Queue, fields_in: &Fields, visible: &[Fields]) -> Res<()> {
     for (key, v) in fields_in {
-        if !fields(kind).contains(&key.as_str()) || !(v.is_u64() || v.is_i64()) {
+        if !fields(kind).contains(&key.as_str()) || !matches!(v, Value::Int(_)) {
             return Err(format!("非法计划字段或整数 {key}"));
         }
         if matches!(key.as_str(), "entity_id" | "buyer_id" | "seller_id") {
-            let e: u32 = decode(v.clone())?;
+            let e: u32 = read(v)?;
             if e == 0 && matches!(kind, GoodsOrders | LoanOrders | LaborOrders) {
                 continue;
             }
-            let inherited =
-                matches!(kind, Goods | Loans | Employment) && visible.iter().any(|r| r[key] == *v);
+            let inherited = matches!(kind, Goods | Loans | Employment)
+                && visible.iter().any(|r| r.get(key) == Some(v));
             if !plan.includes(e) && !inherited {
                 return Err("主体不在决策作用域内".into());
             }
@@ -80,128 +81,157 @@ fn check(plan: &Plan, kind: Queue, fields_in: &Fields, visible: &[Json]) -> Res<
     Ok(())
 }
 
-fn decode_row(kind: Queue, mut row: Json) -> Res<Instruction> {
+fn decode_row(kind: Queue, row: Fields) -> Res<Instruction> {
+    let get = |key: &str| row.get(key).ok_or_else(|| format!("缺少计划字段 {key}"));
+    let get_id = |key: &str| -> Res<u32> { read(get(key)?) };
+    let get_num = |key: &str| -> Res<i64> { read(get(key)?) };
     Ok(match kind {
         Production => Instruction::Production {
-            entity_id: decode(row["entity_id"].take())?,
-            recipe: decode(row["recipe"].take())?,
-            batches: decode(row["batches"].take())?,
+            entity_id: get_id("entity_id")?,
+            recipe: get_id("recipe")?,
+            batches: get_num("batches")?,
         },
         Layoffs => Instruction::Layoff {
-            entity_id: decode(row["entity_id"].take())?,
-            count: decode(row["count"].take())?,
+            entity_id: get_id("entity_id")?,
+            count: get_num("count")?,
         },
         Cancels => Instruction::Cancel {
-            entity_id: decode(row["entity_id"].take())?,
-            order_id: decode(row["order_id"].take())?,
+            entity_id: get_id("entity_id")?,
+            order_id: read(get("order_id")?)?,
         },
         Goods | Loans | Employment => {
             let mut f = Proposal::custom(
-                decode(row["seller_id"].take())?,
-                decode(row["buyer_id"].take())?,
-                decode(row["good_id"].take())?,
-                decode(row["qty"].take())?,
-                decode(row["price"].take())?,
+                get_id("seller_id")?,
+                get_id("buyer_id")?,
+                get_id("good_id")?,
+                get_num("qty")?,
+                get_num("price")?,
             );
             if kind == Loans {
-                f.duration = Some(decode(row["duration"].take())?);
+                f.duration = Some(get_id("duration")?);
             }
             Instruction::Fill(f)
         }
         GoodsOrders | LoanOrders | LaborOrders => {
-            let m = row.as_object_mut().ok_or("挂单须提供字段")?;
-            m.entry("buyer_id").or_insert(json!(0));
-            m.entry("seller_id").or_insert(json!(0));
-            if (m["buyer_id"] == 0) == (m["seller_id"] == 0) {
+            let buyer_id = row.get("buyer_id").map(read).transpose()?.unwrap_or(0u32);
+            let seller_id = row.get("seller_id").map(read).transpose()?.unwrap_or(0u32);
+            if (buyer_id == 0) == (seller_id == 0) {
                 return Err("挂单只能填一方".into());
             }
-            if kind == LaborOrders {
-                m.remove("duration");
-                if m["buyer_id"] != 0 {
-                    m.entry("price_min").or_insert(json!(0));
-                    m.entry("price_max").or_insert(json!(0));
+            let price = |key| {
+                if kind == LaborOrders && buyer_id != 0 && !row.contains_key(key) {
+                    Ok(0)
+                } else {
+                    get_num(key)
                 }
-            }
-            Instruction::Order(decode(row)?)
+            };
+            Instruction::Order(crate::Listing {
+                buyer_id,
+                seller_id,
+                duration: if kind == LaborOrders {
+                    None
+                } else {
+                    row.get("duration").map(read).transpose()?
+                },
+                good_id: get_id("good_id")?,
+                qty: get_num("qty")?,
+                price_min: price("price_min")?,
+                price_max: price("price_max")?,
+                deleted_at: get_id("deleted_at")?,
+            })
         }
     })
 }
 
-fn project(i: Instruction) -> Json {
-    let mut row = json!(i);
+fn mapping(value: &Value) -> Res<Fields> {
+    value
+        .entries()?
+        .into_iter()
+        .map(|(k, v)| Ok((read(&k)?, v)))
+        .collect()
+}
+
+fn project(i: Instruction) -> Res<Fields> {
+    let mut row = mapping(&view(&i)?)?;
     if matches!(i, Instruction::Order(_)) {
-        let m = row.as_object_mut().unwrap();
         for key in ["buyer_id", "seller_id", "duration"] {
-            if m[key].is_null() || m[key] == 0 {
-                m.remove(key);
+            if matches!(row.get(key), Some(Value::None | Value::Int(0))) {
+                row.remove(key);
             }
         }
     }
-    row
+    Ok(row)
 }
 
-pub fn call(
-    plan: &mut Plan,
-    method: &str,
-    args: &[Json],
-    kw: &Fields,
-    writable: bool,
-) -> Res<Json> {
-    let kind = queue(args.first().and_then(Json::as_str).ok_or("缺少队列名称")?)?;
+pub fn call(plan: &mut Plan, method: &str, args: &[Value], kw: &Keywords, writable: bool) -> V {
+    let Some(Value::Str(name)) = args.first() else {
+        return Err("缺少队列名称".into());
+    };
+    let kind = queue(name)?;
     if method == "plan.ticks" && args.len() == 1 && kw.is_empty() {
-        return Ok(json!(plan.ticks(kind)?));
+        return view(&plan.ticks(kind)?);
     }
     if !writable && method != "plan.find" {
         return Err("全局计划只允许 allocate 修改".into());
     }
-    let tick = decode(args.get(1).ok_or("缺少计划轮次")?.clone())?;
+    let tick = read(args.get(1).ok_or("缺少计划轮次")?)?;
     plan.check(kind, tick)?;
     let pos = &args[2..];
-    let mapping = |arg: &Json| arg.as_object().cloned().ok_or("须提供计划字段");
+    let named: Fields = kw.iter().cloned().collect();
+    if named.len() != kw.len() {
+        return Err("重复计划字段".into());
+    }
     if method == "plan.add" {
         let row = match pos {
-            [] => kw.clone(),
+            [] => named,
             [item] if kw.is_empty() => mapping(item)?,
             _ => return Err("add 只接受一条指令或具名字段".into()),
         };
         check(plan, kind, &row, &[])?;
-        let value = decode_row(kind, Json::Object(row))?;
+        let value = decode_row(kind, row)?;
         plan.record(Edit {
             kind,
             tick,
             position: None,
             value: Some(value),
         })?;
-        return Ok(Json::Null);
+        return Ok(Value::None);
     }
     let rows = plan
         .rows(kind, tick)?
         .into_iter()
         .map(project)
-        .collect::<Vec<_>>();
-    check(plan, kind, kw, &rows)?;
+        .collect::<Res<Vec<_>>>()?;
+    check(plan, kind, &named, &rows)?;
     let selected = rows
         .into_iter()
         .enumerate()
         .filter(|(_, r)| {
             kw.iter().all(|(k, v)| {
-                r[k] == *v
+                r.get(k) == Some(v)
                     || (matches!(k.as_str(), "buyer_id" | "seller_id")
-                        && r.get(k).is_none()
-                        && *v == 0)
+                        && !r.contains_key(k)
+                        && *v == Value::Int(0))
             })
         })
         .collect::<Vec<_>>();
     let count = selected.len();
     match (method, pos) {
         ("plan.find", []) => {
-            return Ok(Json::Array(selected.into_iter().map(|(_, r)| r).collect()))
+            return Ok(Value::Tuple(
+                selected
+                    .into_iter()
+                    .map(|(_, r)| {
+                        Value::View(r.into_iter().map(|(k, v)| (Value::Str(k), v)).collect())
+                    })
+                    .collect(),
+            ))
         }
         ("plan.update", [changes]) => {
             let changes = mapping(changes)?;
             check(plan, kind, &changes, &[])?;
             for (n, mut r) in selected {
-                r.as_object_mut().unwrap().extend(changes.clone());
+                r.extend(changes.clone());
                 let value = decode_row(kind, r)?;
                 plan.record(Edit {
                     kind,
@@ -223,5 +253,5 @@ pub fn call(
         }
         _ => return Err(format!("计划操作或参数无效 {method}")),
     }
-    Ok(json!(count))
+    Ok(Value::Int(count as i128))
 }

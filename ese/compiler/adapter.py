@@ -25,7 +25,8 @@ def build_native(source, directory, *, filename="strategy.py", roster=None, exte
 
 
 def run_native(program, world, *, mode, ticks, seed, version, log, build_world, mi_period=1,
-               mi_noise=0, gi_noise=0, default_log=None):
+               mi_noise=0, gi_noise=0, default_log=None, hashes=None, reports=None,
+               report_log=None, checkpoint=None, checkpoint_every=0):
     """Use an already compiled program. The subprocess does not import Python."""
     from subprocess import run
     from tempfile import TemporaryDirectory
@@ -34,6 +35,15 @@ def run_native(program, world, *, mode, ticks, seed, version, log, build_world, 
     validate_config(runtime="compiled", mode=mode)
     if type(mi_period) is not int or not 0 < mi_period < 2**32:
         raise ValueError("mi_period 必须是正 u32")
+    if type(checkpoint_every) is not int or not 0 <= checkpoint_every < 2**32:
+        raise ValueError("checkpoint_every 须为非负 u32")
+    if checkpoint_every and checkpoint is None:
+        raise ValueError("周期存档须指定 checkpoint 路径")
+    if report_log is not None and reports is False:
+        raise ValueError("reports=False 与 report_log 冲突")
+    for key, value in (("hashes", hashes), ("reports", reports)):
+        if value is not None and type(value) is not bool:
+            raise TypeError(f"{key} 须为 bool")
     if not isinstance(program, Path):
         raise TypeError("compiled 方式须传入 build_native 返回的可执行文件 Path")
     with TemporaryDirectory() as folder:
@@ -55,6 +65,13 @@ def run_native(program, world, *, mode, ticks, seed, version, log, build_world, 
             command.extend(["--moves", Path(log)])
         if default_log is not None:
             command.extend(["--default-log", Path(default_log)])
+        if report_log is not None:
+            command.extend(["--log", Path(report_log)])
+        if checkpoint is not None:
+            command.extend(["--checkpoint", Path(checkpoint), "--checkpoint-every", str(checkpoint_every)])
+        for key, value in (("--hashes", hashes), ("--reports", reports)):
+            if value is not None:
+                command.extend([key, "on" if value else "off"])
         result = run(command, capture_output=True, encoding="utf8")
         if result.returncode:
             raise ValueError(result.stderr.strip())

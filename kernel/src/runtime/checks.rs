@@ -31,7 +31,7 @@ impl State {
                 return Err(invalid(format!("A4 非法账格 entity={e} good_id={good}")));
             }
         }
-        Ok(())
+        self.validate_business()
     }
 
     fn check_totals(&self) -> KernelResult<()> {
@@ -54,17 +54,12 @@ impl State {
 
     fn check_transit(&self) -> KernelResult<()> {
         let mut expected = Map::<u32, i128>::new();
-        if self
-            .clearing
-            .entries()
-            .windows(2)
-            .any(|pair| pair[0] >= pair[1])
-            || self.pending.len() != self.clearing.len()
-            || self.pending.len() + self.book.open_orders().len() != self.book.len()
+        if self.pending.len() != self.clearing.len()
+            || self.pending.len() + self.book.expiry_len() != self.book.len()
         {
             return Err(invalid("A3 订单与清算数量不符"));
         }
-        for &(t, id) in self.clearing.entries() {
+        for (t, id) in self.clearing.iter() {
             let o = self
                 .book
                 .get(id)
@@ -161,6 +156,9 @@ mod tests {
             schedule: Default::default(),
             scopes: Default::default(),
             next_decision: Default::default(),
+            decision_due: Default::default(),
+            window: Default::default(),
+            output: None,
             next_allocation: None,
             business: super::super::Business::new(crate::tests::definition()),
             pending: Map::new(),

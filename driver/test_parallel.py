@@ -2,6 +2,7 @@
 from threading import Barrier, Event
 
 import pytest
+from failure_fixture import assert_failed
 
 from ese_driver import decide, kernel
 from market_fixture import sample_market
@@ -81,7 +82,7 @@ def test_parallel_decisions_isolate_plans_and_merge_after_clearing():
 
 
 @pytest.mark.parametrize("failure", ["decide", "regulate"])
-def test_failed_parallel_decision_retries_all_domains_before_listing(failure):
+def test_failed_parallel_decision_restarts_from_initial_world(failure):
     together = Barrier(3, timeout=10)
     calls, markets = [], []
     failing = True
@@ -111,12 +112,14 @@ def test_failed_parallel_decision_retries_all_domains_before_listing(failure):
         return [], [], []
 
     w = world(labels={4: [1], 5: [1]}, recipes={8: ({}, {3: 1}, 0, 0)})
-    r = TickRunner(w, dict(decide=each, regulate=regulate, market=market), mode="market", runtime="hot")
-    before = r.engine.snapshot()
+    policy = dict(decide=each, regulate=regulate, market=market)
+    r = TickRunner(w, policy, mode="market", runtime="hot")
     with pytest.raises(RuntimeError, match=failure):
         r.step()
-    assert not markets and r.engine.snapshot() == before
+    assert not markets
+    assert_failed(r)
     failing = False
+    r = TickRunner(w, policy, mode="market", runtime="hot")
     r.run(2)
     assert sorted(calls[:2]) == sorted(calls[2:]) == [4, 5]
     assert markets == [[0, 1], [0, 1]]
@@ -124,7 +127,7 @@ def test_failed_parallel_decision_retries_all_domains_before_listing(failure):
 
 
 @pytest.mark.parametrize("failure", [0, 1])
-def test_market_employment_overlaps_goods_and_can_fail_after_delivery(failure):
+def test_market_employment_overlaps_goods_and_can_fail_after_delivery(failure, tmp_path):
     together = Barrier(2, timeout=10)
     delivered = Event()
     failing = True
@@ -169,12 +172,13 @@ def test_market_employment_overlaps_goods_and_can_fail_after_delivery(failure):
               recipes={8: ({2: 2}, {3: 3}, 2, 0)}, pay_period=10)
     r = TickRunner(w, dict(decide=group, market=sample_market, admit=admit, order_due=order_due), mode="market", runtime="hot")
     r.step()
-    before = r.engine.snapshot()
+    saved = r.save(1, tmp_path / "start")
     with pytest.raises(RuntimeError, match="借贷" if failure == 0 else "雇佣"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
     delivered.clear()
     failing = False
+    r = TickRunner.load(saved, r.policy.functions, reports=True)
     report = r.step()
     assert calls == [1] and report["cleared_now"] == [7]
     assert report["layoffs"] == [dict(entity_id=4, requested=1, actual=1)]

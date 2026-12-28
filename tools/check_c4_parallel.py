@@ -106,7 +106,8 @@ def check(folder):
     runs = []
     for first in ("3", "5"):
         saved = folder / first
-        result = subprocess.run([program, "--world", initial, "--mode", "market", "--ticks", "2", "--save", saved],
+        result = subprocess.run([program, "--world", initial, "--mode", "market", "--ticks", "2",
+                                 "--reports", "on", "--hashes", "on", "--save", saved],
                                 env={**os.environ, "ESE_C4_FIRST": first}, timeout=40, capture_output=True)
         assert result.returncode == 0, result.stderr.decode()
         record = json.loads(result.stdout)

@@ -4,6 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese_driver import decide, kernel
 from market_fixture import sample_market
 from test_business import ask, bid, state, world
@@ -46,7 +48,7 @@ def start(w, *, mode="central", good=2, period=None, **hooks):
     policy = dict(regulate=regulate, market=sample_market, allocate=lambda: 1, admit=lambda f: True)
     policy.update(hooks)
     options = {} if period is None else {"mi_period": period}
-    return TickRunner(w, policy, runtime="hot", mode=mode, **options), seen
+    return TickRunner(w, policy, runtime="hot", mode=mode, reports=True, **options), seen
 
 
 @pytest.mark.parametrize("mode", ["market", "central"])
@@ -290,7 +292,7 @@ def test_seven_tick_window_across_three_checkpoints(tmp_path):
         assert (labor.wage_low, labor.wage_high) == (min(wages), max(wages))
 
 
-def test_rollback_after_fills_restores_outgoing_window():
+def test_replay_after_failed_fills_restores_outgoing_window(tmp_path):
     attempts = []
 
     def allocate():
@@ -308,10 +310,11 @@ def test_rollback_after_fills_restores_outgoing_window():
     w = world(holdings=[(3, 2, 3), (4, 0, 32)])
     runner, seen = start(w, allocate=allocate, order_due=order_due)
     runner.step()
-    before = runner.engine.snapshot()
+    checkpoint = runner.save(1, tmp_path / "before-fill")
     with pytest.raises(RuntimeError, match="收尾失败"):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
+    runner = TickRunner.load(checkpoint, runner.policy.functions, reports=True)
     runner.run(2)
     assert attempts == [(1, 1, 8, 8, 8, 8)] * 2
     assert prices(seen[3][0]) == (2, 1, 24, 12, 12, 12)
@@ -337,7 +340,7 @@ def test_distinct_goods_and_deferred_delivery_do_not_recount():
     assert prices(seen[6][0]) == (0, 0, 0, None, None, None)
 
 
-def test_wide_window_uses_checked_i128_and_rolls_back_on_overflow():
+def test_wide_window_uses_checked_i128_and_stops_on_overflow():
     n = 2**63 - 1
 
     def allocate():
@@ -349,9 +352,8 @@ def test_wide_window_uses_checked_i128_and_rolls_back_on_overflow():
               households={6: (1, n), 7: (1, n)})
     runner, seen = start(w, period=3, allocate=allocate)
     runner.run(2)
-    before = runner.engine.snapshot()
     # 两笔的加权分子仍在 i128 内，第三笔加入后溢出。
     with pytest.raises((ValueError, OverflowError), match="溢出"):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
     assert prices(seen[3][0]) == (2 * n, 2, 2 * round(Fraction(n * n, 10**19)), n, n, n)

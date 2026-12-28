@@ -1,29 +1,53 @@
 use super::{
-    amount, invalid, ActiveTask, Basket, Business, KernelResult, Set, StartedRecipe, State, Task,
+    amount, invalid, unlink, ActiveTask, Basket, Business, KernelResult, Set, StartedRecipe, State,
+    Task, WorkInProgress, Workforce,
 };
 use crate::runtime::{LogMove, TickQueues};
 use crate::{Cell, HOLD};
 use std::sync::Arc;
 
+impl WorkInProgress {
+    pub(super) fn insert(
+        &mut self,
+        mut job: ActiveTask,
+        labor: &mut Workforce,
+    ) -> KernelResult<()> {
+        let id = self.next_id;
+        self.next_id = id.checked_add(1).ok_or("在制任务序号溢出")?;
+        let t = &job.task;
+        let next = self.next_position.entry(t.enterprise).or_default();
+        job.position = *next;
+        *next = next.checked_add(1).ok_or("企业在制序号溢出")?;
+        let occupied = labor.occupied.entry(t.enterprise).or_default();
+        *occupied = occupied.checked_add(t.workers).ok_or("在制占用溢出")?;
+        self.completion.entry(t.due).or_default().push(id);
+        self.by_firm.entry(t.enterprise).or_default().insert(id);
+        self.tasks.insert(id, job);
+        self.started.push(id);
+        Ok(())
+    }
+}
+
 impl Business {
-    // Legacy checkpoints only recorded the recipe ID. Resolve it once on load,
-    // before a newly mounted macro can change the recipe table.
-    pub(in crate::runtime) fn bind_legacy_tasks(&mut self) -> KernelResult<()> {
-        for job in &mut self.tasks {
-            if job.started.is_none() {
-                let (_, outputs, workers, duration) = self
-                    .definition
-                    .recipes
-                    .get(&job.task.recipe)
-                    .ok_or("在制任务配方不存在")?;
-                job.started = Some(Arc::new(StartedRecipe {
+    // 配方表只在 P0 更换。每个版本只分配一次产出和用工信息。
+    pub(super) fn start_terms(&mut self, recipe: u32) -> KernelResult<Arc<StartedRecipe>> {
+        let (_, outputs, workers, duration) = self
+            .definition
+            .recipes
+            .get(&recipe)
+            .ok_or("在制任务配方不存在")?;
+        Ok(self
+            .work
+            .recipes
+            .entry(recipe)
+            .or_insert_with(|| {
+                Arc::new(StartedRecipe {
                     outputs: outputs.clone(),
                     workers: *workers,
                     duration: *duration,
-                }));
-            }
-        }
-        Ok(())
+                })
+            })
+            .clone())
     }
 
     pub(in crate::runtime) fn planned_recipe(
@@ -42,11 +66,7 @@ impl Business {
     }
 
     pub(super) fn assigned(&self, e: u32) -> i64 {
-        self.tasks
-            .iter()
-            .filter(|job| job.task.enterprise == e)
-            .map(|job| job.task.workers)
-            .sum()
+        self.labor.occupied.get(&e).copied().unwrap_or(0)
     }
 }
 
@@ -54,11 +74,11 @@ impl State {
     fn inventory_change(
         &mut self,
         e: u32,
-        goods: Basket,
+        goods: &Basket,
         batches: i64,
         output: bool,
     ) -> KernelResult<()> {
-        for (good_id, q) in goods {
+        for (&good_id, &q) in goods {
             let qty = amount(q, batches)?;
             let cell = Cell::new(e, good_id, HOLD);
             let delta = if output { qty } else { -qty };
@@ -81,17 +101,31 @@ impl State {
         Ok(())
     }
     pub(in crate::runtime) fn complete(&mut self) -> KernelResult<()> {
+        let Some(ids) = self.business.work.completion.remove(&self.tick) else {
+            return Ok(());
+        };
         let mut release = Set::new();
-        for job in std::mem::take(&mut self.business.tasks) {
+        for id in ids {
+            let b = &mut self.business;
+            let job = b.work.tasks.remove(&id).ok_or("完工索引缺少任务")?;
             let t = &job.task;
-            if t.due == self.tick {
-                self.inventory_change(t.enterprise, job.terms()?.outputs.clone(), t.batches, true)?;
-                if self.business.bankrupt.contains(&t.enterprise) {
-                    release.insert(t.enterprise);
-                }
-            } else {
-                self.business.tasks.push(job);
+            let e = t.enterprise;
+            unlink(&mut b.work.by_firm, e, id);
+            let occupied = b.labor.occupied.get_mut(&e).ok_or("在制占用缺失")?;
+            *occupied = occupied
+                .checked_sub(t.workers)
+                .filter(|&n| n >= 0)
+                .ok_or("在制占用无效")?;
+            if !b.work.by_firm.contains_key(&e) {
+                b.labor.occupied.remove(&e);
+                b.work.next_position.remove(&e);
             }
+            b.work.completed.push((e, job.position));
+            if b.bankrupt.contains(&e) {
+                b.review(e);
+                release.insert(e);
+            }
+            self.inventory_change(e, &job.terms()?.outputs, t.batches, true)?;
         }
         for e in release {
             self.release_surplus(e)?;
@@ -99,9 +133,10 @@ impl State {
         Ok(())
     }
     pub(in crate::runtime) fn produce(&mut self, queues: &mut TickQueues) -> KernelResult<()> {
+        let definition = Arc::clone(&self.business.definition);
         for (enterprise, recipe, planned) in std::mem::take(&mut queues.production) {
-            let (inputs, outputs, staff, duration) =
-                self.business.planned_recipe(enterprise, recipe, planned)?;
+            self.business.planned_recipe(enterprise, recipe, planned)?;
+            let (inputs, outputs, staff, duration) = &definition.recipes[&recipe];
             let mut batches = planned;
             for (&g, &q) in inputs {
                 if q > 0 {
@@ -117,25 +152,25 @@ impl State {
             }
             let workers = amount(*staff, batches)?;
             let due = self.tick.checked_add(*duration).ok_or("完工时间溢出")?;
-            let terms = StartedRecipe {
-                outputs: outputs.clone(),
-                workers: *staff,
-                duration: *duration,
-            };
-            self.inventory_change(enterprise, inputs.clone(), batches, false)?;
-            if terms.duration == 0 {
-                self.inventory_change(enterprise, terms.outputs, batches, true)?;
+            self.inventory_change(enterprise, inputs, batches, false)?;
+            if *duration == 0 {
+                self.inventory_change(enterprise, outputs, batches, true)?;
             } else {
-                self.business.tasks.push(ActiveTask {
-                    task: Task {
-                        enterprise,
-                        recipe,
-                        batches,
-                        workers,
-                        due,
+                let terms = self.business.start_terms(recipe)?;
+                self.business.work.insert(
+                    ActiveTask {
+                        task: Task {
+                            enterprise,
+                            recipe,
+                            batches,
+                            workers,
+                            due,
+                        },
+                        started: Some(terms),
+                        position: 0,
                     },
-                    started: Some(Arc::new(terms)),
-                });
+                    &mut self.business.labor,
+                )?;
             }
         }
         Ok(())

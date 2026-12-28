@@ -4,7 +4,7 @@
 
 这个实验检验 ESE 能否把一笔交易的价格传给生产者，让它据此开工，再把完工的商品交给下一期市场。三组十期的 **30 笔成交**，实际交付量和单价都与独立计算的理论值一致。
 
-[实验程序](cobweb.py) · [独立计算与核对](theory.py) · [逐笔对照表](data/trades.csv) · [复算方法](#复算方法) · [研究目录](../README.md)
+[实验规格](SPEC.md) · [实验程序](cobweb.py) · [独立计算与核对](theory.py) · [逐笔对照表](data/trades.csv) · [复算方法](#复算方法) · [研究目录](../README.md)
 
 ![供需曲线之间的调整路径分别收拢、往复和向外扩张](figures/cobweb.svg)
 
@@ -86,6 +86,8 @@ uv run --locked python -m research.cobweb.cobweb
 ```
 
 默认运行 Python 热替换和 Rust 原生编译。每种方式都做 3 场主实验和 3 场提价检验，共 66 轮、36 笔成交。两种方式的逐轮业务报告、174 条资产流水和含初态的 72 份存档逐项一致。两端结果只统计一次。
+
+[实验程序](cobweb.py)直接核对每轮记录和存档。Python 端传 `reports=True, hashes=False`，原生端传 `--reports on --hashes off`，两端均开启逐轮报告、关闭状态摘要。资产流水另存为 `moves.jsonl`。
 
 程序在 `reports/cobweb/` 下新建目录并打印位置。打开 `trades.csv`，与[随附的 36 笔成交](data/trades.csv)逐行比较。`premium=0` 表示主实验，`premium=2` 表示干预。每行的 `log_file`、`first_line` 和 `last_line` 标明对应流水文件及起止行号。五张图在 `figures/` 下，由[制图程序](figures.py)生成。
 

@@ -36,8 +36,10 @@ def simulate(ticks, **policies):
                           encoding="utf-8")
         mode = "central" if "allocate" in policies else "market"
         policies.update(roster=roster, priority=priority, admit=lambda fill: True)
-        sim = TickRunner(world, policies, mode=mode, runtime="hot", seed=42)
+        sim = TickRunner(world, policies, mode=mode, runtime="hot", seed=42,
+                         reports=False, hashes=False)
         sim.run(ticks)
+        assert sim.completed == ticks
         path = sim.save(ticks, Path(folder) / "end.json")
         return sim, json.loads(path.read_bytes())
 ```
@@ -99,7 +101,7 @@ assert [sim.ledger_of(e)[71]["hold"] for e in (6, 7)] == [3, 1]
 assert [sim.ledger_of(e)[0]["hold"] for e in (6, 7)] == [10, 50]
 ```
 
-此处的 `market` 专为这两张订单编写。多笔配对时要按标的分组，跟踪各单剩余量，检查报价。内核校验完整的拟成交队列后逐笔执行。银行 `admit` 拒绝时跳过该笔，市场不会自动重配。
+此处的 `market` 专为这两张订单编写。试算只能传入本次 `market` 取得的原始挂单视图。多笔配对时要按标的分组，跟踪各单剩余量，检查报价。内核校验完整的拟成交队列后逐笔执行。银行 `admit` 拒绝时跳过该笔，双方挂单余量不变，市场不会自动重配。
 
 ## 3. 工业企业共同决策
 

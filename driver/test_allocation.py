@@ -1,6 +1,8 @@
 from market_fixture import sample_market, switch_engine
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese_driver import kernel, ledger, replay
 from tick_runner import Fill, Listing, RegulateDecl, TickRunner
 
@@ -63,10 +65,9 @@ def test_custom_only_reads_lagged_mi_and_preserves_order(make):
 def test_invalid_plan_aborts_before_admission(make, bad):
     allocate = direct(*bad) if isinstance(bad, list) else lambda: bad
     r = make(allocate=allocate, admit=forbidden, decide=forbidden)
-    before = r.engine.snapshot()
     with pytest.raises(ValueError):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_switch_releases_only_unfilled_remainder(make, tmp_path):
@@ -154,7 +155,7 @@ def test_custom_fills_use_queues_and_preserve_same_kind_order():
         seen.append((f["good_id"], f["price"]))
         return True
 
-    r = TickRunner(w, dict(allocate=allocate, admit=admit, pricing=forbidden, market=forbidden), mode="central", runtime="hot")
+    r = TickRunner(w, dict(allocate=allocate, admit=admit, pricing=forbidden, market=forbidden), mode="central", runtime="hot", reports=True)
     assert len(r.step()["accepted"]) == 3
     # 跨类别按队列执行；两个商品 Fill 仍保持方案内的相对顺序。
     assert seen == [(71, 5), (71, 6)] and calls == [{71: 1}]
@@ -167,19 +168,17 @@ def test_custom_fills_use_queues_and_preserve_same_kind_order():
 
 def test_custom_invalid_last_job_prevents_all_admission(make):
     r = make(allocate=direct(Fill(3, 4, 71, 1, 5), Fill(3, 4, 1, 1, 1)), admit=forbidden)
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="allocate.*拟成交"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 @pytest.mark.parametrize("term", [None, 0, -1, True, 1.5, 2**32, 2**32-1])
 def test_invalid_final_cash_precedes_admit(make, term):
     r = make(allocate=direct(Fill(3, 4, 71, 1, 5), Fill(3, 4, 0, 1, 5, term)), admit=forbidden)
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="duration|allocate"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_custom_plan_next_tick_and_three_kinds():
@@ -207,7 +206,7 @@ def test_custom_plan_next_tick_and_three_kinds():
         return True
 
     r = TickRunner(w, dict(allocate=allocate, decide=forbidden, admit=admit, pricing=forbidden,
-                           lending=forbidden, market=forbidden), mode="central", runtime="hot")
+                           lending=forbidden, market=forbidden), mode="central", runtime="hot", reports=True)
     assert len(r.step()["accepted"]) == 3
     assert r.ledger_of(4)[71]["hold"] == 2 and r.ledger_of(4)[0]["hold"] == 20
     assert 72 not in r.ledger_of(4)

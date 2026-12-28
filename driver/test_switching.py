@@ -1,5 +1,6 @@
 """场景 4。切换信号仅走内核测试入口，热替换使用现有 mount。"""
 import pytest
+from failure_fixture import assert_failed
 
 from ese_driver import decide, kernel
 from market_fixture import sample_market, switch_engine
@@ -44,7 +45,7 @@ def test_both_directions_immediate_activation_and_schedule(central, clear):
 
     market = dict(market=sample_market, decide=group)
     custom = dict(allocate=allocate)
-    r = TickRunner(model(), market if central else custom, mode="market" if central else "central", runtime="hot")
+    r = TickRunner(model(), market if central else custom, mode="market" if central else "central", runtime="hot", reports=True)
     r.step()
     target = dict(custom if central else market, admit=lambda f: approvals.append(f["price"]) or True)
     switch_engine(r, target, "2", central=central, clear=clear)
@@ -92,7 +93,7 @@ def test_restore_after_switch_keeps_processed_schedule_once(central, clear, tmp_
     switch_engine(r, target, "2", central=central, clear=clear)
     r.step()
     saved = r.save(2, tmp_path / "switched")
-    r = TickRunner.load(saved, target, version="2")
+    r = TickRunner.load(saved, target, version="2", reports=True)
     assert r.engine.snapshot().encode() == saved.read_bytes()
     assert r.policy.custom == central and not state(r)["book"]["orders"]
     assert state(r)["schedule"]["requests"] == {}
@@ -304,7 +305,7 @@ def test_market_with_inactive_allocate_restores_in_saved_mode(tmp_path):
     assert not state(loaded).get("custom")
 
 
-def test_failed_tick_retries_both_cancellations_and_retains_third_row():
+def test_saved_tick_replays_both_cancellations_and_retains_third_row(tmp_path):
     calls, attempts = [], []
 
     def seed(plan):
@@ -328,10 +329,11 @@ def test_failed_tick_retries_both_cancellations_and_retains_third_row():
     r = TickRunner(model(), dict(allocate=lambda: seed(kernel.plan)[1]), mode="central", runtime="hot")
     r.step()
     switch_engine(r, dict(decide=separate, market=sample_market, admit=admit), "2", central=False)
-    before = r.engine.snapshot()
+    saved = r.save(1, tmp_path / "switched")
     with pytest.raises(RuntimeError, match="准入异常"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
+    r = TickRunner.load(saved, r.policy.functions, version="2")
     r.step()
     assert sorted(calls[:2]) == sorted(calls[2:]) == [3, 4]
     assert attempts == [2, 2, 3]

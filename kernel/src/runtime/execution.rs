@@ -76,13 +76,18 @@ impl State {
                     continue;
                 }
                 self.record_fill(&f, 0)?;
-                accepted.push(Accepted::Special(f));
+                if self.detailed() {
+                    accepted.push(Accepted::Special(f));
+                }
             } else {
                 let gross = self.gross(f.qty, f.price)?;
                 if self.hold(f.seller_id, f.good_id) < f.qty || self.hold(f.buyer_id, 0) < gross {
                     continue;
                 }
-                accepted.push(Accepted::Goods(self.trade(&f, gross)?));
+                let receipt = self.trade(&f, gross)?;
+                if self.detailed() {
+                    accepted.push(Accepted::Goods(receipt));
+                }
                 self.record_fill(&f, gross)?;
             }
             for id in f.listings() {
@@ -148,10 +153,12 @@ impl State {
             let goods = stage(policy, "goods", || {
                 self.transactions(policy, mem::take(&mut queues.goods))
             })?;
+            policy.phase("P3.4");
             let cleared = stage(policy, "delivery", || self.clear(policy))?;
             let result = worker.map(|worker| worker.join().unwrap());
             #[cfg(test)]
             let result = result.or_else(|| local.map(|task| task()));
+            policy.phase("P3.3");
             let labor_result = result.transpose()?.unwrap_or_default();
             Ok::<_, P::Error>((loans, goods, cleared, labor_result))
         })?;
@@ -175,8 +182,11 @@ impl State {
         if !self.custom {
             self.sample_book(true)?;
         }
-        accepted.extend(hires);
-        accepted.extend(goods);
+        if self.detailed() {
+            accepted.extend(hires);
+            accepted.extend(goods);
+        }
+        policy.phase("P3.5");
         stage(policy, "production", || self.produce(queues))?;
         Ok(Execution {
             accepted,

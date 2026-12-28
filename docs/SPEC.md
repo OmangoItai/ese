@@ -50,12 +50,14 @@ strategies = {
     "admit": lambda fill: True,
     "kind": str,
 }
-report = run(mode="market", runtime="hot", world=world, strategies=strategies, seed=42, ticks=2)
+report = run(mode="market", runtime="hot", world=world, strategies=strategies,
+             seed=42, ticks=2, hashes=True)
 assert report["ticks"] == 2 and report["replay_match"] is None
+assert len(report["state_hash"]) == 3
 print(report["fingerprint"], report["replay_match"])
 ```
 
-未开启流水时，第二个输出为 `None`。主体通过 `plan` 提交挂单，`market` 决定配对、数量和价格，`admit` 决定是否放行。
+本例用 `hashes=True` 计算初态及两次轮末的摘要，打印运行指纹。未开启流水时，第二个输出为 `None`。主体通过 `plan` 提交挂单，`market` 决定配对、数量和价格，`admit` 决定是否放行。
 
 ## 2. 配置与续跑
 
@@ -64,32 +66,46 @@ print(report["fingerprint"], report["replay_match"])
 | `mode`、`runtime` | 新建时必填，分别选 `market` 或 `central`、`hot` 或 `compiled`。`TickRunner` 只支持 `hot` |
 | `world` | 传 `built.world`、完整字典，或仅传 `{"path": "worlds/initial.bin"}`。文件加载时不能再覆盖定义 |
 | `strategies` | 热替换传策略配置，原生运行传 `build_native` 返回的 `Path`。热替换时 `decide` 可按主体 ID 或主体标签指定 |
-| `seed`、`ticks` | 随机种子与执行轮数。`ticks` 是非负整数，0 轮只生成初始状态摘要 |
-| `log` | 默认 `False`。开启时传 JSONL 路径并提供 `strategies["kind"]`，不能用 `True` 代替路径 |
+| `seed`、`ticks` | 随机种子（`u64`）与最多执行的轮数（`u32`）。0 轮不执行业务，开启摘要时只计算初态 |
+| `hashes=None`、`reports=None` | 分别控制状态摘要和逐轮报告，可独立传 `True` 或 `False`。省略时按实际内核构建取值，Debug 默认开，Release 默认关 |
+| `report_log=None` | 传 JSONL 路径后开启报告，每完成一轮追加一行，不在内存中积累明细。不能同时传 `reports=False` |
+| `checkpoint_every=0`、`checkpoint=None` | 周期为非负整数（`u32`），0 关闭。正数须指定存档路径，每完成一个能被周期整除的绝对轮次就替换该文件 |
+| `log` | 默认 `False`。开启时传资产流水 JSONL 路径，不能用 `True` 代替。热替换须提供 `strategies["kind"]`，编译策略须定义 `kind(template)` |
 | `default_log` | 可选的借款违约 JSONL 路径，须与资产流水分开，无需提供 `kind` |
 | `version`、`check` | 策略版本默认 `"1"`。`check` 是保留的兼容参数，自动核账由[构建模式](design/kernel/kernel-invariants.md)决定 |
+
+两种运行方式都接受上述输出选项。`TickRunner` 和 `TickRunner.load` 也按本次传入的选项输出，存档不保留这些设置。输入文件、各类日志、周期档与其他存档须分别使用不同文件。原生程序的 `--log` 对应 `report_log`，`--moves` 对应 `log`，详见[运行选项](design/interfaces.md#11-运行选项)。
 
 示例中的 `goods` 按 (商品 ID, 标签 ID 列表, 运输轮数) 填写，`holdings` 按 (主体 ID, 商品 ID, 数量) 填写。商品 ID 0 表示现金，1 表示劳动力，一般商品从 2 起。直接声明时把家庭现金只写在 `households[id] = (人口, 整户存款)`，重复写入 `holdings` 会报错。传入定点存储整数。金额、工资、商品数量和单价使用 `precision`，每轮利率使用 `rate_precision`。人数、倍数和轮次不缩放。
 
 载入文件时沿用文件中的精度、机构 ID、主体登记和全部一般商品的初始单价。世界文件版本为 9，旧文件须用原始声明重新生成。直接构造时 `entity_kinds` 的下标即主体 ID，登记须与两家机构及家庭、企业明细一一对应。
 
-**逐轮运行**。`runner.tick` 是下一轮编号。执行第 1 轮后，`save(1, path)` 保存该轮末状态。示例沿用相同版本和策略。更换策略、版本或运行方式后，可以加载能解码且通过恢复校验的旧档，仍须提供当前模式所需的入口。示例使用临时目录，长期保存时换成自己的新路径。
+**逐轮运行**。`runner.tick` 是下一轮编号，`runner.completed` 是本实例已完成的轮数。下面手动保存第 1 轮末状态，读档后只执行一轮就到达第 2 轮末，触发周期存档。示例使用临时目录，长期保存时换成自己的新路径。
 
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 with TemporaryDirectory() as folder:
-    runner = TickRunner(world, strategies, mode="market", runtime="hot", seed=42)
-    runner.step()
+    runner = TickRunner(world, strategies, mode="market", runtime="hot", seed=42,
+                        reports=False, hashes=False)
+    first = runner.step()
+    assert first == {"tick": 1}
     path = runner.save(1, Path(folder) / "after-1.json")
-    resumed = TickRunner.load(path, strategies, version="1")
-    resumed.run(1)
+    latest = Path(folder) / "latest.json"
+    resumed = TickRunner.load(path, strategies, version="1", reports=False, hashes=True,
+                              checkpoint_every=2, checkpoint=latest)
+    details = resumed.run(1)
+    assert details == []
+    assert resumed.completed == 1 and resumed.tick == 3
+    assert len(resumed.state_hash) == 2 and latest.is_file()
     assert resumed.ledger_of(3)[0]["hold"] == 20
     assert resumed.ledger_of(4)[71]["hold"] == 2
 ```
 
-继续执行用 `run(n)`。当前驱动也支持 `TickRunner.resume(path, T, strategies)`，其中 `T` 为目标轮次。新建运行器显式指定 `runtime="hot"` 和初始经济模式。默认市场用 `mode="market"`，中央计划用 `mode="central"`。恢复时沿用存档模式。
+`runner.step()` 成功时返回含 `tick` 的字典，开启报告时另含本轮明细。`runner.run(n)` 继续执行至多 n 轮，仅在内存中保留报告时返回本次的逐轮明细列表。关闭报告或指定 `report_log` 时返回 `[]`。也可用 `TickRunner.resume(path, T, strategies)` 续跑到目标轮次 T。恢复时沿用存档模式。更换策略、版本或运行方式后，可以加载通过校验的旧档，仍须提供当前模式所需的入口。
+
+**失败后重放**。进入轮次后出错，运行即停止，错误信息给出轮次、阶段和原因。热替换抛出异常，失败实例不能继续运行或保存。原生程序写入标准错误并以非零状态退出。用 `TickRunner.load` 或原生程序的 `--load` 从最近的有效存档另起一次运行。没有存档时，从初始世界用相同种子重跑。已有日志不会自动截断，重放时可另选新路径。
 
 ### 轮界热替换
 
@@ -105,11 +121,11 @@ with TemporaryDirectory() as folder:
 
 - 每轮撤单、登记后调用一次无参 `market()`。通过 `kernel.orders.goods`、`kernel.orders.loans` 和 `kernel.orders.labor` 读三组有效挂单，空组为 `()`。字段见[三类订单的只读视图](design/kernel/kernel-state.md#三类订单的只读视图)。七个宏观入口可读 `kernel.tick`、`kernel.mi`、`kernel.gi`、`kernel.gov`、`kernel.good`、`kernel.orders` 和全局五队列 `kernel.plan`。仅 `allocate()` 可写全局计划。各阶段的读取时点见[决策通道](design/kernel/kernel-policy.md#52-决策通道)。
 - 按相同分类返回三组有序 `Fill`，无拟成交的组返回空序列。用 `ask_order` 和 `bid_order` 指定卖单和买单 ID。每笔填写最终 `price`，借贷另填买单的 `duration`，由同一卖单满足整张买单。
-- 内核按 [§4.1](design/kernel/kernel-market.md) 校验整份结果，保留各组顺序，商品可跨标的交错。不会补配、重新定价或冻结库存。非法返回或策略异常使整轮回滚。
+- 内核按 [§4.1](design/kernel/kernel-market.md) 校验整份结果，保留各组顺序，商品可跨标的交错。不会补配、重新定价或冻结库存。非法返回或策略异常会终止运行，整批拟成交均不入队。
 
 市场可以直接给价，也可以把本次收到的原始挂单按买方、卖方顺序传给 `kernel.pricing(buy_order, sell_order)` 或 `kernel.lending(buy_order, sell_order)`。结果为存储整数或 `None`。比例函数通过 `strategies` 的同名键挂载，未配置时取交集中点，详见 [Python 定价与定息](design/python-policy.md)。
 
-`admit(fill)` 逐笔审批市场拟成交和直接安排的商品交易。直接借贷、雇佣免审。内核仍逐笔检查资源，成功时才记账并扣减适用的挂单余量。
+`admit(fill)` 逐笔审批市场拟成交和直接安排的商品交易。参数只读，返回 `True` 放行，`False` 跳过该笔。直接借贷、雇佣免审。内核仍逐笔检查资源，成功时才记账并扣减适用的挂单余量。
 
 ### 公开行情
 
@@ -208,7 +224,7 @@ assert runner.ledger_of(4)[71]["hold"] == 2
 
 `decide` 须返回 `(plan, next_tick)`，没有修改时也一样。`plan` 必须是本次收到的对象，仅在本次调用中有效。`next_tick` 是正整数间隔。各作用域第 1 轮首次决策，下次调用轮次为 `kernel.tick + next_tick`，结果须在 `u32` 范围内。上例第 31 轮才再次决策，期间已排指令照常执行，政府、银行和默认市场仍按各自阶段运行。
 
-中央计划只调用到期的无参 `allocate()`，经 `kernel.plan` 查改并直接返回正整数间隔，可对全社会安排五类直接指令，不提供各主体的 `self`。该模式不调用主体决策，不允许挂撤单，也不撮合。任一策略返回非法计划或间隔时整轮回滚。
+中央计划只调用到期的无参 `allocate()`，经 `kernel.plan` 查改并直接返回正整数间隔，可对全社会安排五类直接指令，不提供各主体的 `self`。该模式不调用主体决策，不允许挂撤单，也不撮合。任一策略返回非法计划或间隔时终止运行。
 
 沿用第 1 节的世界和[标签挂载](#按主体标签挂载决策)中的 `decide` 导入。下例增设两家企业。第 1 轮给企业 6 安排第 8 轮生产，第 2 轮把计划倍数从 2 改为 3。下标 `[8]` 始终指第 8 轮。
 
@@ -238,7 +254,7 @@ assert factory_runner.ledger_of(6)[71]["hold"] == 3
 - 借贷、商品、雇佣分别用 `loans`、`goods`、`employment` 追加 `Fill`。裁员用 `layoffs` 填写 `entity_id`、`count`。生产用 `production`。整份计划校验通过才提交，余额、员工等资源在执行时检查。
 - 默认市场用 `loan_orders`、`goods_orders`、`labor_orders` 分别追加 `Listing`。登记前用 `delete` 删除请求。登记后用 `plan.cancels[t].add(entity_id=6, order_id=order_id)` 安排在第 `t` 轮撤销该订单的剩余数量。
 
-`runner.step()["layoffs"]` 按指令顺序返回裁员记录。每项含企业 `entity_id`、请求人数 `requested` 和实际人数 `actual`。每次最多裁减当时未被在制任务占用的人数，实际为零也记录。差额不结转，裁员记录不写入资产流水。
+用 `reports=True` 开启报告后，`runner.step()["layoffs"]` 按指令顺序返回裁员记录。每项含企业 `entity_id`、请求人数 `requested` 和实际人数 `actual`。每次最多裁减当时未被在制任务占用的人数，实际为零也记录。差额不结转，裁员记录不写入资产流水。
 
 破产裁决生效后，涉及该企业的当轮及未来指令、挂单和挂撤单请求失效。已有交付、债权债务、在制任务及工资按[持续履约规则](design/kernel/kernel-business.md#48-破产裁决与持续履约)处理。
 
@@ -252,7 +268,7 @@ assert factory_runner.ledger_of(6)[71]["hold"] == 3
 
 `kernel.mode` 与 `runner.mode` 表示当前生效模式。两种策略可以同时挂载。在宏或手动中断中调用 `kernel.switch("central", pending="keep")` 会立即切到中央计划。宏观策略请求 `kernel.switch("market", pending="cancel")` 则在下一轮 P0 生效，早于手动中断和宏。主体策略不能切换。
 
-`keep` 保留待执行的五队列，`cancel` 清空。切入中央计划同时撤销市场余单及挂撤请求。同一生效轮次的相同请求只处理一次，冲突或业务失败时回到 P0 前。待生效请求随轮末存档保存。分域热替换也可用 `runner.mount(strategies, "2", pending="keep")`，只改变受影响作用域。
+`keep` 保留待执行的五队列，`cancel` 清空。切入中央计划同时撤销市场余单及挂撤请求。同一生效轮次的相同请求只处理一次，轮内请求冲突或业务失败时终止运行。待生效请求随轮末存档保存。分域热替换也可用 `runner.mount(strategies, "2", pending="keep")`，只改变受影响作用域。
 
 ### 轮前中断与终止
 
@@ -271,10 +287,11 @@ def finish():
     assert kernel.gov["limit"] == 8
 
 controlled = TickRunner(world, strategies, mode="market", runtime="hot", macros=[inspect_rules, finish])
-assert len(controlled.run(10)) == 3 and controlled.terminated
+controlled.run(10)
+assert controlled.completed == 3 and controlled.terminated
 ```
 
-- `runner.interrupt()` 请求在下一个轮界暂停，同轮重复请求合并。宏内调用 `kernel.run()` 会在函数返回后继续剩余宏。未调用时 `step()` 返回 `None`，`run(n)` 仅返回已完成的报告。暂停后用 `runner.step()`、`runner.run(n)` 或 `kernel.run()` 继续。
+- `runner.interrupt()` 请求在下一个轮界暂停，同轮重复请求合并。宏内调用 `kernel.run()` 会在函数返回后继续剩余宏。未调用时 `step()` 返回 `None`，该轮不计入完成轮数，也不触发周期存档。暂停后用 `runner.step()`、`runner.run(n)` 或 `kernel.run()` 继续。
 - `kernel.state` 和暂停时的 `runner.state` 提供完整存档结构，账格、排程、政策等均可编辑。字典中序列化的 ID 和轮次键为字符串。用户负责维护关联和守恒。
 - `runner.mount(macros=[...])` 整组替换宏，省略保留，空列表卸载。已暂停的一轮继续原列表。通过 `on_terminate=路径` 启用终止存档，终止轮没有业务流水。
 
@@ -303,11 +320,11 @@ with TemporaryDirectory() as folder:
     assert original.read_bytes() == previous
 ```
 
-轮前存档包含已完成轮次、控制轮次、下一条宏的位置、已处理的切换、工作状态和回滚状态。加载时不调用策略或宏，继续运行从保存位置开始。恢复时检查存档结构、内核约束和当前模式的必需入口。已提交计划按原顺序执行，成员相同的作用域保留下次调用轮次，新域在首次可决策轮调用。策略版本或宏列表变化本身不阻止续跑。
+轮前存档包含已完成轮次、控制轮次、下一条宏的位置、已处理的切换和当前工作状态。旧档中的 `before` 字段在加载时忽略。加载时不调用策略或宏，继续运行从保存位置开始。恢复时检查存档结构、内核约束和当前模式的必需入口。已提交计划按原顺序执行，成员相同的作用域保留下次调用轮次，新域在首次可决策轮调用。策略版本或宏列表变化本身不阻止续跑。
 
 ### 破产裁决与持续清算
 
-银行每轮在偿债、判定违约后调用 `declare_bankruptcy(cases)`。返回 `(new_ids, actions)`，先按顺序裁决新增破产，再按顺序处理处置。旧策略仅返回企业 ID 序列时，处置为空。仍在清算的企业会再次出现在 `cases` 中，新裁决须排除 `bankrupt` 为真的企业。
+挂载 `declare_bankruptcy(cases)` 后，内核每轮在偿债、判定违约后调用该入口。返回 `(new_ids, actions)`，先按顺序裁决新增破产，再按顺序处理处置。旧策略仅返回企业 ID 序列时，处置为空。仍在清算的企业会再次出现在 `cases` 中，新裁决须排除 `bankrupt` 为真的企业。未挂载时跳过裁决与处置，既有履约和结案检查照常进行。
 
 `cases[e]` 是只读映射，含本次偿债后的 `cash`、`inventory`、`debts`、`claims`、`pending_orders`、`production`、`employed`、`accrued_wages` 和 `bankrupt`。债务和债权按整数 ID 查双方、到期轮、未偿额及是否工资，在途按订单 ID 查。此时 `kernel.gi` 仍对应上轮末。
 
@@ -333,7 +350,7 @@ assert liquidation.ledger_of(2)[0]["hold"] == 20
 assert liquidation.ledger_of(4)[71]["hold"] == 2
 ```
 
-实物抵债用 `SettleInKind(e, debt_id, good_id, qty, amount)`，核销用 `WriteOff(e, debt_id, amount)`，整笔转让债权用 `AssignClaim(e, recipient_id, debt_id)`。现金还款仍只通过 `order_debts` 执行。拍卖占用本轮可安排的库存，须经准入、资源检查和计税，跳过后不自动重拍。其余处置不产生市场成交。详见[持续清算与终止](design/kernel/kernel-business.md#持续清算与终止)。
+实物抵债用 `SettleInKind(e, debt_id, good_id, qty, amount)`，核销用 `WriteOff(e, debt_id, amount)`，整笔转让债权用 `AssignClaim(e, recipient_id, debt_id)`。现金还款在统一偿债阶段执行。未挂载 `order_debts` 时按债务 ID 升序逐笔尽付。拍卖占用本轮可安排的库存，须经准入、资源检查和计税，跳过后不自动重拍。其余处置不产生市场成交。详见[持续清算与终止](design/kernel/kernel-business.md#持续清算与终止)。
 
 ## 3. 流水与报告
 
@@ -348,7 +365,7 @@ assert liquidation.ledger_of(4)[71]["hold"] == 2
 
 从起始快照和本次追加的起始字节偏移重放，逐格比较末态余额。流水只重建账格，完整续跑使用存档。
 
-沿用第 1 节的世界和策略，只把税率改成 10% 并开启流水。该策略用 `kind=str` 原样记录[搬运模板名](design/kernel/encoding.md#3-资产流水与结果)。先把两件商品和 20 货款转为在途，政府当轮收到 2，次轮交货并支付净额 18。
+沿用第 1 节的世界和策略，把税率改成 10%，将资产流水和逐轮报告分别写入文件。该策略用 `kind=str` 原样记录[搬运模板名](design/kernel/encoding.md#3-资产流水与结果)。先把两件商品和 20 货款转为在途，政府当轮收到 2，次轮交货并支付净额 18。
 
 ```python
 import json
@@ -357,8 +374,14 @@ from tempfile import TemporaryDirectory
 
 with TemporaryDirectory() as folder:
     log = Path(folder) / "moves.jsonl"
+    stream = Path(folder) / "reports.jsonl"
     taxed = run(world=dict(world, tax_ratio=(1, 10)), strategies=strategies,
-                runtime="hot", mode="market", seed=42, ticks=2, log=log)
+                runtime="hot", mode="market", seed=42, ticks=2, log=log,
+                hashes=False, report_log=stream)
+    assert taxed["state_hash"] == [] and taxed["fingerprint"] is None
+    assert taxed["reports"] == [] and taxed["defaults"] == []
+    lines = stream.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["tick"] for line in lines] == [1, 2]
     moves = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     assert taxed["replay_match"] is True
     assert [(m["tick"], m["seq"], m["kind"], m["good_id"], m["qty"]) for m in moves] == [
@@ -370,20 +393,22 @@ with TemporaryDirectory() as folder:
     ]
 ```
 
-**[借款违约事件](design/kernel/kernel-business.md#借款违约)** 在原到期轮偿债后按笔判定，整轮提交后追加到 `runner.defaults`。每笔含 `tick`、`debt_id`、`creditor_id`、`debtor_id`、`default_amount`，金额为该笔未偿余额。欠薪不记，补付不撤销。传 `default_log="defaults.jsonl"` 可另存为每笔一行的文件。事件不进入存档或资产流水，恢复时可指定同一路径继续追加，不读取或补发历史事件。
+**[借款违约事件](design/kernel/kernel-business.md#借款违约)** 在原到期轮偿债后按笔判定。每笔含 `tick`、`debt_id`、`creditor_id`、`debtor_id`、`default_amount`，金额为该笔未偿余额。欠薪不记，补付不撤销。仅在内存中保留逐轮报告时，整轮提交后才追加到 `runner.defaults`。传 `default_log="defaults.jsonl"` 可单独记录每笔事件，每行一笔，关闭报告时也可使用。事件不进入存档或资产流水，恢复时可指定同一路径继续追加，不读取或补发历史事件。
 
 | `run` 报告字段 | 读取方法 |
 |---|---|
-| `seed`、`ticks` | 本次种子和执行轮数 |
-| `state_hash` | 从初始快照到第 T 轮共 T+1 个 SHA-256 摘要，按原始快照字符串的 UTF-8 字节计算，以十六进制显示 |
-| `fingerprint` | 按轮次拼接上述摘要的原始字节，再取 SHA-256，输出十六进制 |
+| `seed`、`ticks` | 本次种子和实际完成轮数 |
+| `state_hash` | 开启摘要时，起始快照和每个完成轮次各有一个 SHA-256 摘要，按原始快照字符串的 UTF-8 字节计算，以十六进制显示。关闭时为 `[]` |
+| `fingerprint` | 按轮次拼接上述摘要的原始字节，再取 SHA-256，输出十六进制。关闭摘要时为 `None` |
 | `replay_match` | 本次流水两次重放结果均与实际末态账格相同时为 `True`，不一致为 `False`，未开启为 `None` |
-| `defaults` | 本次运行提交的借款违约事件列表 |
-| `bankrupt` | 按破产企业 ID 列出现金 `cash`、库存 `inventory` 和未偿债务 `outstanding` |
+| `reports` | 按完成顺序列出逐轮明细。每项含 `step()` 的详细字段以及 `moves` 和 `defaults`。关闭报告或指定 `report_log` 时为 `[]` |
+| `defaults` | 本次运行提交的借款违约事件列表。关闭报告或指定 `report_log` 时为 `[]` |
+| `bankrupt` | 按破产企业 ID 列出末态现金 `cash`、库存 `inventory` 和未偿债务 `outstanding`，关闭报告时仍返回 |
+| `status`、`tick`、`mode` | 仅原生程序返回，分别表示运行状态、下一轮编号和当前经济模式 |
 
 ## 4. 对照实验
 
-固定世界和轮数，只替换一个策略入口。每组使用相同的种子序列，至少两个不同种子。按组名和种子顺序读取报告。
+固定世界和轮数，只替换一个策略入口。每组使用相同的种子序列，至少两个不同种子。`experiment` 在热替换和编译运行中都开启状态摘要和逐轮报告。按组名和种子顺序读取报告。
 
 ```python
 groups = experiment(

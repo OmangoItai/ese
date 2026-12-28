@@ -181,7 +181,7 @@ def run_period(root: Path, name: str, group: str, seed: int):
     )
     runner = TickRunner(
         world.build().world, strategies, mode="market", runtime="hot",
-        seed=seed, log=folder / "moves.jsonl",
+        seed=seed, log=folder / "moves.jsonl", reports=True, hashes=False,
     )
     ticks = auction.play(runner)
 

@@ -3,6 +3,7 @@ use crate::{
     error,
     policy::Native,
     runtime::{State, TickReport},
+    values::Value,
     views, Cell, Context, Json, Options, Program, Res, HOLD, STATE_NAMES,
 };
 use serde::{Deserialize, Serialize};
@@ -55,8 +56,9 @@ impl Journal {
             let kind = program.invoke(
                 &mut Context::new(&policy, "kind"),
                 "kind",
-                vec![json!(m.template)],
+                vec![Value::str(m.template)],
             )?;
+            let kind = crate::json_value(&kind)?;
             let row = AssetRow {
                 tick: report.tick,
                 seq,
@@ -122,7 +124,9 @@ pub(crate) struct Reports {
     reports: Vec<Json>,
     seed: u64,
     hashes: Vec<String>,
-    fingerprint: Sha256,
+    detailed: bool,
+    ticks: u32,
+    fingerprint: Option<Sha256>,
 }
 
 impl Reports {
@@ -175,18 +179,23 @@ impl Reports {
             seed: state.seed(),
             reports: Vec::new(),
             hashes: Vec::new(),
-            fingerprint: Sha256::new(),
+            fingerprint: options.hash_enabled().then(Sha256::new),
+            ticks: 0,
+            detailed: options.detailed(),
         };
         result.hash(state)?;
         Ok(result)
     }
 
     fn hash(&mut self, state: &State) -> Res<()> {
+        let Some(fingerprint) = self.fingerprint.as_mut() else {
+            return Ok(());
+        };
         // Same serialization as State::snapshot, without retaining every snapshot.
         let mut hash = Sha256::new();
         serde_json::to_writer(&mut hash, state).map_err(error)?;
         let digest = hash.finalize();
-        self.fingerprint.update(digest);
+        fingerprint.update(digest);
         self.hashes.push(format!("{digest:x}"));
         Ok(())
     }
@@ -202,11 +211,16 @@ impl Reports {
                 writeln!(file).map_err(error)?;
             }
         }
+        self.ticks += 1;
+        if !self.detailed {
+            return Ok(());
+        }
         let report = views::report(tick);
         if let Some(file) = &mut self.log {
             writeln!(file, "{report}").map_err(error)?;
+        } else {
+            self.reports.push(report);
         }
-        self.reports.push(report);
         Ok(())
     }
 
@@ -236,11 +250,14 @@ impl Reports {
                 "cash":ledger.balance(Cell::new(e, 0, HOLD)), "inventory":inventory, "outstanding":outstanding
             });
         }
-        Ok(json!({
+        let mut result = json!({
             "status":status, "tick":state.tick(), "mode":if central {"central"} else {"market"},
-            "seed":self.seed, "ticks":self.reports.len(), "reports":self.reports,
-            "defaults":defaults, "bankrupt":bankrupt, "replay_match":replay,
-            "state_hash":self.hashes, "fingerprint":format!("{:x}", self.fingerprint.finalize())
-        }))
+            "seed":self.seed, "ticks":self.ticks, "defaults":defaults, "replay_match":replay,
+            "fingerprint":self.fingerprint.map(|h| format!("{:x}", h.finalize()))
+        });
+        result["reports"] = Json::Array(self.reports);
+        result["bankrupt"] = bankrupt;
+        result["state_hash"] = Json::Array(self.hashes.into_iter().map(Json::String).collect());
+        Ok(result)
     }
 }

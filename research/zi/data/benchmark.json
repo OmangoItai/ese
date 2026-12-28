@@ -1,0 +1,11 @@
+{
+  "case": "D-ZI-C-1",
+  "ticks": 224429,
+  "trades": 18,
+  "moves": 72,
+  "python": "3.12.11",
+  "rustc": "rustc 1.87.0 (17067e9ac 2025-05-09)",
+  "build_seconds": 67.94691549998242,
+  "rust_seconds": 55.476406500005396,
+  "python_seconds": 153.20013660000404
+}

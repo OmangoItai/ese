@@ -4,7 +4,7 @@
 
 这项实验用 ESE 的 Loader 复现列昂惕夫的两部门算例。给定家庭需求和生产配方，Loader 能算出两个部门为满足这些需求各要生产多少。知道总产量后，我们还能算出生产造成的污染。
 
-[实验代码](leontief.py) · [独立解](theory.py) · [15 项结果对照](data/summary.csv) · [复算方法](#复算方法) · [研究目录](../README.md)
+[实验规格](SPEC.md) · [实验代码](leontief.py) · [独立解](theory.py) · [15 项结果对照](data/summary.csv) · [复算方法](#复算方法) · [研究目录](../README.md)
 
 ## 从家庭需求反推生产规模
 

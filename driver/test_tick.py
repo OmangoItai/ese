@@ -2,6 +2,7 @@ from collections import Counter
 
 from market_fixture import sample_market
 import pytest
+from failure_fixture import assert_failed
 from tick_runner import Listing, RegulateDecl
 
 
@@ -54,10 +55,9 @@ def test_past_clears_before_decision(make):
 ])
 def test_invalid_declarations_are_atomic(make, bad):
     r = make(decide=lambda c, plan: bad)
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="plan"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 @pytest.mark.parametrize("bad", [
@@ -75,10 +75,9 @@ def test_invalid_market_request_is_atomic(make, bad):
         return plan, 1
 
     r = make(decide=decide)
-    before = r.engine.snapshot()
     with pytest.raises((ValueError, TypeError)):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 @pytest.mark.parametrize("bad", [{"listings":[]},{"cancels":[]},{"verdict":True},
@@ -92,7 +91,7 @@ def test_invalid_due_permutation(make):
     r = make(order_due=lambda ids: [99,99])
     with pytest.raises(ValueError):
         r.step()
-    assert r.tick == 1
+    assert_failed(r)
 
 
 def test_expiry_before_decision(make):

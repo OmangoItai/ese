@@ -56,7 +56,9 @@ pub enum Value {
     Tuple(Vec<Value>),
     List(Rc<RefCell<Vec<Value>>>),
     Map(Rc<RefCell<Vec<(Value, Value)>>>),
-    View(Vec<(Value, Value)>),
+    View(Rc<[(Value, Value)]>),
+    // Only the host creates this variant, from maps already sorted by ID.
+    Indexed(Rc<[(Value, Value)]>),
     Published(Reader),
     // Indexing and iteration retain the price mapping. Attributes expose all three markets.
     Market {
@@ -181,7 +183,7 @@ impl Value {
             Self::Tuple(x) => !x.is_empty(),
             Self::List(x) => !x.borrow().is_empty(),
             Self::Map(x) => !x.borrow().is_empty(),
-            Self::View(x) => !x.is_empty(),
+            Self::View(x) | Self::Indexed(x) => !x.is_empty(),
             Self::Published(r) => r.0.length()? != 0,
             Self::Market { prices, .. } => return prices.truth(),
             Self::Array(_) => return Err("数组条件必须为单一布尔值".into()),
@@ -191,7 +193,7 @@ impl Value {
     pub fn entries(&self) -> Result<Vec<(Value, Value)>, String> {
         match self {
             Self::Map(m) => Ok(m.borrow().clone()),
-            Self::View(m) => Ok(m.clone()),
+            Self::View(m) | Self::Indexed(m) => Ok(m.to_vec()),
             Self::Market { prices, .. } => prices.entries(),
             _ => Err("需要映射".into()),
         }
@@ -201,7 +203,8 @@ impl Value {
             Self::Str(s) => s.chars().map(|x| Self::Str(x.to_string())).collect(),
             Self::Tuple(v) => v.clone(),
             Self::List(v) => v.borrow().clone(),
-            Self::Map(_) | Self::View(_) => self.entries()?.into_iter().map(|(k, _)| k).collect(),
+            Self::Map(m) => m.borrow().iter().map(|(k, _)| k.clone()).collect(),
+            Self::View(m) | Self::Indexed(m) => m.iter().map(|(k, _)| k.clone()).collect(),
             Self::Published(r) => r.0.keys()?,
             Self::Market { prices, .. } => prices.items()?,
             Self::Array(a) => (0..a.shape[0])
@@ -260,8 +263,24 @@ impl Value {
             }
             Self::Map(m) => lookup(&m.borrow(), key),
             Self::View(m) => lookup(m, key),
+            Self::Indexed(m) => {
+                let id = key.integer()?;
+                m.binary_search_by_key(&id, |(k, _)| match k {
+                    Self::Int(i) => *i,
+                    _ => unreachable!(),
+                })
+                .map(|i| m[i].1.clone())
+                .map_err(|_| format!("找不到键 {key:?}"))
+            }
             Self::Published(r) => r.0.read(key),
             Self::Market { prices, .. } => prices.get(key),
+            Self::Tuple(v) if matches!(key, Self::Int(_)) => {
+                Ok(v[normalized(v.len(), key.integer()?)?].clone())
+            }
+            Self::List(v) if matches!(key, Self::Int(_)) => {
+                let items = v.borrow();
+                Ok(items[normalized(items.len(), key.integer()?)?].clone())
+            }
             _ => {
                 let values = self.items()?;
                 if let Self::Slice(a, b, d) = key {
@@ -314,7 +333,7 @@ impl Value {
                     .collect::<Result<Vec<_>, _>>()?;
                 format!("[{}]", items.join(","))
             }
-            Self::Map(_) | Self::View(_) => {
+            Self::Map(_) | Self::View(_) | Self::Indexed(_) => {
                 let mut pairs = Vec::new();
                 for (k, v) in self.entries()? {
                     let name = match k {
@@ -458,7 +477,9 @@ pub fn compare(op: &str, a: &Value, b: &Value) -> Result<bool, String> {
         "<=" => ordering(a, b)?.is_le(),
         ">=" => ordering(a, b)?.is_ge(),
         "in" | "not in" => {
-            let has = if let (Value::Str(x), Value::Str(y)) = (a, b) {
+            let has = if matches!(b, Value::Indexed(_)) {
+                b.get(a).is_ok()
+            } else if let (Value::Str(x), Value::Str(y)) = (a, b) {
                 y.contains(x)
             } else {
                 b.items()?.contains(a)
@@ -504,7 +525,7 @@ pub fn builtin(name: &str, mut args: Vec<Value>) -> V {
             List(v) => v.borrow().len(),
             Tuple(v) => v.len(),
             Map(m) => m.borrow().len(),
-            View(m) => m.len(),
+            View(m) | Indexed(m) => m.len(),
             Published(r) => r.0.length()?,
             Market { prices, .. } => return builtin("len", vec![prices.as_ref().clone()]),
             Array(a) => a.shape[0],

@@ -1,8 +1,10 @@
-//! 调用者持有已提交状态，每轮在副本上按直接依赖调度。
+//! 每轮消耗当前状态并按直接依赖调度，仅成功时交回下一轮状态。
 use crate::{ClearingTable, Ledger, OrderBook};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap as Map;
 mod allocation;
+#[cfg(test)]
+pub(crate) mod allocations;
 mod business;
 mod checks;
 mod decision;
@@ -12,6 +14,8 @@ mod information;
 mod noise;
 mod policy;
 mod random;
+#[cfg(test)]
+mod regression;
 mod schedule;
 mod snapshot;
 mod summary;
@@ -19,7 +23,8 @@ mod summary;
 mod tests;
 mod tick;
 use business::Business;
-pub(crate) use business::{BusinessView, Global};
+pub(crate) use business::{BusinessView, Debt, Global, Pay, Task};
+pub(crate) use information::Market;
 pub use policy::Declarations;
 pub(crate) use policy::{
     Decision, DecisionScope, EnterpriseView, Liquidation, OrderView, Policy, Proposal, Submission,
@@ -47,9 +52,9 @@ fn invalid(e: impl ToString) -> String {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Pending {
-    goods: i64,
-    net: i64,
-    tax: i64,
+    pub(crate) goods: i64,
+    pub(crate) net: i64,
+    pub(crate) tax: i64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -64,6 +69,12 @@ pub(crate) struct State {
     // 按完整成员名单关联调用轮次，恢复时重新绑定策略槽位。
     scopes: std::sync::Arc<[DecisionScope]>,
     next_decision: std::sync::Arc<[u32]>,
+    #[serde(skip)]
+    decision_due: Map<u32, Vec<usize>>,
+    #[serde(skip)]
+    window: information::Window,
+    #[serde(skip)]
+    output: Option<(bool, bool)>,
     next_allocation: Option<u32>,
     business: Business,
     pending: Map<u64, Pending>,
@@ -100,6 +111,16 @@ impl State {
             .ok_or_else(|| invalid("精度溢出"))?;
         let product = i128::from(qty) * i128::from(price);
         i64::try_from(crate::fixed::round_even(product, unit)).map_err(|_| invalid("成交金额溢出"))
+    }
+    pub(crate) fn set_output(&mut self, reports: bool, moves: bool) {
+        self.output = Some((reports, moves));
+    }
+    pub(super) fn detailed(&self) -> bool {
+        self.output.is_none_or(|x| x.0)
+    }
+    #[allow(dead_code)] // 仅原生宿主使用
+    pub(crate) fn shared_market(&self) -> std::sync::Arc<Market> {
+        self.market.clone()
     }
     pub(crate) fn tick(&self) -> u32 {
         self.tick

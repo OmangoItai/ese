@@ -14,7 +14,7 @@ def both(ctx, plan):
 
 @pytest.fixture
 def make():
-    def build(duration=1, holdings=None, check=True, log=None, seed=4, **overrides):
+    def build(duration=1, holdings=None, check=True, log=None, seed=4, reports=True, **overrides):
         world = dict(initial_mi={71: 1}, household_count=0, households={}, recipes={}, precision=0, rate_precision=6, pay_period=1,
                      entity_kinds=["Sink", "Bank", "Government"] + ["Enterprise"] * 3,
                      enterprises={e: ([], 0) for e in range(3, 6)},
@@ -24,5 +24,5 @@ def make():
         policy = dict(decide=both,
                       admit=lambda f: True, market=sample_market, kind=str)
         policy.update(overrides)
-        return TickRunner(world, policy, check=check, log=log, seed=seed, mode="central" if "allocate" in overrides else "market", runtime="hot")
+        return TickRunner(world, policy, check=check, reports=reports, log=log, seed=seed, mode="central" if "allocate" in overrides else "market", runtime="hot")
     return build

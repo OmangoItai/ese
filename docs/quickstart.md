@@ -37,13 +37,14 @@ def allocate():
     return 30
 
 sim = TickRunner(draft.build().world, {"allocate": allocate, "admit": lambda fill: True},
-                 mode="central", runtime="hot", seed=42)
+                 mode="central", runtime="hot", seed=42, hashes=False, reports=False)
 
 def held(entity, good):
     return sim.ledger_of(entity).get(good, {}).get("hold", 0)
 
 for tick in (1, 2):
-    sim.step()
+    result = sim.step()
+    assert result["tick"] == tick
     cash = held(3, 0), held(4, 0), held(2, 0)
     transit = sim.ledger_of(0)
     payment = transit.get(0, {}).get("in_transit", 0)
@@ -66,6 +67,8 @@ for tick in (1, 2):
 
 - 第 1 轮，家庭付清 20，政府收到 2。净货款 18 和两份面包都记在 0 号汇点的在途栏。
 - 第 2 轮，面包店收到 18，家庭收到两份面包。在途清零。两轮的现金与商品总量分别为 20 和 2。
+
+这里直接查询账格，关闭了哈希和逐轮报告。需要查看成交明细时，改用 `reports=True`，在循环内读取 `result["accepted"]`。详见[输出与存档](api.md#输出与存档)。
 
 本例银行、政府、家庭、企业的 ID 依次为 1、2、3、4。商品编号另算，0 表示现金，2 表示面包。精度 0 让声明值与存储整数相同。`allocate` 在第 1 轮安排当轮交易，返回 30 表示第 31 轮才会再次决策。条件 `kernel.tick == 1` 让这笔交易只安排一次。
 

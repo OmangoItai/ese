@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese.compiler.adapter import build_native
 from ese_driver import decide, kernel
 from test_business import world
@@ -95,7 +97,7 @@ def test_default_and_reverse_both_batches_leave_no_sort_key(programs, tmp_path, 
 @pytest.mark.parametrize("mode", ["market", "central"])
 @pytest.mark.parametrize("batch", [1, 2], ids=["past", "now"])
 @pytest.mark.parametrize("fault", [1, 2, 3], ids=["missing", "duplicate", "extra"])
-def test_invalid_permutation_rolls_back_both_batches(programs, tmp_path, mode, batch, fault):
+def test_invalid_permutation_stops_either_batch(programs, tmp_path, mode, batch, fault):
     path = initial(tmp_path / "world", fault, batch)
     hot = TickRunner({"path": path}, dict(POLICY, order_due=order_due), mode=mode, runtime="hot")
     hot.step()
@@ -103,7 +105,7 @@ def test_invalid_permutation_rolls_back_both_batches(programs, tmp_path, mode, b
     assert hot.due_at(2) == [0, 1]
     with pytest.raises(ValueError, match="order_due"):
         hot.step()
-    assert hot.engine.snapshot() == before
+    assert_failed(hot)
     checkpoint, end, log = (tmp_path / p for p in ("day1", "day2", "reports"))
     execute(programs[1], "--world", path, "--mode", mode, "--ticks", 1, "--save", checkpoint)
     log.write_bytes(b"previous\n")

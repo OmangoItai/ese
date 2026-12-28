@@ -1,9 +1,43 @@
-use super::{invalid, Business, Debt, KernelResult, Set, State};
+use super::{invalid, unlink, Business, Debt, DebtIndex, KernelResult, Map, Set, State};
 use crate::ordering::is_permutation;
 use crate::runtime::{summary::LoanDefault, Policy};
 use crate::{Cell, Move, HOLD};
 
+impl DebtIndex {
+    pub(super) fn register(&mut self, id: u64, d: &Debt, next_tick: u32) {
+        self.owners.entry(d.creditor).or_default().insert(id);
+        self.owners.entry(d.debtor).or_default().insert(id);
+        if d.due < next_tick {
+            self.overdue.insert(id);
+        } else {
+            self.due.entry(d.due).or_default().insert(id);
+        }
+    }
+}
+
 impl Business {
+    pub(super) fn change_debt(&mut self, id: u64) {
+        let d = self.debts[&id];
+        self.index.changed.insert(id);
+        self.review(d.debtor);
+        self.review(d.creditor);
+        if d.outstanding == 0 {
+            self.debts.remove(&id);
+            self.index.overdue.remove(&id);
+            unlink(&mut self.index.due, d.due, id);
+            unlink(&mut self.index.owners, d.debtor, id);
+            unlink(&mut self.index.owners, d.creditor, id);
+        }
+    }
+    pub(super) fn assign_claim(&mut self, id: u64, to: u32) {
+        let d = self.debts.get_mut(&id).unwrap();
+        let old = std::mem::replace(&mut d.creditor, to);
+        unlink(&mut self.index.owners, old, id);
+        self.index.owners.entry(to).or_default().insert(id);
+        self.review(old);
+        self.change_debt(id);
+    }
+
     pub(super) fn debt(
         &mut self,
         creditor: u32,
@@ -14,16 +48,16 @@ impl Business {
     ) -> KernelResult<()> {
         let id = self.next_debt;
         self.next_debt = id.checked_add(1).ok_or_else(|| invalid("债务 ID 溢出"))?;
-        self.debts.insert(
-            id,
-            Debt {
-                creditor,
-                debtor,
-                due,
-                outstanding,
-                wage,
-            },
-        );
+        let d = Debt {
+            creditor,
+            debtor,
+            due,
+            outstanding,
+            wage,
+        };
+        self.index.register(id, &d, 0);
+        self.debts.insert(id, d);
+        self.change_debt(id);
         Ok(())
     }
 }
@@ -84,81 +118,114 @@ impl State {
         &mut self,
         policy: &P,
     ) -> Result<Vec<LoanDefault>, P::Error> {
-        self.post_payroll()?;
-        let due = self
+        let first = self.business.next_debt;
+        let wages = self.post_payroll()?;
+        let matured = self
             .business
-            .debts
-            .values()
-            .filter(|d| !d.wage && d.due == self.tick)
-            .map(|d| d.outstanding)
-            .collect();
-        self.record_due(due)?;
-        self.repay(policy)?;
-        // 仅在原到期轮取偿债后的余额。事件随本轮报告提交，不进入 State。
-        let defaults: Vec<_> = self
-            .business
-            .debts
-            .iter()
-            .filter(|(_, d)| !d.wage && d.due == self.tick && d.outstanding > 0)
-            .map(|(&debt_id, d)| LoanDefault {
-                tick: self.tick,
-                debt_id,
-                creditor_id: d.creditor,
-                debtor_id: d.debtor,
-                default_amount: d.outstanding,
+            .index
+            .due
+            .remove(&self.tick)
+            .unwrap_or_default();
+        self.record_due(
+            matured
+                .iter()
+                .map(|id| self.business.debts[id].outstanding)
+                .collect(),
+        )?;
+        let mut ids = std::mem::take(&mut self.business.index.overdue);
+        ids.extend(matured.iter().copied());
+        self.repay(policy, ids, first, &wages)?;
+
+        // 按原到期批次检查一次。次轮的逾期集合不会再次产生违约。
+        let defaults: Vec<_> = matured
+            .into_iter()
+            .filter_map(|debt_id| {
+                self.business.debts.get(&debt_id).map(|d| LoanDefault {
+                    tick: self.tick,
+                    debt_id,
+                    creditor_id: d.creditor,
+                    debtor_id: d.debtor,
+                    default_amount: d.outstanding,
+                })
             })
             .collect();
         for d in &defaults {
             self.record_default(d.default_amount)?;
         }
-        self.process_bankruptcy(policy)?;
+        if policy.has_declare_bankruptcy() {
+            self.process_bankruptcy(policy)?;
+        }
         Ok(defaults)
     }
 
-    fn repay<P: Policy>(&mut self, policy: &P) -> Result<(), P::Error> {
-        let debts: std::collections::BTreeMap<_, _> = self
-            .business
-            .debts
-            .iter()
-            .filter(|(_, d)| d.due <= self.tick)
-            .map(|(&id, d)| (id, (d.outstanding, self.hold(d.debtor, 0))))
-            .collect();
-        let ids: Vec<_> = debts.keys().copied().collect();
-        if let Some(payments) = policy.order_debts(debts)? {
-            let ordered: Vec<_> = payments.iter().map(|&(id, _)| id).collect();
-            if !is_permutation(&ordered, &ids) {
-                return Err(invalid("order_debts 必须返回到期债务排列").into());
-            }
-            for (id, amount) in payments {
-                self.pay_debt(id, Some(amount))?;
+    fn repay<P: Policy>(
+        &mut self,
+        policy: &P,
+        old: Set<u64>,
+        first: u64,
+        wages: &[Debt],
+    ) -> Result<(), P::Error> {
+        let ids = old.into_iter().chain(first..self.business.next_debt);
+        let wage = |id: u64| (id >= first).then(|| wages[(id - first) as usize]);
+        if policy.has_order_debts() {
+            let ids: Vec<_> = ids.collect();
+            let debts: Map<_, _> = ids
+                .iter()
+                .map(|&id| {
+                    let d = wage(id).unwrap_or_else(|| self.business.debts[&id]);
+                    (id, (d.outstanding, self.hold(d.debtor, 0)))
+                })
+                .collect();
+            if let Some(payments) = policy.order_debts(debts)? {
+                let ordered: Vec<_> = payments.iter().map(|&(id, _)| id).collect();
+                if !is_permutation(&ordered, &ids) {
+                    return Err(invalid("order_debts 必须返回到期债务排列").into());
+                }
+                for (id, amount) in payments {
+                    self.pay_debt(id, wage(id), Some(amount))?;
+                }
+            } else {
+                for id in ids {
+                    self.pay_debt(id, wage(id), None)?;
+                }
             }
         } else {
             for id in ids {
-                self.pay_debt(id, None)?;
+                self.pay_debt(id, wage(id), None)?;
             }
         }
         Ok(())
     }
 
-    fn pay_debt(&mut self, id: u64, amount: Option<i64>) -> KernelResult<()> {
-        let d = &self.business.debts[&id];
+    fn pay_debt(&mut self, id: u64, wage: Option<Debt>, amount: Option<i64>) -> KernelResult<()> {
+        let mut d = wage.unwrap_or_else(|| self.business.debts[&id]);
         let limit = self.hold(d.debtor, 0).min(d.outstanding);
         let q = amount.unwrap_or(limit);
         if !(0..=limit).contains(&q) {
             return Err(invalid("order_debts 实付额超出可偿还范围"));
         }
-        if q == 0 {
-            return Ok(());
+        if q > 0 {
+            if d.wage {
+                let income = self.business.income.entry(d.creditor).or_default();
+                *income = income.checked_add(q as i128).ok_or("家庭收入溢出")?;
+            }
+            self.cash(d.debtor, d.creditor, q)?;
+            d.outstanding -= q;
         }
-        if d.wage {
-            let income = self.business.income.entry(d.creditor).or_default();
-            *income = income.checked_add(q as i128).ok_or("家庭收入溢出")?;
+        let b = &mut self.business;
+        if wage.is_some() {
+            if d.outstanding > 0 {
+                b.index.owners.entry(d.creditor).or_default().insert(id);
+                b.index.owners.entry(d.debtor).or_default().insert(id);
+                b.debts.insert(id, d);
+                b.change_debt(id);
+            }
+        } else if q > 0 {
+            b.debts.get_mut(&id).unwrap().outstanding = d.outstanding;
+            b.change_debt(id);
         }
-        self.cash(d.debtor, d.creditor, q)?;
-        let d = self.business.debts.get_mut(&id).unwrap();
-        d.outstanding -= q;
-        if d.outstanding == 0 {
-            self.business.debts.remove(&id);
+        if d.outstanding > 0 {
+            b.index.overdue.insert(id);
         }
         Ok(())
     }
@@ -180,6 +247,8 @@ impl State {
         }
         for e in ids {
             self.business.bankrupt.insert(e);
+            self.business.changes.bankrupt.insert(e);
+            self.business.review(e);
             self.book.discard_open_of(e);
             self.release_surplus(e)?;
         }

@@ -26,6 +26,30 @@
 
 [研究报告](research/loader/README.md)核对四套构造的期初资源和第 1–30 轮的给定计划。各模板的消费篮子不同，参数也未经现实数据校准。结果不能用于比较生活水平，实际成交和短缺后的停工、补产还要另做策略实验。
 
+<a id="三个经典模型的检验结果"></a>
+
+## 四个经典模型的检验结果
+
+| 实验与复算 | 对照依据 | ESE 结果 |
+|---|---|---|
+| [列昂惕夫投入产出](research/leontief/SUMMARY.md) · [复算](research/leontief/SUMMARY.md#复算方法) | 两部门年度物量表与独立方程解 | 小麦 100 蒲式耳、布 50 码、未治理排放 60 克。[15 项指标](research/leontief/data/summary.csv)差额均为零 |
+| [蛛网定理](research/cobweb/SUMMARY.md) · [复算](research/cobweb/SUMMARY.md#复算方法) | 一期生产时滞，三组自设供给系数，理论递推十期 | [30 笔主实验成交](research/cobweb/data/trades.csv)的量价误差均为零。另将首价提高 2，次期交付分别增加 1、2、3 件 |
+| [零智能双向拍卖](research/zi/SUMMARY.md) · [复算](research/zi/SUMMARY.md#复算方法) | 四个市场、六个种子，逐笔重演 [48 场拍卖](research/zi/data/efficiency.csv) | 允许亏本和禁止亏本两组的平均配置效率分别为 **76.39%** 和 **99.46%** |
+| [Scarf 交换经济](research/scarf/SUMMARY.md) · [复算](research/scarf/SUMMARY.md#复算方法) | 各机制内只轮换初始禀赋，[9 场试探与 30 场拍卖](research/scarf/data/summary.csv) | 9 场试探均符合预测。拍卖中，两个循环组的 20 场净旋转方向全部相符，19 场绕满一圈。理论收敛组仅 1/10 场末五期比首五期更接近均衡 |
+
+零智能拍卖每轮重新抽价，直到没有可行交易。原论文采用固定时限，以上效率只适用于本次市场与停止条件。Scarf 拍卖使用自设的家庭报价规则，450 期共 38,580 笔成交，不能据此推断真人行为。[复现范围](research/README.md#四项经典实验复现到了哪一步) · [图表与独立复算](research/README.md#图表参数和复算材料)
+
+### 同一场拍卖的两种运行方式
+
+零智能拍卖市场 D、禁止亏本组、种子 1。两端共用初始世界和预先抽好的报价输入，各跑 224,429 轮，18 笔成交的 72 条交收流水逐条一致。
+
+| 策略 | 构建 | 运行 | 合计 |
+|---|---:|---:|---:|
+| Python 热替换 | 无需单独构建 | 153.200 秒 | 153.200 秒 |
+| Rust 原生 Release | 67.947 秒 | 55.476 秒 | 123.423 秒 |
+
+仅计运行，Python 用时为原生的 **2.76 倍**。在 Windows 11、i5-12600KF、Python 3.12.11、rustc 1.87.0 上各测一次。保留交收日志，关闭逐轮哈希和详细报告。该场成交稀疏，耗时比只代表这次测量。[原始计时](research/zi/data/benchmark.json) · [计时范围与复测方法](research/EVALUATION.md#同一场拍卖要跑多久)
+
 ## 引擎能做什么
 
 - [构建世界](docs/loader.md)，声明家庭、企业、银行与政府，设置生产配方、工资、库存和运输时间。
@@ -79,6 +103,8 @@ for arrival in (6, 7):
 
 [Loader](docs/design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](docs/design/compiler/compiler.md)共用同一套 [Rust 内核](docs/design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
 
+逐轮报告和状态哈希可分别开关，Debug 构建默认开启，Release 构建默认关闭。运行中出错时，引擎会报告轮次、阶段和原因并停止。可从[有效存档](docs/SPEC.md#中断另存与分支续跑)新建实例续跑。
+
 ![世界声明与策略经装载、热替换或编译后进入 Rust 内核](docs/images/zh-CN/architecture.svg)
 
 [世界生成](docs/images/zh-CN/loader.svg) · [商品买卖](docs/images/zh-CN/economy.svg) · [编译过程](docs/images/zh-CN/compiler.svg) · [内核模块](docs/images/zh-CN/kernel.svg) · [单轮调度](docs/images/zh-CN/tick.svg) · [队列依赖](docs/images/zh-CN/queues.svg)
@@ -120,6 +146,30 @@ A second comparison holds final use at 30 per household per five-tick cycle. Gro
 | [Modern industrial](research/loader/figures/modern-industrial.svg) | 10,000 | 1,000 | 53.50 | 30 | 83.50 |
 
 The three monetary columns use each model’s initial prices per household per cycle. These synthetic economies have different consumption baskets. The [study](research/loader/README.md) checks resources against a fixed schedule over ticks 1–30. It makes no predictions about actual trades, welfare or how firms would respond to shortages.
+
+<a id="three-classic-models-tested-in-ese"></a>
+
+## Four classic models tested in ESE
+
+| Study and instructions | Reference | ESE result |
+|---|---|---|
+| [Leontief input–output model](research/leontief/SUMMARY.md) · [Reproduce](research/leontief/SUMMARY.md#复算方法) | Two sectors, one year. Compare the published accounts with an independent solution. | 100 bushels of wheat, 50 yards of cloth and 60 g of unabated emissions. All [15 measures](research/leontief/data/summary.csv) match exactly. |
+| [Cobweb theorem](research/cobweb/SUMMARY.md) · [Reproduce](research/cobweb/SUMMARY.md#复算方法) | A one-period production lag and three supply responses chosen for this experiment. | Prices and quantities match theory for [all 30 trades in the main experiment](research/cobweb/data/trades.csv) over ten periods. Raising the first price by 2 in separate trials increases second-period deliveries by 1, 2 and 3 units. |
+| [Zero-intelligence double auction](research/zi/SUMMARY.md) · [Reproduce](research/zi/SUMMARY.md#复算方法) | Independently replay [48 auctions](research/zi/data/efficiency.csv) across four markets and six seeds. | Mean allocative efficiency was **76.39%** when traders could quote at a loss and **99.46%** when they could not. |
+| [Scarf exchange economy](research/scarf/SUMMARY.md) · [Reproduce](research/scarf/SUMMARY.md#复算方法) | Rotate initial endowments within each mechanism across [9 price-adjustment runs and 30 auctions](research/scarf/data/summary.csv). | All 9 price paths without trade matched the predictions. In the two cycling treatments, all 20 auctions turned in the predicted direction and 19 completed a full turn. Where theory predicted convergence, only 1 of 10 auctions was closer to equilibrium on average in the last five periods than in the first five. |
+
+Zero-intelligence traders draw fresh quotes each tick until no feasible trade remains. The original study used a time limit. The efficiency figures apply to these markets and this stopping rule. In the Scarf auctions, simulated households made 38,580 trades over 450 periods under a custom bidding rule. These results do not establish how human traders would behave. [Scope of replication](research/README.md#四项经典实验复现到了哪一步) · [Data and independent calculations](research/README.md#图表参数和复算材料)
+
+### Running the same auction in Python and Rust
+
+For the zero-intelligence auction in market D with the no-loss rule and seed 1, both runs used the same initial world and precomputed quote inputs. Each ran for 224,429 ticks. All 72 ledger entries for the 18 trades matched.
+
+| Policy runtime | Build | Run | Total |
+|---|---:|---:|---:|
+| Python with hot swapping | No separate build | 153.200 s | 153.200 s |
+| Native Rust, release build | 67.947 s | 55.476 s | 123.423 s |
+
+Excluding the build, Python took **2.76 times** as long as native Rust. We timed each once on Windows 11 with an i5-12600KF, Python 3.12.11 and rustc 1.87.0. Both runs logged settlements with per-tick hashes and detailed reports disabled. The ratio describes this single auction with infrequent trades. [Raw timings](research/zi/data/benchmark.json) · [Timing method and reproduction steps](research/EVALUATION.md#同一场拍卖要跑多久)
 
 ## What you can model
 
@@ -173,6 +223,8 @@ Run `uv run --locked python research/loader/reproduce.py` to verify [all ten tab
 ## Architecture
 
 The [Loader](docs/design/loader/loader.md) creates the initial world. The Python driver and the [native runtime](docs/design/compiler/compiler.md) feed policies into the same [Rust kernel](docs/design/kernel/kernel.md). The kernel checks instructions, schedules work, updates accounts and publishes the information available for the next tick.
+
+You can enable tick reports and state hashes independently. Both default to on in debug builds and off in release builds. If a tick fails, the engine reports the tick number, stage and cause, then stops. Start a new run from a [valid checkpoint](docs/SPEC.md#中断另存与分支续跑) to resume.
 
 ![A simulation connects world declarations and policies to the Rust kernel through the loader and runtime](docs/images/en/architecture.svg)
 

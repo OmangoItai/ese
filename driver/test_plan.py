@@ -3,6 +3,7 @@ from market_fixture import sample_market
 import json
 
 import pytest
+from failure_fixture import assert_failed
 
 from ese_driver import decide, kernel
 from tick_runner import Fill, Listing, TickRunner
@@ -105,7 +106,7 @@ def test_all_five_queues_use_resources_at_execution_time():
 
     w = group_world()
     w["recipes"] = {8: ({71: 2}, {71: 3}, 1, 0)}
-    r = TickRunner(w, dict(market=sample_market, decide=group, admit=lambda f: True), mode="market", runtime="hot")
+    r = TickRunner(w, dict(market=sample_market, decide=group, admit=lambda f: True), mode="market", runtime="hot", reports=True)
     assert r.step()["proposed"] == 0
     assert len(r.step()["accepted"]) == 3
     b = state(r)["business"]
@@ -139,13 +140,13 @@ def test_before_listing_delete_request_after_partial_trade_cancel_only_remainder
 
     w = group_world()
     w["goods"] = [(71, [], 3)]
-    r = TickRunner(w, dict(market=sample_market, decide=group, admit=lambda f: True), mode="market", runtime="hot")
+    r = TickRunner(w, dict(market=sample_market, decide=group, admit=lambda f: True), mode="market", runtime="hot", reports=True)
     r.step()
     assert state(r)["book"]["next_id"] == 0
     assert r.step()["accepted"][0]["order_id"] == 2
     r.step()
     if restore:
-        r = TickRunner.load(r.save(3, tmp_path / "cancel"), r.policy.functions)
+        r = TickRunner.load(r.save(3, tmp_path / "cancel"), r.policy.functions, reports=True)
     r.step()
     assert [o["order_id"] for o in state(r)["book"]["orders"]] == [2]
     assert r.step()["cleared_past"] == [2]
@@ -201,7 +202,7 @@ def test_three_listing_types_remain_separate_and_keep_submission_order(restore, 
     lambda p: p.production[2**32].query(),
     lambda p: p.production[True].query(),
 ])
-def test_invalid_last_edit_is_atomic_and_precedes_admission(invalid):
+def test_invalid_last_edit_stops_before_admission(invalid, tmp_path):
     fail = True
     seen = []
 
@@ -219,16 +220,18 @@ def test_invalid_last_edit_is_atomic_and_precedes_admission(invalid):
 
     r = TickRunner(group_world(), dict(market=sample_market, decide=group, admit=lambda f: seen.append(f["qty"]) or True), mode="market", runtime="hot")
     r.step()
-    before = r.engine.snapshot()
+    saved = r.save(1, tmp_path / "start")
     with pytest.raises(ValueError):
         r.step()
-    assert r.engine.snapshot() == before and not seen
+    assert not seen
+    assert_failed(r)
     fail = False
+    r = TickRunner.load(saved, r.policy.functions)
     r.run(2)
     assert seen == [1] and r.ledger_of(6)[71]["hold"] == 5
 
 
-def test_failed_admission_restores_pending_and_consumed_rows():
+def test_failed_admission_replays_pending_and_consumed_rows_from_save(tmp_path):
     attempts = []
 
     @decide(labels=[1], mode="once")
@@ -251,10 +254,11 @@ def test_failed_admission_restores_pending_and_consumed_rows():
 
     r = TickRunner(group_world(), dict(market=sample_market, decide=group, admit=admit), mode="market", runtime="hot")
     r.step()
-    before = r.engine.snapshot()
+    saved = r.save(1, tmp_path / "start")
     with pytest.raises(RuntimeError, match="银行"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
+    r = TickRunner.load(saved, r.policy.functions)
     r.run(3)
     assert attempts == [3, 3, 4] and not r.ledger_of(7)
     assert r.ledger_of(6)[71]["hold"] == 2
@@ -317,7 +321,7 @@ def test_plan_handler_must_return_its_own_plan(wrong):
     r = TickRunner(world(), dict(market=sample_market, decide=bad), mode="market", runtime="hot")
     with pytest.raises(ValueError, match="plan"):
         r.step()
-    assert r.tick == 1 and r.ledger_of(6)[71]["hold"] == 4
+    assert_failed(r)
 
 
 def test_order_filled_before_scheduled_cancellation():

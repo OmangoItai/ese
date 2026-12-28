@@ -1,6 +1,8 @@
 """14b。宏观入口只读时点、权限及回调结束时的失效。"""
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese_driver import decide, kernel
 from market_fixture import sample_market
 from test_plan import group_world
@@ -80,10 +82,9 @@ def test_invalid_global_submission_does_not_commit(bad):
         kernel.plan.production[1].add(entity_id=6, recipe=8, batches=1)
         return bad()
     r = TickRunner(group_world(), dict(allocate=allocate), mode="central", runtime="hot")
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="next_tick"):
         r.step()
-    assert before == r.engine.snapshot()
+    assert_failed(r)
 
 
 def test_old_signatures_are_not_retried():
@@ -92,4 +93,4 @@ def test_old_signatures_are_not_retried():
         r = TickRunner(group_world(), policy, mode="central" if "allocate" in policy else "market", runtime="hot")
         with pytest.raises(TypeError):
             r.step()
-        assert r.tick == 1
+        assert_failed(r)

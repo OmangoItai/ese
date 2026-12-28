@@ -4,6 +4,8 @@ from market_fixture import sample_market, switch_engine
 from hashlib import sha256
 import json
 import pytest
+
+from failure_fixture import assert_failed
 from ese_driver import run, replay, ledger
 from test_allocation import direct
 from tick_runner import TickRunner, Listing, Fill
@@ -27,7 +29,7 @@ def state(r):
 
 def runner(w, decide, **hooks):
     return TickRunner(w, dict(dict(decide=decide, admit=lambda f: True,
-                                  market=sample_market), **hooks), check=True, mode="market", runtime="hot")
+                                  market=sample_market), **hooks), check=True, mode="market", runtime="hot", reports=True)
 
 
 def submit(c, plan, listings=(), *, layoffs=0, production=()):
@@ -249,17 +251,19 @@ def test_loan_defaults_commit_once_and_stay_external(tmp_path):
     strategies = dict(decide=decide, market=market, admit=lambda f: True,
                       order_debts=pay, kind=str)
     with pytest.raises(ValueError, match="不同文件"):
-        TickRunner(w, strategies, log=moves, default_log=moves, mode="market", runtime="hot")
-    r = TickRunner(w, strategies, log=moves, default_log=events, mode="market", runtime="hot")
+        TickRunner(w, strategies, log=moves, default_log=moves, mode="market", runtime="hot", reports=True)
+    r = TickRunner(w, strategies, log=moves, default_log=events, mode="market", runtime="hot", reports=True)
     start = r.engine.snapshot()
     r.step()
-    before = r.engine.snapshot()
+    checkpoint = r.save(1, tmp_path / "before-repayment")
     assert not r.defaults
     fail = True
     with pytest.raises(RuntimeError, match="after repayment"):
         r.step()
-    assert r.engine.snapshot() == before and not r.defaults and not events.exists()
+    assert_failed(r)
+    assert not r.defaults and not events.exists()
     fail = False
+    r = TickRunner.load(checkpoint, strategies, log=moves, default_log=events, reports=True)
     r.step()
     expected = [dict(tick=2, debt_id=i, creditor_id=3, debtor_id=4, default_amount=q)
                 for i, q in enumerate((40, 100))]
@@ -278,7 +282,7 @@ def test_loan_defaults_commit_once_and_stay_external(tmp_path):
     assert not state(restored)["business"]["debts"]
     assert restored.engine.snapshot() == r.engine.snapshot()
     assert [json.loads(line) for line in events.read_text().splitlines()] == r.defaults
-    assert run(seed=0, ticks=3, world=w, strategies=strategies, mode="market", runtime="hot")["defaults"] == r.defaults
+    assert run(seed=0, ticks=3, world=w, strategies=strategies, mode="market", runtime="hot", reports=True)["defaults"] == r.defaults
 
 
 def test_bank_can_defer_and_partially_pay_despite_available_cash():
@@ -305,16 +309,15 @@ def test_bank_can_defer_and_partially_pay_despite_available_cash():
     ([0, 1], "order_debts"),
     ([(0, True), (1, 0)], "order_debts"),
 ])
-def test_invalid_debt_payments_roll_back(payments, error):
+def test_invalid_debt_payments_stop_run(payments, error):
     w = world(holdings=[(3, 0, 8)])
     r = runner(w, orders({3: [ask(3, 0, 8, 0)], 4: [bid(4, 0, 8, 0, 2), bid(4, 1, 1, 5)],
                           6: [ask(6, 1, 1, 5)]}),
                order_debts=lambda ids, debts: payments if ids else [])
     r.step()
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match=error):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def company(c, plan):
@@ -338,12 +341,11 @@ def insolvent(states):
 
 
 @pytest.mark.parametrize("ids", [[4, 4], [4, 6], [4, 99], {4, 5}, [True]])
-def test_invalid_bankruptcy_sequence_rolls_back(ids):
+def test_invalid_bankruptcy_sequence_stop_run(ids):
     r = runner(world(), orders({}), declare_bankruptcy=lambda states: ids)
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="declare_bankruptcy"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_bankruptcy_order_controls_random_layoffs_and_preserves_delivery():
@@ -368,7 +370,7 @@ def test_bankruptcy_order_controls_random_layoffs_and_preserves_delivery():
             return sequence if 4 in states and not states[4]["bankrupt"] and states[4]["production"] else []
 
         r = TickRunner(w, dict(decide=decide, declare_bankruptcy=declare,
-                               admit=lambda f: True, market=sample_market), seed=12, mode="market", runtime="hot")
+                               admit=lambda f: True, market=sample_market), seed=12, mode="market", runtime="hot", reports=True)
         r.run(3)
         before = state(r)
         assert before["pending"] and len(before["book"]["orders"]) > len(before["pending"])
@@ -395,7 +397,7 @@ def test_bankruptcy_save_switch_completion_and_replay(tmp_path):
     path = tmp_path / "log"
     policies = dict(decide=company, declare_bankruptcy=insolvent, admit=lambda f: True,
                     market=sample_market, kind=str)
-    r = TickRunner(scenario(), policies, seed=8, check=True, log=path, mode="market", runtime="hot")
+    r = TickRunner(scenario(), policies, seed=8, check=True, log=path, mode="market", runtime="hot", reports=True)
     start = r.engine.snapshot()
     r.run(3)
     s = state(r)
@@ -418,14 +420,17 @@ def test_bankruptcy_save_switch_completion_and_replay(tmp_path):
     switch_engine(copy, dict(allocate=direct()), "2", central=True)
     copy.run(5)
     assert state(copy)["business"] == end
+    central = copy.save(8, tmp_path / "central")
     copy.mount(dict(allocate=direct(Fill(4, 8, 3, 1, 0)), admit=lambda f: True), "3", schedule="inherit")
     with pytest.raises(ValueError, match="allocate"):
         copy.step()
+    assert_failed(copy)
+    copy = TickRunner.load(central, dict(allocate=direct()), version="2")
     switch_engine(copy, policies, "1", central=False)
     copy.step()
     assert state(copy)["business"] == end
     report = run(world=scenario(), strategies=policies, ticks=8, seed=8,
-                 log=tmp_path / "report", check=True, mode="market", runtime="hot")
+                 log=tmp_path / "report", check=True, hashes=True, mode="market", runtime="hot", reports=True)
     assert report["replay_match"] and report["bankrupt"][4] == dict(cash=0, inventory={3: 3}, outstanding=20)
     assert report["state_hash"][-1] == sha256(r.engine.snapshot().encode()).hexdigest()
 
@@ -479,10 +484,9 @@ def test_no_bank_loans():
     e = 1
     w = world(holdings=[(e, 0, 9)])
     r = runner(w, orders({e: [ask(e, 0, 9, 0)], 4: [bid(4, 0, 9, 0)]}))
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="银行|借贷"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_last_declaration_precedes_layoffs_and_start():
@@ -707,10 +711,9 @@ def test_multiple_inputs_and_immediate_worker_reuse():
 def test_multi_output_recipe_requires_all_permissions():
     w = world(recipes={8: ({}, {2: 1, 3: 2}, 1, 0)})
     r = runner(w, lambda c, plan: submit(c, plan, production=[(8, 1)]) if c.self_["entity_id"] == 4 else (plan, 1))
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="生产范围"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_random_layoff_preserves_work_in_progress():
@@ -754,10 +757,9 @@ def test_loan_and_debt_creation_are_atomic():
     s = state(r)
     s["business"]["next_debt"] = 2**64 - 1
     r.engine = type(r.engine).restore(json.dumps(s), r.policy, "1", False)
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="债务 ID 溢出"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_same_household_headcount_changes_between_paydays():
@@ -804,7 +806,7 @@ def test_household_capacity_and_deposits_survive_resume(tmp_path):
     assert not r.step()["accepted"]
     assert state(r)["business"]["employment"] == {"4": {"7": 1}, "5": {"7": 1}}
     assert r.ledger_of(7)[0]["hold"] == 810
-    copy = TickRunner.load(r.save(2, tmp_path / "families"), r.policy.functions, check=True)
+    copy = TickRunner.load(r.save(2, tmp_path / "families"), r.policy.functions, check=True, reports=True)
     assert copy.engine.snapshot() == r.engine.snapshot()
     assert len(copy.step()["accepted"]) == 1
     b = state(copy)["business"]
@@ -879,13 +881,12 @@ def test_unmatched_cash_never_calls_lending(rate, duration, qty):
 
 @pytest.mark.parametrize("bad", [None, (-1, 2), (3, 2), (True, 2), (1, 0), 0.5])
 @pytest.mark.parametrize("good", [0, 2])
-def test_invalid_market_price_rolls_back(bad, good):
+def test_invalid_market_price_stop_run(bad, good):
     r = runner(world(), orders({3: [ask(3, good, 1, 1)], 4: [bid(4, good, 1, 1)]}),
                market=lambda: sample_market(quote=lambda *_: bad))
-    before = r.engine.snapshot()
     with pytest.raises(ValueError):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_market_rate_before_rejection_and_midpoint():
@@ -905,10 +906,9 @@ def test_loan_overflow_is_atomic(duration, rate):
     r = runner(world(holdings=[(3, 0, qty)]), orders({
         3: [Listing(0, qty, rate, rate, 3, seller_id=3, duration=duration)],
         4: [bid(4, 0, qty, rate, duration=duration)]}))
-    before = r.engine.snapshot()
     with pytest.raises(ValueError, match="溢出"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
 
 
 def test_resume_partial_loan_without_repricing(tmp_path):
@@ -922,14 +922,14 @@ def test_resume_partial_loan_without_repricing(tmp_path):
 
     policy = dict(market=sample_market, decide=decide, admit=lambda f: True,
                   order_debts=lambda ids, debts: [(i, min(2, debts[i]["cash"], debts[i]["outstanding"])) for i in ids])
-    r = TickRunner(world(holdings=[(3, 0, 12)], rate_precision=2), policy, mode="market", runtime="hot")
+    r = TickRunner(world(holdings=[(3, 0, 12)], rate_precision=2), policy, mode="market", runtime="hot", reports=True)
     r.run(2)
     saved = r.save(2, tmp_path / "partial")
     s = state(r)
     assert s["business"]["debts"]["0"]["outstanding"] == 5
     order, = s["book"]["orders"]
     assert (order["duration"], order["qty"], order["deleted_at"]) == (4, 6, 8)
-    other = TickRunner.load(saved, policy)
+    other = TickRunner.load(saved, policy, reports=True)
     assert other.run(6) == r.run(6)
     assert other.engine.snapshot() == r.engine.snapshot()
     assert [row["outstanding"] for row in state(other)["business"]["debts"].values()] == [1, 1]

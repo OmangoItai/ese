@@ -3,6 +3,8 @@ import warnings
 
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese_driver import decide, kernel
 from market_fixture import sample_market
 from test_business import ask, bid, state, world
@@ -31,7 +33,7 @@ def test_sources_and_fifo_with_old_schedule_direct_and_market():
         return True
 
     w = world(labels={e: [1] for e in (3, 4, 6)}, holdings=[(3, 0, 12), (3, 2, 3), (4, 0, 2)])
-    r = TickRunner(w, dict(decide=group, market=sample_market, admit=admit), mode="market", runtime="hot")
+    r = TickRunner(w, dict(decide=group, market=sample_market, admit=admit), mode="market", runtime="hot", reports=True)
     r.step()
     report = r.step()
     assert len(report["accepted"]) == report["proposed"] == 7
@@ -48,7 +50,7 @@ def test_direct_exemptions_still_check_cash_and_population():
         plan.employment[1].append(Fill(6, 4, 1, 3, 5))
         return 10
 
-    r = TickRunner(world(holdings=[(3, 0, 4)]), dict(allocate=allocate), mode="central", runtime="hot")
+    r = TickRunner(world(holdings=[(3, 0, 4)]), dict(allocate=allocate), mode="central", runtime="hot", reports=True)
     report = r.step()
     assert report["proposed"] == 2 and report["accepted"] == []
     assert not state(r)["business"]["employment"] and not state(r)["business"]["debts"]
@@ -69,7 +71,7 @@ def test_excess_layoffs_record_actual_without_log_or_carryover(tmp_path):
     outcomes = []
     for i in range(2):
         path = tmp_path / str(i)
-        r = TickRunner(w, dict(allocate=allocate, kind=str), seed=42, log=path, mode="central", runtime="hot")
+        r = TickRunner(w, dict(allocate=allocate, kind=str), seed=42, log=path, mode="central", runtime="hot", reports=True)
         r.step()
         before = path.read_bytes()
         with warnings.catch_warnings():
@@ -85,7 +87,7 @@ def test_excess_layoffs_record_actual_without_log_or_carryover(tmp_path):
     assert outcomes[0] == outcomes[1]
 
 
-def test_layoff_and_random_draw_revert_on_late_failure():
+def test_layoff_and_random_draw_replay_after_late_failure(tmp_path):
     def allocate():
         plan = kernel.plan
         plan.employment[1].append(Fill(6, 4, 1, 2, 5))
@@ -100,12 +102,13 @@ def test_layoff_and_random_draw_revert_on_late_failure():
         return False
 
     attempts = []
-    r = TickRunner(world(), dict(allocate=allocate, admit=admit), mode="central", runtime="hot")
+    r = TickRunner(world(), dict(allocate=allocate, admit=admit), mode="central", runtime="hot", reports=True)
     r.step()
-    before = r.engine.snapshot()
+    checkpoint = r.save(1, tmp_path / "before-layoff")
     with pytest.raises(RuntimeError, match="后续失败"):
         r.step()
-    assert r.engine.snapshot() == before
+    assert_failed(r)
+    r = TickRunner.load(checkpoint, r.policy.functions, reports=True)
     assert r.step()["layoffs"] == [dict(entity_id=4, requested=5, actual=2)]
 
 
@@ -147,9 +150,67 @@ def test_bankruptcy_purges_due_and_future_rows_before_decisions():
     w = world(labels={e: [1] for e in (3, 4, 5, 6)}, holdings=[(3, 2, 2), (5, 0, 12)])
     r = TickRunner(w, dict(decide=group, market=market,
                            declare_bankruptcy=lambda _: [4] if kernel.tick == 3 else [],
-                           admit=lambda f: seen.append(f["price"]) or True), mode="market", runtime="hot")
+                           admit=lambda f: seen.append(f["price"]) or True), mode="market", runtime="hot", reports=True)
     reports = r.run(5)
     assert [r["proposed"] for r in reports] == [0, 0, 1, 0, 1]
     assert not any(r["layoffs"] for r in reports)
     assert seen == [6, 6] and not state(r)["book"]["orders"]
     assert r.ledger_of(5)[2]["hold"] == 2
+
+
+def _exercise_admission(count):
+    """和原生 approvals 使用同一组数量及准入规则，只计第二轮执行耗时。"""
+    from time import perf_counter
+
+    @decide(labels=[1], mode="once")
+    def group(subjects, plan):
+        batch = plan.goods[2]
+        for qty in range(1, count + 1):
+            batch.add(Fill(3, 4, 71, qty, 5))
+        return plan, 30
+
+    calls = 0
+
+    def admit(fill):
+        nonlocal calls
+        calls += 1
+        assert fill["qty"] == calls
+        if calls == 1 or calls == count:
+            assert fill == Fill(3, 4, 71, calls, 5)
+            with pytest.raises(TypeError):
+                fill["qty"] = 0
+        return calls % 2 == 1
+
+    def unexpected_plan(handle):
+        pytest.fail("未查询 kernel.plan 时不应构造全局计划视图")
+
+    w = world(labels={3: [1], 4: [1]}, goods=[(71, [], 0)], initial_mi={71: 1},
+              recipes={}, enterprises={4: ([], 0), 5: ([], 0)},
+              holdings=[(3, 71, 4), (4, 0, 20)])
+    r = TickRunner(w, dict(decide=group, market=lambda: ([], [], []), admit=admit),
+                   seed=42, mode="market", runtime="hot", reports=False, hashes=False)
+    r.step()
+    assert calls == 0
+    r.policy._plan_type = unexpected_plan
+    start = perf_counter()
+    r.step()
+    elapsed = perf_counter() - start
+    # 第 2 笔被拒，第 1、3 笔合计成交 4 件。后续仍须逐笔送审，即使资源已用尽。
+    assert calls == count
+    assert r.engine.settled_count(3) == r.engine.settled_count(4) == 2
+    assert r.ledger_of(3)[0]["hold"] == 20
+    assert r.ledger_of(4)[71]["hold"] == 4
+    r.engine.verify()
+    return elapsed
+
+
+def test_admission_order_and_readonly_arguments():
+    _exercise_admission(5)
+
+
+if __name__ == "__main__":
+    import ese_kernel
+
+    if ese_kernel.DEBUG_BUILD:
+        raise SystemExit("送审计时须使用 Release 构建")
+    print(f"admit calls=100000 elapsed={_exercise_admission(100_000):.6f}s")

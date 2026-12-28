@@ -1,7 +1,11 @@
 //! Read the published version held by a strategy. Only requested records cross
 //! the adapter, including sparse inventory and derived production capacities.
-use crate::{runtime::Global, Json, Res};
-use serde_json::json;
+use crate::{
+    input::view,
+    runtime::Global,
+    values::{Information, Reader, Value, V},
+    Res,
+};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -25,9 +29,9 @@ impl PartialEq for Published {
     }
 }
 pub enum Field {
-    Data(Json),
+    Data(Value),
     Map(Published),
-    Record(Json, &'static str, Published),
+    Record(Value, &'static str, Published),
 }
 
 impl Published {
@@ -43,7 +47,7 @@ impl Published {
             return Err("全局信息映射需要整数 ID".into());
         }
         let scope = match name {
-            "tick" => return Ok(Field::Data(json!(self.0.tick))),
+            "tick" => return Ok(Field::Data(Value::Int(self.0.tick.into()))),
             "households" => Households,
             "enterprises" => Enterprises,
             "recipes" => Recipes,
@@ -92,31 +96,38 @@ impl Published {
         let id = || u32::try_from(key).map_err(|_| bad());
         let row = match self.1 {
             World => return Err("请选择全局信息字段".into()),
-            Households => json!(g.households.get(&id()?).ok_or_else(bad)?),
+            Households => view(g.households.get(&id()?).ok_or_else(bad)?)?,
             Enterprises => {
                 let e = id()?;
                 let firm = g.enterprises.get(&e).ok_or_else(bad)?;
-                return Ok(Field::Record(json!(firm), "capacity", self.at(Capacity(e))));
+                return Ok(Field::Record(view(firm)?, "capacity", self.at(Capacity(e))));
             }
-            Recipes => json!(g.recipes.get(&id()?).ok_or_else(bad)?),
+            Recipes => view(g.recipes.get(&id()?).ok_or_else(bad)?)?,
             Entities => {
                 let e = id()?;
                 let row = g.entities.get(&e).ok_or_else(bad)?;
                 return Ok(Field::Record(
-                    json!({"cash": row.cash}),
+                    Value::View(vec![(Value::str("cash"), Value::Int(row.cash.into()))].into()),
                     "inventory",
                     self.at(Inventory(e)),
                 ));
             }
-            Transit => json!(g.transit.get(&key).ok_or_else(bad)?),
-            Production => json!(g.production.get(&id()?).ok_or_else(bad)?),
-            Debts => json!(g.debts.get(&key).ok_or_else(bad)?),
+            Transit => view(g.transit.get(&key).ok_or_else(bad)?)?,
+            Production => view(g.production.get(&id()?).ok_or_else(bad)?)?,
+            Debts => view(g.debts.get(&key).ok_or_else(bad)?)?,
             Inventory(e) => {
                 let good = id()?;
                 g.goods.binary_search(&good).map_err(|_| bad())?;
-                json!(g.entities[&e].inventory.get(&good).copied().unwrap_or(0))
+                Value::Int(
+                    g.entities[&e]
+                        .inventory
+                        .get(&good)
+                        .copied()
+                        .unwrap_or(0)
+                        .into(),
+                )
             }
-            Capacity(e) => json!(g.capacity(e, id()?)?),
+            Capacity(e) => view(&g.capacity(e, id()?)?)?,
         };
         Ok(Field::Data(row))
     }
@@ -125,5 +136,45 @@ impl Published {
             return Err("只能通过 kernel.gi.total 汇总".into());
         }
         self.0.total(field, good_id)
+    }
+}
+
+pub fn published(data: Published) -> Value {
+    Value::Published(Reader(std::rc::Rc::new(data)))
+}
+impl Information for Published {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn same(&self, other: &dyn std::any::Any) -> bool {
+        other.downcast_ref::<Self>() == Some(self)
+    }
+    fn length(&self) -> Res<usize> {
+        self.length()
+    }
+    fn read(&self, key: &Value) -> V {
+        let field = match key {
+            Value::Str(name) => self.field(name)?,
+            _ => self.row(u64::try_from(key.integer()?).map_err(|_| "ID 超出范围")?)?,
+        };
+        match field {
+            Field::Data(row) => Ok(row),
+            Field::Map(index) => Ok(published(index)),
+            Field::Record(fields, name, index) => {
+                let mut row = fields.entries()?;
+                row.push((Value::str(name), published(index)));
+                Ok(Value::View(row.into()))
+            }
+        }
+    }
+    fn keys(&self) -> Res<Vec<Value>> {
+        Ok(self
+            .ids()?
+            .into_iter()
+            .map(|id| Value::Int(id.into()))
+            .collect())
+    }
+    fn total(&self, field: &str, good_id: Option<u32>) -> Res<i128> {
+        self.total(field, good_id)
     }
 }

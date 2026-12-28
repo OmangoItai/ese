@@ -56,9 +56,9 @@ impl TickQueues {
 // 市场撮合附带两张挂单；用户直接分配的记录没有挂单来源。
 #[derive(Serialize, Clone, Copy)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
-pub(super) struct SourceOrders {
-    pub(super) ask_order: u64,
-    pub(super) bid_order: u64,
+pub(crate) struct SourceOrders {
+    pub(crate) ask_order: u64,
+    pub(crate) bid_order: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
@@ -69,7 +69,7 @@ pub(crate) struct Proposal {
     pub(crate) buyer_id: u32,
     // 只有直接安排能跨轮。市场来源仅在当轮对外输出，存档不得带挂单 ID。
     #[serde(flatten, skip_deserializing)]
-    pub(super) source: Option<SourceOrders>,
+    pub(crate) source: Option<SourceOrders>,
     // 仅 P1.2 经清算校验后设置，用户指令和跨轮排程均不能携带。
     #[serde(skip)]
     pub(super) liquidation: bool,
@@ -250,6 +250,16 @@ pub(crate) trait Policy: Sync {
         plan: super::Plan,
     ) -> Result<Submission, Self::Error>;
     fn regulate(&self, tick: u32, bank: u32, government: u32) -> Result<Declarations, Self::Error>;
+    fn phase(&self, _name: &'static str) {}
+    fn has_order_due(&self) -> bool {
+        true
+    }
+    fn has_order_debts(&self) -> bool {
+        true
+    }
+    fn has_declare_bankruptcy(&self) -> bool {
+        true
+    }
     fn order_due(&self, ids: &[u64]) -> Result<Vec<u64>, Self::Error>;
     // 债务 ID -> (未偿余额, 债务人可用现金)。None 表示未挂载策略。
     fn order_debts(
@@ -262,7 +272,6 @@ pub(crate) trait Policy: Sync {
     ) -> Result<(Vec<u32>, Vec<Liquidation>), Self::Error>;
     fn market(
         &self,
-        input: &crate::market::Groups<&Order>,
         state: &std::sync::Arc<super::State>,
     ) -> Result<crate::market::Groups<Fill>, Self::Error>;
     fn allocate(&self, plan: super::Plan) -> Result<Submission, Self::Error>;

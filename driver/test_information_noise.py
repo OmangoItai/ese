@@ -1,6 +1,8 @@
 """15b。发布时按基础值取样，窗口、查询和续跑复用同一份贡献。"""
 import pytest
 
+from failure_fixture import assert_failed
+
 from ese_driver import decide, kernel
 from test_business import ask, bid, state, world
 from test_information import book, prices, read
@@ -35,7 +37,7 @@ def test_zero_noise_is_default():
     assert trace() == trace(mi_period=1, mi_noise=0, gi_noise=0) == trace(mi_noise="0", gi_noise="0.000000")
 
 
-def simulate(tmp_path, *, mi_noise, gi_noise, restore=False, reverse=False, seed=42):
+def simulate(tmp_path, *, mi_noise, gi_noise, restore=False, reverse=False, seed=43):
     readings = []
 
     @decide(labels=[1], mode="once")
@@ -136,7 +138,7 @@ def test_positive_trade_weights_survive_rounding():
         TickRunner(w, policy, runtime="hot", mode="central", seed=seed, mi_noise=1).run(2)
 
 
-def test_noise_overflow_is_reproducible_and_rolls_back():
+def test_noise_overflow_is_reproducible_and_stops_the_run():
     n = 2**63 - 1
 
     def allocate():
@@ -145,10 +147,9 @@ def test_noise_overflow_is_reproducible_and_rolls_back():
 
     w = world(holdings=[(3, 2, 1), (4, 0, n)])
     policy = dict(allocate=allocate, admit=lambda f: True)
-    # 固定向量下商品单价的 k = 950932，放大后超出 i64。
-    runner = TickRunner(w, policy, runtime="hot", mode="central", seed=42, mi_noise=1)
-    before = runner.engine.snapshot()
+    # 固定向量下商品单价的 k = 491138，放大后超出 i64。
     for _ in range(2):
+        runner = TickRunner(w, policy, runtime="hot", mode="central", seed=43, mi_noise=1)
         with pytest.raises((ValueError, OverflowError), match="溢出"):
             runner.step()
-        assert runner.engine.snapshot() == before
+        assert_failed(runner)

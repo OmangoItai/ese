@@ -1,5 +1,5 @@
 // 仅用 Rust 标准库和行优先数组。Cargo 项目由 numeric.py 按调用生成。
-use crate::runtime::{slice_indices, Array, Buffer, Value, V};
+use super::runtime::{slice_indices, Array, Buffer, Value, V};
 
 type Res<T> = Result<T, String>;
 const OVERFLOW: &str = "int64 overflow";

@@ -374,3 +374,235 @@ fn selective_cancellation_preserves_invoices_and_other_expirations() {
     assert!(b.take_filled(filled).is_err());
     assert!(b.is_empty());
 }
+
+fn check_order_pool(book: &crate::OrderBook) {
+    use std::collections::BTreeMap;
+    let rows = book.all();
+    assert_eq!(rows.len(), book.len());
+    assert!(rows
+        .windows(2)
+        .all(|pair| pair[0].order_id < pair[1].order_id));
+    let mut sizes = BTreeMap::<u32, [i128; 2]>::new();
+    let view = book.snapshot_open();
+    let mut owners = BTreeMap::<u32, Vec<u64>>::new();
+    let mut groups = [0; 3];
+    for row in rows {
+        assert!(std::ptr::eq(book.get(row.order_id).unwrap(), row));
+        for entity in [row.seller_id, row.buyer_id] {
+            if entity == 0 {
+                continue;
+            }
+            let ids = owners.entry(entity).or_default();
+            if ids.last() != Some(&row.order_id) {
+                ids.push(row.order_id);
+            }
+        }
+        if row.status == OrderStatus::Open {
+            sizes.entry(row.good_id).or_default()[usize::from(row.buyer_id == 0)] +=
+                i128::from(row.qty);
+            let group = crate::market::category(row.good_id);
+            assert_eq!(
+                view.at(group, groups[group]).unwrap().order_id,
+                row.order_id
+            );
+            assert!(std::ptr::eq(view.get(row.order_id).unwrap(), row));
+            groups[group] += 1;
+        } else {
+            assert!(view.get(row.order_id).is_none());
+        }
+    }
+    assert_eq!(book.sizes(), &sizes);
+    for (g, n) in groups.into_iter().enumerate() {
+        assert_eq!(view.len(g), n);
+    }
+    assert_eq!(book.expiry_len(), groups.into_iter().sum::<usize>());
+    for (entity, ids) in owners {
+        assert_eq!(
+            book.of_entity(entity)
+                .into_iter()
+                .map(|row| row.order_id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+    }
+}
+
+#[test]
+fn order_pool_release_reuse_recover_and_reject_broken_indices() {
+    let mut b = book();
+    for i in 0..768 {
+        b.insert_open(ask(3, 2, 5, 7, 9, 10 + i % 2), 1).unwrap();
+    }
+    assert_eq!(b.allocated_pages(), 3);
+    let old = b.snapshot_open();
+    for i in 0..256 {
+        b.remove_open(i).unwrap();
+    }
+    assert_eq!(b.allocated_pages(), 2);
+    assert_eq!(b.insert_open(bid(4, 2, 2, 7, 9, 10), 1).unwrap(), 768);
+    assert!(b.get(0).is_none());
+    b.commit_reserve(256, 1);
+    b.commit_reserve(257, 0);
+    b.remove_open(765).unwrap();
+    let invoice = b.fill_pair(258, 768, 1, 8, 1).unwrap();
+    assert!(b.has_filled_of(3) && b.has_filled_of(4));
+    check_order_pool(&b);
+    assert_eq!(old.get(256).unwrap().qty, 5);
+    assert_eq!(b.snapshot_open().get(256).unwrap().qty, 1);
+    assert!(std::ptr::eq(
+        old.get(258).unwrap(),
+        b.snapshot_open().get(258).unwrap()
+    ));
+    let encoded = serde_json::to_string(&b).unwrap();
+    let mut restored: crate::OrderBook = serde_json::from_str(&encoded).unwrap();
+    restored.validate_snapshot(2).unwrap();
+    assert_eq!(serde_json::to_string(&restored).unwrap(), encoded);
+    check_order_pool(&restored);
+    for key in ["orders", "expiry"] {
+        let mut bad: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        bad[key][1] = bad[key][0].clone();
+        assert!(serde_json::from_value::<crate::OrderBook>(bad).is_err());
+    }
+    restored.discard_open_of(3);
+    assert_eq!(restored.of_entity(3)[0].order_id, invoice);
+    assert!(restored.get(768).is_some());
+    assert_eq!(restored.expire_count(9), 0);
+    assert_eq!(restored.expire_count(10), 1);
+    assert_eq!(restored.expire_count(11), 0);
+    restored.take_filled(invoice).unwrap();
+    assert!(!restored.has_filled_of(3) && !restored.has_filled_of(4));
+    assert_eq!(restored.allocated_pages(), 0);
+}
+
+#[test]
+fn order_pool_swap_remove_and_grouped_supply_match_full_recount() {
+    let mut b = book();
+    let mut seed = 42u64;
+    for t in 1..=18 {
+        for _ in 0..75 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let good = (seed % 4) as u32;
+            let side = if seed >> 63 == 0 { ask } else { bid };
+            let e = ((seed >> 32) % 5) as u32 + 1;
+            b.insert_open(side(e, good, 5, 3, 8, t + 1 + (seed % 7) as u32), t)
+                .unwrap();
+        }
+        let before = b.snapshot_open();
+        let ids: Vec<_> = b.open_orders().iter().map(|o| o.order_id).collect();
+        for (pos, id) in ids.iter().copied().enumerate() {
+            match pos % 7 {
+                1 => {
+                    b.remove_open(id).unwrap();
+                }
+                2 => b.commit_reserve(id, 0),
+                3 if b.get(id).unwrap().qty > 1 => b.commit_reserve(id, 1),
+                _ => (),
+            }
+        }
+        if t % 3 == 0 {
+            b.discard_open_of(2);
+        }
+        check_order_pool(&b);
+        assert!(ids.iter().all(|&id| before.get(id).is_some()));
+        let n = b
+            .open_orders()
+            .iter()
+            .filter(|o| o.deleted_at == t + 1)
+            .count();
+        assert_eq!(b.expire_count(t + 1), n);
+        check_order_pool(&b);
+    }
+    b.discard_open();
+    assert!(b.sizes().is_empty());
+    assert_eq!(b.expire_count(u32::MAX), 0);
+}
+
+#[test]
+#[ignore = "R4.1 订单池与挂单索引专项，单进程 Release 下运行"]
+fn benchmark_order_pool() {
+    use crate::runtime::allocations::measure;
+    use std::time::Instant;
+    let mut b = book();
+    let start = Instant::now();
+    for i in 0..1_000_000 {
+        let listing = if i == 1 {
+            bid(4, 2, 3, 7, 9, 4000)
+        } else {
+            ask(3, 2, 5, 7, 9, 4000)
+        };
+        b.insert_open(listing, 1).unwrap();
+        if i == 99_999 || i == 999_999 {
+            let t = Instant::now();
+            let (stages, allocations, _) =
+                measure(|| std::array::from_fn::<_, 4, _>(|_| b.snapshot_open()));
+            assert_eq!(allocations, 0);
+            let fill = crate::Fill {
+                seller_id: 3,
+                buyer_id: 4,
+                good_id: 2,
+                qty: 2,
+                price: 8,
+                ask_order: 0,
+                bid_order: 1,
+                duration: None,
+            };
+            let output = [vec![fill], vec![], vec![]];
+            let (touched, calls, bytes) =
+                measure(|| crate::market::validate_balances(&stages[2], &output).unwrap());
+            assert_eq!(touched, 2);
+            assert!(
+                crate::market::validate(&stages[2], &[vec![fill, fill], vec![], vec![]]).is_err()
+            );
+            assert_eq!(b.sizes()[&2], [3, i as i128 * 5]);
+            assert_eq!(b.expire_count(2), 0);
+            assert!(stages
+                .iter()
+                .all(|s| std::ptr::eq(s.get(0).unwrap(), b.get(0).unwrap())));
+            println!("orders={} stages=4 stage_alloc=0 temporary={touched} validation_calls={calls} bytes={bytes} sampled={} probe={:?}", b.len(), b.sizes().len(), t.elapsed());
+        }
+    }
+    let peak_pages = b.allocated_pages();
+    println!("insert={:?} allocated_pages={peak_pages}", start.elapsed());
+    let t = Instant::now();
+    let (_, calls, bytes) = measure(|| {
+        for id in 0..990_000 {
+            b.remove_open(id).unwrap();
+        }
+    });
+    assert!(b.get(0).is_none() && b.get(989_999).is_none());
+    assert_eq!(
+        b.insert_open(ask(3, 2, 1, 7, 9, 4000), 1).unwrap(),
+        1_000_000
+    );
+    assert!(b.allocated_pages() <= 41);
+    println!(
+        "remove={:?} retained_pages={} calls={calls} bytes={bytes}",
+        t.elapsed(),
+        b.allocated_pages()
+    );
+    let t = Instant::now();
+    let rows = b.all();
+    assert!(rows.iter().map(|o| o.order_id).eq(990_000..=1_000_000));
+    println!("visited={} iterate={:?}", rows.len(), t.elapsed());
+    let snapshot = serde_json::to_vec(&b).unwrap();
+    let restored: crate::OrderBook = serde_json::from_slice(&snapshot).unwrap();
+    assert!(restored
+        .all()
+        .iter()
+        .map(|o| o.order_id)
+        .eq(990_000..=1_000_000));
+    assert_eq!(serde_json::to_vec(&restored).unwrap(), snapshot);
+    b.discard_open();
+    assert_eq!(b.expire_count(4000), 0);
+    for _ in 0..100_000 {
+        b.insert_open(ask(3, 2, 1, 7, 9, 5000), 4001).unwrap();
+    }
+    let t = Instant::now();
+    let (expired, calls, bytes) = measure(|| b.expire_count(5000));
+    assert_eq!(expired, 100_000);
+    assert_eq!(b.allocated_pages(), 0);
+    println!(
+        "expired=100000 elapsed={:?} calls={calls} bytes={bytes}",
+        t.elapsed()
+    );
+}

@@ -74,7 +74,10 @@ def generate_project(source: str, directory, *, filename="strategy.py", roster=N
     cargo.write_text(_CARGO, encoding="utf-8")
     (project / "ese_build.rs").write_text("fn main() {}\n", encoding="utf-8")
     (project / "native_calls.txt").write_text("", encoding="utf-8")
-    shutil.copyfile(Path(__file__).with_name("runtime.rs"), src / "runtime.rs")
+    if native:
+        (src / "runtime.rs").write_text("pub use ese_native::values::*;\n", encoding="utf-8")
+    else:
+        shutil.copyfile(Path(__file__).with_name("runtime.rs"), src / "runtime.rs")
     main = _MAIN
     if native:
         main = _MAIN.split("struct Standalone;")[0] + "mod adapter;\nfn main() {adapter::main()}\n"

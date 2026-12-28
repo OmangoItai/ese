@@ -3,10 +3,11 @@ from decimal import Decimal
 from fractions import Fraction
 
 import pytest
+from failure_fixture import assert_failed
 
 from ese_driver import kernel
 from test_business import orders, world
-from tick_runner import Fill, Listing, TickRunner
+from tick_runner import Fill, Listing, RegulateDecl, TickRunner
 
 
 def quote_runner(good, market, **overrides):
@@ -15,7 +16,7 @@ def quote_runner(good, market, **overrides):
              4: [Listing(good, 2, 9, 16, 7, buyer_id=4, duration=3 if cash else None)]}
     model = world(holdings=[(3, good, 3), (4, 0, 100)], precision=0, rate_precision=2)
     return TickRunner(model, dict(decide=orders(group), market=market, admit=lambda _: True,
-                                  **overrides), mode="market", runtime="hot")
+                                  **overrides), mode="market", runtime="hot", reports=True)
 
 
 @pytest.mark.parametrize("good", [0, 2])
@@ -88,7 +89,7 @@ def test_none_leaves_full_quantity_and_only_user_initiates_quotes(good):
 @pytest.mark.parametrize("bad", [True, -1, 2, 0.5, "1", (0, 0), (3, 2), (1, False), (1,),
                                  Fraction(-1, 3), Decimal("NaN")])
 @pytest.mark.parametrize("good", [0, 2])
-def test_invalid_ratio_reverts_whole_tick(good, bad):
+def test_invalid_ratio_stops_tick(good, bad):
     def market():
         goods, loans, labor = kernel.orders.goods, kernel.orders.loans, kernel.orders.labor
         sell, buy = goods or loans
@@ -96,10 +97,9 @@ def test_invalid_ratio_reverts_whole_tick(good, bad):
         return [], [], []
 
     runner = quote_runner(good, market, pricing=lambda *_: bad, lending=lambda *_: bad)
-    before = runner.engine.snapshot()
     with pytest.raises(ValueError, match="比例"):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)
 
 
 def test_identity_direction_scope_and_nested_world(make):
@@ -135,6 +135,51 @@ def test_identity_direction_scope_and_nested_world(make):
     assert len(seen) == 2
 
 
+@pytest.mark.parametrize("good", [0, 2])
+def test_quote_rejects_earlier_stage_and_never_reads_untrusted_arguments(good):
+    previous_stage = []
+    accesses = []
+
+    class Impostor:
+        def __getitem__(self, key):
+            accesses.append(key)
+            return 1
+
+        def __hash__(self):
+            accesses.append("hash")
+            return 1
+
+        def __eq__(self, other):
+            accesses.append("eq")
+            return True
+
+    def regulate():
+        if kernel.tick == 2:
+            previous_stage.append((kernel.orders.goods or kernel.orders.loans)[::-1])
+        return RegulateDecl()
+
+    def market():
+        quote = kernel.pricing if good else kernel.lending
+        if kernel.tick == 2:
+            # 未变动的挂单在两阶段共用内核记录，试算只接受本次市场调用取得的行。
+            with pytest.raises(PermissionError):
+                quote(*previous_stage[0])
+        sell, buy = kernel.orders.goods or kernel.orders.loans
+        for other in (Impostor(), buy["order_id"], dict(buy)):
+            with pytest.raises(PermissionError):
+                quote(other, sell)
+        if previous_stage:
+            old_buy, old_sell = previous_stage[0]
+            assert old_buy == buy and old_sell == sell
+            with pytest.raises(PermissionError):
+                quote(buy, old_sell)
+        assert quote(buy, sell) == 12
+        return [], [], []
+
+    quote_runner(good, market, regulate=regulate).run(2)
+    assert len(previous_stage) == 1 and accesses == []
+
+
 def test_quote_exception_is_not_replaced_by_default(make):
     def fail(*args):
         raise TypeError("报价异常")
@@ -144,7 +189,6 @@ def test_quote_exception_is_not_replaced_by_default(make):
         kernel.pricing(*goods[::-1])
 
     runner = make(market=market, pricing=fail)
-    before = runner.engine.snapshot()
     with pytest.raises(TypeError, match="报价异常"):
         runner.step()
-    assert runner.engine.snapshot() == before
+    assert_failed(runner)

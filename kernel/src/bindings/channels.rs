@@ -3,28 +3,222 @@ use crate::runtime::{Plan, State};
 use pyo3::{
     exceptions::{PyPermissionError, PyRuntimeError},
     prelude::*,
-    types::{PyDict, PyTuple},
+    types::{PyDict, PyTuple, PyType},
 };
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::Rc,
     sync::{Arc, Mutex},
 };
 
-#[pyclass(frozen)]
-pub(super) struct OpenOrders {
-    #[pyo3(get)]
-    goods: Py<PyTuple>,
-    #[pyo3(get)]
-    loans: Py<PyTuple>,
-    #[pyo3(get)]
-    labor: Py<PyTuple>,
+// 不通过可替换的 Python 模块属性创建挂单代理，否则它可以返回上一轮保存的对象。
+fn proxy_type(py: Python<'_>) -> PyResult<&PyType> {
+    Ok(py.get_type::<PyDict>().getattr("__dict__")?.get_type())
 }
 
-// 订单投影每个阶段只生成一次；只读排程使用写时复制底表，不克隆全部未来指令。
+// 只保留本阶段读过的行。首次试算时再按对象身份建反向索引，此后按行追加。
+// 正向表持有强引用，索引有效期内对象地址不会复用。
+#[derive(Default)]
+struct Rows {
+    by_id: HashMap<u64, PyObject>,
+    origins: Option<HashMap<usize, u64>>,
+}
+
+impl Rows {
+    fn remember(&mut self, py: Python<'_>, id: u64, row: PyObject) -> PyObject {
+        let row = self.by_id.entry(id).or_insert(row);
+        if let Some(origins) = &mut self.origins {
+            origins.insert(row.as_ptr() as usize, id);
+        }
+        row.clone_ref(py)
+    }
+
+    fn original(&mut self, view: &PyAny) -> Option<u64> {
+        let origins = self.origins.get_or_insert_with(|| {
+            self.by_id
+                .iter()
+                .map(|(&id, row)| (row.as_ptr() as usize, id))
+                .collect()
+        });
+        origins.get(&(view.as_ptr() as usize)).copied()
+    }
+}
+
+// 一个阶段共享冻结的树根，按访问顺序只投影已读订单。
+struct Projection {
+    view: crate::orders::OpenOrders,
+    proxy: PyObject,
+    rows: Mutex<Rows>,
+}
+
+#[pyclass(frozen)]
+struct OrderGroup {
+    stage: Arc<Projection>,
+    group: usize,
+}
+
+impl OrderGroup {
+    fn row(&self, py: Python<'_>, index: usize) -> PyResult<PyObject> {
+        let order = self
+            .stage
+            .view
+            .at(self.group, index)
+            .ok_or_else(|| pyo3::exceptions::PyIndexError::new_err("挂单下标越界"))?;
+        if let Some(obj) = self.stage.rows.lock().unwrap().by_id.get(&order.order_id) {
+            return Ok(obj.clone_ref(py));
+        }
+        let fields = super::orders::project_order(py, order, true)?;
+        let row = self.stage.proxy.call1(py, (fields,))?;
+        let mut rows = self.stage.rows.lock().unwrap();
+        Ok(rows.remember(py, order.order_id, row))
+    }
+}
+
+#[pymethods]
+impl OrderGroup {
+    fn __len__(&self) -> usize {
+        self.stage.view.len(self.group)
+    }
+
+    fn __reversed__(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let rows = (0..self.__len__())
+            .rev()
+            .map(|i| self.row(py, i))
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(PyTuple::new(py, rows).call_method0("__iter__")?.into())
+    }
+
+    fn __add__(&self, py: Python<'_>, other: &PyAny) -> PyResult<PyObject> {
+        let rows = (0..self.__len__())
+            .map(|i| self.row(py, i))
+            .collect::<PyResult<Vec<_>>>()?;
+        let other = py.get_type::<PyTuple>().call1((other,))?;
+        Ok(PyTuple::new(py, rows)
+            .call_method1("__add__", (other,))?
+            .into())
+    }
+
+    fn __radd__(&self, py: Python<'_>, other: &PyTuple) -> PyResult<PyObject> {
+        let rows = (0..self.__len__())
+            .map(|i| self.row(py, i))
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(other
+            .call_method1("__add__", (PyTuple::new(py, rows),))?
+            .into())
+    }
+
+    fn __getitem__(&self, py: Python<'_>, key: &PyAny) -> PyResult<PyObject> {
+        if let Ok(slice) = key.downcast::<pyo3::types::PySlice>() {
+            let span = slice.indices(
+                self.__len__()
+                    .try_into()
+                    .map_err(|_| super::invalid("切片长度越界"))?,
+            )?;
+            let rows = (0..span.slicelength)
+                .map(|i| self.row(py, (span.start + span.step * i) as usize))
+                .collect::<PyResult<Vec<_>>>()?;
+            return Ok(PyTuple::new(py, rows).into());
+        }
+        let index: isize = key.extract()?;
+        let pos = if index < 0 {
+            self.__len__() as isize + index
+        } else {
+            index
+        };
+        self.row(py, pos as usize)
+    }
+}
+
+#[pyclass(frozen)]
+pub(super) struct OpenOrders {
+    stage: Arc<Projection>,
+    #[pyo3(get)]
+    goods: PyObject,
+    #[pyo3(get)]
+    loans: PyObject,
+    #[pyo3(get)]
+    labor: PyObject,
+}
+
+impl OpenOrders {
+    fn new(py: Python<'_>, view: crate::orders::OpenOrders) -> PyResult<Self> {
+        let stage = Arc::new(Projection {
+            view,
+            proxy: proxy_type(py)?.into(),
+            rows: Mutex::default(),
+        });
+        let make = |group: usize| -> PyResult<PyObject> {
+            if stage.view.len(group) == 0 {
+                return Ok(PyTuple::empty(py).into());
+            }
+            Ok(Py::new(
+                py,
+                OrderGroup {
+                    group,
+                    stage: stage.clone(),
+                },
+            )?
+            .into_py(py))
+        };
+        Ok(Self {
+            goods: make(0)?,
+            loans: make(1)?,
+            labor: make(2)?,
+            stage,
+        })
+    }
+}
+
 struct Stage {
     orders: Py<OpenOrders>,
     plan: Plan,
+}
+
+// 未读取 kernel.plan 时不创建 Python 句柄。访问过的句柄在回调退出时一律失效。
+pub(super) struct MacroPlan {
+    writable: RefCell<Option<Plan>>,
+    policy: PyObject,
+    view: pyo3::sync::GILOnceCell<(Py<super::plan::PlanHandle>, PyObject)>,
+}
+
+impl MacroPlan {
+    pub(super) fn new(policy: &PyAny, writable: Option<Plan>) -> Self {
+        Self {
+            writable: RefCell::new(writable),
+            policy: policy.into(),
+            view: pyo3::sync::GILOnceCell::new(),
+        }
+    }
+
+    fn get(&self, py: Python<'_>, channels: &Channels, owner: &Arc<()>) -> PyResult<PyObject> {
+        let (_, view) = self.view.get_or_try_init(py, || -> PyResult<_> {
+            let plan = self.writable.borrow_mut().take().unwrap_or_else(|| {
+                channels
+                    .stage
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .unwrap()
+                    .plan
+                    .clone()
+            });
+            let handle = Py::new(py, super::plan::PlanHandle::new(plan, owner))?;
+            let view = self
+                .policy
+                .getattr(py, "_plan_type")?
+                .call1(py, (&handle,))?;
+            Ok((handle, view))
+        })?;
+        Ok(view.clone_ref(py))
+    }
+
+    pub(super) fn finish(&self, py: Python<'_>) -> Vec<crate::runtime::Edit> {
+        self.view
+            .get(py)
+            .map(|(h, _)| h.borrow_mut(py).finish())
+            .unwrap_or_default()
+    }
 }
 
 // 同一轮内所有宏观入口提出的请求都指向下一轮 P0。冲突必须保留到提交检查，
@@ -70,7 +264,7 @@ impl Channels {
         let available = |name: &str| -> PyResult<bool> {
             Ok(policy.hasattr(name)? && policy.getattr(name)?.is_callable())
         };
-        let proxy = py.import("types")?.getattr("MappingProxyType")?;
+        let proxy = proxy_type(py)?;
         let (mi, gov, tax) = state.public_rules();
         let rules = PyDict::new(py);
         for (name, value) in gov {
@@ -114,23 +308,7 @@ impl Channels {
     }
 
     pub(super) fn observe(&self, py: Python<'_>, state: &State) -> PyResult<()> {
-        let proxy = py.import("types")?.getattr("MappingProxyType")?;
-        let freeze = |orders: Vec<&crate::Order>| -> PyResult<Py<PyTuple>> {
-            let rows = orders
-                .into_iter()
-                .map(|o| proxy.call1((super::orders::project_order(py, o, true)?,)))
-                .collect::<PyResult<Vec<_>>>()?;
-            Ok(PyTuple::new(py, rows).into())
-        };
-        let [goods, loans, labor] = state.macro_orders();
-        let orders = Py::new(
-            py,
-            OpenOrders {
-                goods: freeze(goods)?,
-                loans: freeze(loans)?,
-                labor: freeze(labor)?,
-            },
-        )?;
+        let orders = Py::new(py, OpenOrders::new(py, state.macro_orders())?)?;
         let stage = Stage {
             orders,
             plan: state.macro_plan(),
@@ -140,23 +318,26 @@ impl Channels {
         Ok(())
     }
 
-    pub(super) fn stage(&self, py: Python<'_>) -> (Py<OpenOrders>, Plan) {
+    pub(super) fn stage(&self, py: Python<'_>) -> Py<OpenOrders> {
         let stage = self.stage.lock().unwrap();
-        let active = stage.as_ref().expect("宏观入口必须先发布阶段视图");
-        (active.orders.clone_ref(py), active.plan.clone())
+        stage
+            .as_ref()
+            .expect("宏观入口必须先发布阶段视图")
+            .orders
+            .clone_ref(py)
     }
 }
 
-// 只有当前 market 收到的挂单对象可以试算。订单 ID 不能充当查询私有状态的凭证。
 struct Quotes {
     state: Arc<State>,
     policy: PyObject,
-    orders: std::collections::BTreeMap<usize, u64>,
+    stage: Arc<Projection>,
+    hooks: [bool; 2],
 }
 
 struct Frame {
     subjects: Option<Arc<[u32]>>,
-    global: Option<(Py<OpenOrders>, PyObject)>,
+    global: Option<(Py<OpenOrders>, Rc<MacroPlan>)>,
     quotes: Option<Rc<Quotes>>,
     // 同一轮的并行决策共享公开信息，不能用通道身份判断计划归属。
     plan: Option<Arc<()>>,
@@ -189,28 +370,19 @@ impl Binding {
         self,
         policy: &PyAny,
         groups: Py<OpenOrders>,
-        plan: PyObject,
+        plan: Rc<MacroPlan>,
         market: Option<&Arc<State>>,
     ) -> PyResult<Self> {
         let quotes = if let Some(state) = market {
-            let py = policy.py();
-            let mut orders = std::collections::BTreeMap::new();
-            let views = groups.borrow(py);
-            for view in views
-                .goods
-                .as_ref(py)
-                .iter()
-                .chain(views.loans.as_ref(py).iter())
-            {
-                orders.insert(
-                    view.as_ptr() as usize,
-                    view.get_item("order_id")?.extract()?,
-                );
-            }
+            let configured = policy.getattr("functions")?;
             Some(Rc::new(Quotes {
                 state: state.clone(),
                 policy: policy.into(),
-                orders,
+                stage: groups.borrow(policy.py()).stage.clone(),
+                hooks: [
+                    configured.contains("pricing")?,
+                    configured.contains("lending")?,
+                ],
             }))
         } else {
             None
@@ -272,11 +444,16 @@ fn quote(py: Python<'_>, name: &'static str, buy: &PyAny, sell: &PyAny) -> PyRes
     // 释放线程局部借用后再进入 Python，嵌套世界、异常退出均恢复外层入口。
     let _binding = Binding::enter(name, channels, None);
     let order = |view: &PyAny| {
-        quotes
-            .orders
-            .get(&(view.as_ptr() as usize))
-            .and_then(|&id| quotes.state.quote_order(id))
-            .ok_or_else(|| PyPermissionError::new_err("只能使用本次 market 的原始挂单"))
+        let invalid = || PyPermissionError::new_err("只能使用本次 market 的原始挂单");
+        // 身份校验前不得触发陌生对象的 __getitem__、__hash__ 或 __eq__。
+        let id = quotes
+            .stage
+            .rows
+            .lock()
+            .unwrap()
+            .original(view)
+            .ok_or_else(invalid)?;
+        quotes.state.quote_order(id).ok_or_else(invalid)
     };
     let (bid, ask) = (order(buy)?, order(sell)?);
     if bid.buyer_id == 0
@@ -289,6 +466,13 @@ fn quote(py: Python<'_>, name: &'static str, buy: &PyAny, sell: &PyAny) -> PyRes
     let (lo, hi) = crate::Order::intersection(bid, ask);
     if lo > hi {
         return Err(super::invalid("试算报价无交集"));
+    }
+    if bid.good_id == 1 {
+        return Err(super::invalid("试算挂单方向、标的或类别错误"));
+    }
+    if !quotes.hooks[usize::from(name == "lending")] {
+        let p = crate::fixed::round_even(i128::from(lo) + i128::from(hi), 2);
+        return Ok((p as i64).into_py(py));
     }
     let view = |e| super::policy::subject(py, quotes.state.quote_subject(e));
     let args = (
@@ -389,12 +573,18 @@ impl Kernel {
 
     #[getter]
     fn plan(&self, py: Python<'_>) -> PyResult<PyObject> {
-        read(|f| {
-            f.global
+        let (plan, channels, owner) = read(|f| {
+            let (_, plan) = f
+                .global
                 .as_ref()
-                .map(|(_, plan)| plan.clone_ref(py))
-                .ok_or_else(|| PyPermissionError::new_err("仅宏观入口可读 kernel.plan"))
-        })
+                .ok_or_else(|| PyPermissionError::new_err("仅宏观入口可读 kernel.plan"))?;
+            Ok((
+                plan.clone(),
+                f.channels.clone(),
+                f.plan.as_ref().unwrap().clone(),
+            ))
+        })?;
+        plan.get(py, &channels, &owner)
     }
 
     #[getter]

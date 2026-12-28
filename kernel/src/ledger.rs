@@ -74,8 +74,10 @@ impl Slot {
 }
 
 /// 账本：实体 -> 物 -> 三态。
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default)]
 pub struct Ledger {
+    // 汇点按商品 ID 独立索引。rows 中保留空占位，线格式仍是单一升序行。
+    transit: std::collections::BTreeMap<u32, [i64; 3]>,
     /// 下标 = entity_id；每行是按 good_id 升序的 Slot。
     rows: Vec<Vec<Slot>>,
 
@@ -87,9 +89,75 @@ pub struct Ledger {
     move_count: u64,
 }
 
+#[derive(serde::Deserialize)]
+struct LedgerWire {
+    rows: Vec<Vec<Slot>>,
+    settled_count: Vec<u64>,
+    sink: u32,
+    move_count: u64,
+}
+impl<'de> serde::Deserialize<'de> for Ledger {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let LedgerWire {
+            mut rows,
+            settled_count,
+            sink,
+            move_count,
+        } = LedgerWire::deserialize(d)?;
+        let row = rows
+            .get_mut(sink as usize)
+            .ok_or_else(|| serde::de::Error::custom("汇点主体越界"))?;
+        if row.windows(2).any(|p| p[0].good_id >= p[1].good_id) || row.iter().any(Slot::is_empty) {
+            return Err(serde::de::Error::custom("存档账本行无效"));
+        }
+        let transit = std::mem::take(row)
+            .into_iter()
+            .map(|s| (s.good_id, s.bal))
+            .collect();
+        Ok(Self {
+            rows,
+            settled_count,
+            sink,
+            move_count,
+            transit,
+        })
+    }
+}
+impl serde::Serialize for Ledger {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeSeq, SerializeStruct};
+        struct Rows<'a>(&'a Ledger);
+        impl serde::Serialize for Rows<'_> {
+            fn serialize<T: serde::Serializer>(&self, s: T) -> Result<T::Ok, T::Error> {
+                let mut seq = s.serialize_seq(Some(self.0.rows.len()))?;
+                for (i, row) in self.0.rows.iter().enumerate() {
+                    if i == self.0.sink as usize {
+                        let slots: Vec<_> = self
+                            .0
+                            .transit
+                            .iter()
+                            .map(|(&good_id, &bal)| Slot { good_id, bal })
+                            .collect();
+                        seq.serialize_element(&slots)?;
+                    } else {
+                        seq.serialize_element(row)?;
+                    }
+                }
+                seq.end()
+            }
+        }
+        let mut w = s.serialize_struct("Ledger", 4)?;
+        w.serialize_field("rows", &Rows(self))?;
+        w.serialize_field("settled_count", &self.settled_count)?;
+        w.serialize_field("sink", &self.sink)?;
+        w.serialize_field("move_count", &self.move_count)?;
+        w.end()
+    }
+}
 impl Ledger {
     pub fn new(n_entities: u32, sink: u32) -> Self {
         Ledger {
+            transit: Default::default(),
             rows: vec![Vec::new(); n_entities as usize],
             settled_count: vec![0; n_entities as usize],
 
@@ -153,16 +221,12 @@ impl Ledger {
 
     /// 单格余额。不存在即 0。
     pub fn balance(&self, cell: Cell) -> i64 {
-        let Some(row) = self.rows.get(cell.entity_id as usize) else {
-            return 0;
-        };
-        match row.binary_search_by_key(&cell.good_id, |s| s.good_id) {
-            Ok(pos) => row[pos].bal[cell.state as usize],
-            Err(_) => 0,
-        }
+        self.states_of(cell.entity_id, cell.good_id)[cell.state as usize]
     }
-
     pub fn states_of(&self, entity_id: u32, good_id: u32) -> [i64; 3] {
+        if entity_id == self.sink {
+            return self.transit.get(&good_id).copied().unwrap_or_default();
+        }
         let Some(row) = self.rows.get(entity_id as usize) else {
             return [0; 3];
         };
@@ -189,31 +253,25 @@ impl Ledger {
 
     /// 全局在途总量（A3 用，按物）。design 1.6：在途 = Σ(所有实体, g, in_transit)。
     pub fn total_in_transit(&self, good_id: u32) -> i64 {
-        self.rows
-            .iter()
-            .map(
-                |row| match row.binary_search_by_key(&good_id, |s| s.good_id) {
-                    Ok(pos) => row[pos].bal[IN_TRANSIT as usize],
-                    Err(_) => 0,
-                },
-            )
-            .sum()
+        self.states_of(self.sink, good_id)[IN_TRANSIT as usize]
     }
 
     /// 成本 O(实体数)，本步只在验收里用；A2 全表检查在第 6 步接。
     pub fn total_in_circulation(&self, good_id: u32) -> i128 {
-        self.rows
-            .iter()
-            .map(
-                |row| match row.binary_search_by_key(&good_id, |s| s.good_id) {
-                    Ok(pos) => {
-                        row[pos].bal[HOLD as usize] as i128
-                            + row[pos].bal[IN_TRANSIT as usize] as i128
-                    }
-                    Err(_) => 0,
-                },
-            )
-            .sum()
+        i128::from(self.total_in_transit(good_id))
+            + self
+                .rows
+                .iter()
+                .map(
+                    |row| match row.binary_search_by_key(&good_id, |s| s.good_id) {
+                        Ok(pos) => {
+                            row[pos].bal[HOLD as usize] as i128
+                                + row[pos].bal[IN_TRANSIT as usize] as i128
+                        }
+                        Err(_) => 0,
+                    },
+                )
+                .sum::<i128>()
     }
 
     /// 已出现的 good_id 全集（升序、去重）。A2 / A3 需要遍历「所有物」。
@@ -223,6 +281,7 @@ impl Ledger {
             .iter()
             .flat_map(|r| r.iter().map(|s| s.good_id))
             .collect();
+        out.extend(self.transit.keys().copied());
         out.sort_unstable();
         out.dedup();
         out
@@ -230,6 +289,9 @@ impl Ledger {
 
     /// 用于世界文件序列化与调试。
     pub fn entries(&self, entity_id: u32) -> Vec<(u32, [i64; 3])> {
+        if entity_id == self.sink {
+            return self.transit.iter().map(|(&g, &b)| (g, b)).collect();
+        }
         self.rows
             .get(entity_id as usize)
             .map(|row| row.iter().map(|s| (s.good_id, s.bal)).collect())
@@ -299,6 +361,14 @@ impl Ledger {
                     entity_id, good_id, STATE_NAMES[state], v
                 ));
             }
+        }
+        if entity_id == self.sink {
+            if bal == [0; 3] {
+                self.transit.remove(&good_id);
+            } else {
+                self.transit.insert(good_id, bal);
+            }
+            return Ok(());
         }
         let row = &mut self.rows[entity_id as usize];
         match row.binary_search_by_key(&good_id, |s| s.good_id) {
@@ -464,18 +534,16 @@ impl Ledger {
     }
 
     fn balance_raw(&self, cell: Cell) -> i64 {
-        let row = &self.rows[cell.entity_id as usize];
-        match row.binary_search_by_key(&cell.good_id, |s| s.good_id) {
-            Ok(pos) => row[pos].bal[cell.state as usize],
-            Err(_) => 0,
-        }
+        self.balance(cell)
     }
 
     pub(crate) fn slots(&self) -> impl Iterator<Item = (u32, u32, &[i64; 3])> {
-        self.rows.iter().enumerate().flat_map(|(e, row)| {
-            row.iter()
-                .map(move |slot| (e as u32, slot.good_id, &slot.bal))
-        })
+        self.transit.iter().map(|(&g, b)| (self.sink, g, b)).chain(
+            self.rows.iter().enumerate().flat_map(|(e, row)| {
+                row.iter()
+                    .map(move |slot| (e as u32, slot.good_id, &slot.bal))
+            }),
+        )
     }
 
     // 生产只改变一个主体的持有量，不是同物搬运。
@@ -498,6 +566,14 @@ impl Ledger {
     }
 
     fn write_raw(&mut self, cell: Cell, delta: i64) {
+        if cell.entity_id == self.sink {
+            let bal = self.transit.entry(cell.good_id).or_default();
+            bal[cell.state as usize] += delta;
+            if *bal == [0; 3] {
+                self.transit.remove(&cell.good_id);
+            }
+            return;
+        }
         let row = &mut self.rows[cell.entity_id as usize];
         let pos = match row.binary_search_by_key(&cell.good_id, |s| s.good_id) {
             Ok(pos) => pos,
