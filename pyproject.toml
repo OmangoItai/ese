@@ -1,17 +1,16 @@
 [project]
-name = "ese"
+name = "ese-workspace"
 version = "0.0.0"
-description = "ESE — 经济模拟引擎（工具链容器，不是可安装包）"
+description = "ESE 与 esey 的共享开发工作区"
 requires-python = ">=3.12"
 dependencies = [
-    "ese-kernel",
+    "ese",
 ]
 
-# 根目录只是依赖容器：不打包、不扫描子目录。
-# 真正的可安装包是 kernel（maturin 后端，见其 pyproject.toml）。
+# 根目录仅管理工作区。保留原有的 runtime 选项。
 [project.optional-dependencies]
-# 运行期不需要额外依赖：内核是 Rust 扩展，测试只用标准库。
 runtime = []
+esey = ["esey"]
 
 [dependency-groups]
 dev = [
@@ -23,13 +22,16 @@ dev = [
 package = false
 
 [tool.uv.sources]
-ese-kernel = { workspace = true, editable = true }
+ese = { workspace = true }
+esey = { workspace = true }
 
 [tool.uv.workspace]
 members = [
-    "kernel",
+    "ese",
+    "ese/kernel",
+    "esey",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["driver"]
-pythonpath = ["driver", "."]
+testpaths = ["ese/driver"]
+pythonpath = ["ese/driver", "."]

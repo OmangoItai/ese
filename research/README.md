@@ -1,6 +1,6 @@
 # 用 ESE 做经济学实验
 
-[项目首页](../README.zh-CN.md) · [安装环境](../docs/quickstart.md#准备环境) · [编写策略](../docs/examples.md) · [接口速查](../docs/api.md) · [运行耗时与建模经验](EVALUATION.md)
+[项目首页](../README.zh-CN.md) · [安装环境](../ese/docs/quickstart.md#准备环境) · [编写策略](../ese/docs/examples.md) · [接口速查](../ese/docs/api.md) · [运行耗时与建模经验](EVALUATION.md)
 
 第一次使用 ESE，可以从列昂惕夫的两部门投入产出实验开始。给出两条生产配方和一份家庭需求，就能算出小麦和布的总产量。想看企业怎样根据成交价安排生产，可以接着做蛛网实验。两项拍卖研究分别考察报价约束如何改变配置效率，以及初始禀赋如何影响价格走向。
 
@@ -44,7 +44,7 @@
 
 ## 在本地运行
 
-在仓库根目录执行一次 `uv sync --locked`，然后任选一条命令。前四个实验每次都会在 `reports/` 下新建目录，打印目录位置和核对结果。最后一条命令只核对社会模板报告。所有命令都保留随附的参考表和插图。Windows 下按[进程树限额](../tools/README.md#进程树限额)逐条执行。
+在仓库根目录执行一次 `uv sync --locked`，然后任选一条命令。前四个实验每次都会在 `reports/` 下新建目录，打印目录位置和核对结果。最后一条命令只核对社会模板报告。所有命令都保留随附的参考表和插图。Windows 下按[进程树限额](../tools/README.md#进程树限额)监测可用物理内存。
 
 ```bash
 uv run --locked python -m research.leontief.leontief

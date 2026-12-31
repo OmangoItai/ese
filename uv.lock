@@ -6,6 +6,8 @@ requires-python = ">=3.12"
 members = [
     "ese",
     "ese-kernel",
+    "ese-workspace",
+    "esey",
 ]
 
 [[package]]
@@ -20,9 +22,30 @@ wheels = [
 [[package]]
 name = "ese"
 version = "0.0.0"
-source = { virtual = "." }
+source = { editable = "ese" }
 dependencies = [
     { name = "ese-kernel" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "ese-kernel", editable = "ese/kernel" }]
+
+[[package]]
+name = "ese-kernel"
+version = "0.2.0"
+source = { editable = "ese/kernel" }
+
+[[package]]
+name = "ese-workspace"
+version = "0.0.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "ese" },
+]
+
+[package.optional-dependencies]
+esey = [
+    { name = "esey" },
 ]
 
 [package.dev-dependencies]
@@ -32,8 +55,11 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "ese-kernel", editable = "kernel" }]
-provides-extras = ["runtime"]
+requires-dist = [
+    { name = "ese", editable = "ese" },
+    { name = "esey", marker = "extra == 'esey'", editable = "esey" },
+]
+provides-extras = ["runtime", "esey"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -42,9 +68,15 @@ dev = [
 ]
 
 [[package]]
-name = "ese-kernel"
-version = "0.2.0"
-source = { editable = "kernel" }
+name = "esey"
+version = "0.0.0"
+source = { editable = "esey" }
+dependencies = [
+    { name = "ese" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "ese", editable = "ese" }]
 
 [[package]]
 name = "iniconfig"

@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ese"))
 import ese_kernel
 from ese.loader import World, choice, lognormal, normal, ref, sample, uniform
 from driver.tick_runner import TickRunner

@@ -20,28 +20,36 @@ STUDY_FIGURES = {
 }
 REQUIRED = {
     ".gitignore", ".gitattributes", "pyproject.toml", "uv.lock", "README.md", "README.zh-CN.md",
-    "kernel/pyproject.toml", "kernel/Cargo.toml", "kernel/Cargo.lock", "kernel/src/lib.rs",
-    "kernel/src/loader/mpfr.txt", "ese/native/Cargo.toml", "ese/native/Cargo.lock",
-    "kernel/src/orders/storage.rs", "kernel/src/bindings/subject.rs",
-    "kernel/src/runtime/allocations.rs", "kernel/src/runtime/regression.rs",
-    "kernel/src/runtime/business/pages.rs", "kernel/src/runtime/business/wire.rs",
-    "kernel/src/runtime/business/tests.rs", "driver/failure_fixture.py", "driver/test_runtime_outputs.py",
-    "ese/native/src/input.rs", "ese/native/src/generated.rs", "ese/compiler/runtime.rs", "ese/compiler/numeric.rs",
-    "ese/native/bridge.rs", "ese/native/src/lib.rs", "ese/compiler/adapter.py",
-    "ese/loader/__init__.py", "ese/loader/small.py", "ese/loader/societies.py",
-    "driver/conftest.py", "driver/market_fixture.py", "driver/ese_driver.py", "driver/tick_runner.py",
-    "driver/test_interchange.py", "driver/test_documentation.py", "driver/test_execution.py", "driver/test_market.py",
-    "driver/test_leontief.py", "driver/test_cobweb.py", "driver/test_cobweb_summary.py", "driver/test_zi.py",
-    "driver/test_scarf.py", "driver/test_scarf_report.py",
-    "docs/design/vectors/small-v9-t1.json", "docs/design/vectors/market-v9-t1.json",
+    "AISTART.md", "headup.png", "esey/docs/esey.md", "ese/pyproject.toml", "ese/ese/__init__.py",
+    "ese/kernel/pyproject.toml", "ese/kernel/Cargo.toml", "ese/kernel/Cargo.lock", "ese/kernel/src/lib.rs",
+    "ese/kernel/src/loader/mpfr.txt", "ese/ese/native/Cargo.toml", "ese/ese/native/Cargo.lock",
+    "ese/kernel/src/orders/storage.rs", "ese/kernel/src/bindings/subject.rs",
+    "ese/kernel/src/units.rs", "ese/kernel/src/bindings/units.rs", "ese/ese/units.py",
+    "ese/ese/native/src/actual.rs", "ese/docs/design/units.md", "tools/bench_units.py",
+    "ese/driver/test_units.py", "ese/driver/test_units_runtime.py", "ese/driver/test_units_callbacks.py",
+    "ese/kernel/src/runtime/allocations.rs", "ese/kernel/src/runtime/regression.rs",
+    "ese/kernel/src/runtime/business/pages.rs", "ese/kernel/src/runtime/business/wire.rs",
+    "ese/kernel/src/runtime/business/tests.rs", "ese/driver/failure_fixture.py", "ese/driver/test_runtime_outputs.py",
+    "ese/ese/native/src/input.rs", "ese/ese/native/src/generated.rs", "ese/ese/compiler/runtime.rs", "ese/ese/compiler/numeric.rs",
+    "ese/ese/native/bridge.rs", "ese/ese/native/src/lib.rs", "ese/ese/compiler/adapter.py",
+    "ese/ese/compiler/demand.py", "ese/ese/compiler/flow.py", "ese/ese/native/src/matches.rs",
+    "ese/driver/test_c6_direct.py", "ese/driver/test_compiler_demand.py", "ese/driver/test_compiler_flow.py",
+    "ese/driver/test_compiler_units.py", "tools/bench_compiler.py",
+    "ese/ese/loader/__init__.py", "ese/ese/loader/small.py", "ese/ese/loader/societies.py",
+    "ese/driver/conftest.py", "ese/driver/market_fixture.py", "ese/driver/ese_driver.py", "ese/driver/tick_runner.py",
+    "ese/driver/test_interchange.py", "ese/driver/test_documentation.py", "ese/driver/test_execution.py", "ese/driver/test_market.py",
+    "ese/driver/test_leontief.py", "ese/driver/test_cobweb.py", "ese/driver/test_cobweb_summary.py", "ese/driver/test_zi.py",
+    "ese/driver/test_scarf.py", "ese/driver/test_scarf_report.py",
+    "ese/docs/design/vectors/small-v9-t1.json", "ese/docs/design/vectors/market-v9-t1.json",
     "tools/README.md", "tools/bench_loader.py", "tools/bench_zi.py", "tools/check_c4_parallel.py",
     "tools/check_compiler_numeric.py", "tools/check_loader_math.py", "tools/gen_world.py",
-    "tools/check_output_modes.py", "tools/limited_run.py", "tools/run_gates.py", "tools/check_docs.py", "tools/verify_delivery.py",
-    "docs/design/README.md", "docs/design/interfaces.md", "docs/design/ACCEPTANCE.md",
-    "docs/design/python-policy.md", "docs/design/kernel/kernel.md", "docs/design/kernel/encoding.md",
-    "docs/design/kernel/determinism.md", "docs/design/loader/model.md",
-    "docs/design/loader/loader-templates.md", "docs/design/loader/loader-acceptance.md",
-    "docs/design/compiler/compiler.md", "docs/design/compiler/compiler-acceptance.md",
+    "tools/check_output_modes.py", "tools/limited_run.py", "tools/test_limited_run.py",
+    "tools/run_gates.py", "tools/check_docs.py", "tools/verify_delivery.py",
+    "ese/docs/design/README.md", "ese/docs/design/interfaces.md", "ese/docs/design/ACCEPTANCE.md",
+    "ese/docs/design/python-policy.md", "ese/docs/design/kernel/kernel.md", "ese/docs/design/kernel/encoding.md",
+    "ese/docs/design/kernel/determinism.md", "ese/docs/design/loader/model.md",
+    "ese/docs/design/loader/loader-templates.md", "ese/docs/design/loader/loader-acceptance.md",
+    "ese/docs/design/compiler/compiler.md", "ese/docs/design/compiler/compiler-acceptance.md",
     "research/README.md", "research/EVALUATION.md", "research/loader/README.md", "research/loader/reproduce.py",
     *(f"research/{case}/{file}" for case in STUDY_FIGURES
       for file in ("SPEC.md", "SUMMARY.md", f"{case}.py", "theory.py", "figures.py")),
@@ -53,9 +61,9 @@ REQUIRED = {
     *(f"research/scarf/data/{name}.csv" for name in ("holdings", "paired", "periods", "probe", "summary",
                                                     "trades", "pilot-auction", "pilot-periods", "pilot-probe")),
     *(f"research/loader/figures/{name}.svg" for name in (*MODELS, "per-household")),
-    *(f"docs/images/{lang}/{name}.svg" for lang in ("en", "zh-CN") for name in DIAGRAMS),
-    *(f"docs/{name}.md" for name in ("README", "quickstart", "api", "examples", "SPEC", "compiler",
-                                     "loader", "AISTART", "PLAN")),
+    *(f"ese/docs/images/{lang}/{name}.svg" for lang in ("en", "zh-CN") for name in DIAGRAMS),
+    *(f"ese/docs/{name}.md" for name in ("README", "quickstart", "api", "examples", "SPEC", "compiler",
+                                         "loader", "PLAN")),
 }
 
 
@@ -89,8 +97,8 @@ def export_index(root, dest):
         raise ValueError("Index or file list changed during export")
     for name in files:
         path = Path(name)
-        if (path.parts[0] in {"build", "worlds", "reports", "logs", "snapshots"} or
-                set(path.parts) & {".git", ".venv", "__pycache__", ".pytest_cache", "target"} or
+        if (path.parts[0] in {"build", "worlds", "reports", "logs", "snapshots", "tmp"} or
+                set(path.parts) & {".git", ".venv", ".uv-cache", "__pycache__", ".pytest_cache", "target"} or
                 path.suffix in {".pyc", ".pyd", ".so", ".dll", ".exe"}):
             raise ValueError(f"Unexpected build or local output: {name}")
         if name in REQUIRED and not (dest / name).stat().st_size:
@@ -102,7 +110,8 @@ def export_index(root, dest):
 def environment(root):
     env = os.environ.copy()
     for key in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_PROJECT", "PYTHONHOME",
-                "PYTHONPATH", "PYTHONOPTIMIZE", "PYO3_PYTHON", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"):
+                "PYTHONPATH", "PYTHONOPTIMIZE", "PYO3_PYTHON", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR",
+                "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
         env.pop(key, None)
     env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
                                   if p and not Path(p).resolve().is_relative_to(root))
@@ -121,19 +130,38 @@ def verify(work, env, inventory_only):
         return
     python = ("uv", "run", "--locked", "python")
     run("uv", "sync", "--locked")
-    run(*python, "-c", "import ese_kernel, pathlib, sys; "
-        "root = pathlib.Path.cwd(); print(sys.version, ese_kernel.__file__); "
-        "assert pathlib.Path(sys.prefix).resolve() == (root / '.venv').resolve(); "
-        "assert pathlib.Path(ese_kernel.__file__).resolve().is_relative_to(root)")
+    # -I removes the checkout from sys.path. Imports must work via the new environment.
+    run(*python, "-I", "-c", """
+import sys
+from importlib.metadata import distributions
+from pathlib import Path
+import driver.tick_runner, ese.compiler, ese.loader, ese.units, ese_kernel.ese_kernel
+
+root = Path.cwd()
+print(sys.version)
+venv = (root / ".venv").resolve()
+assert Path(sys.prefix).resolve() == venv
+assert "esey" not in {d.name.lower() for d in distributions()}
+for module, location in (
+    (ese.loader, root / "ese/ese/loader"),
+    (ese.units, root / "ese/ese"),
+    (ese.compiler, root / "ese/ese/compiler"),
+    (driver.tick_runner, root / "ese/driver"),
+    (ese_kernel.ese_kernel, venv),
+):
+    path = Path(module.__file__).resolve()
+    print(module.__name__, path)
+    assert path.is_relative_to(location.resolve()), (path, location)
+""")
     run(*python, "tools/run_gates.py")
-    run("cargo", "test", "--locked", "--manifest-path", "ese/native/Cargo.toml")
+    run("cargo", "test", "--locked", "--manifest-path", "ese/ese/native/Cargo.toml")
     release = ("cargo", "test", "--lib", "--locked", "--release", "--manifest-path")
-    run(*release, "kernel/Cargo.toml", "--", "--include-ignored", "--nocapture", "--test-threads=1")
+    run(*release, "ese/kernel/Cargo.toml", "--", "--include-ignored", "--nocapture", "--test-threads=1")
     # 原生宿主复用内核模块，只需补测宿主自己的审批专项。
-    run(*release, "ese/native/Cargo.toml", "native_admit_100k",
+    run(*release, "ese/ese/native/Cargo.toml", "native_admit_100k",
         "--", "--ignored", "--nocapture", "--test-threads=1")
-    run(*python, "driver/test_market.py")
-    run(*python, "driver/test_execution.py")
+    run(*python, "ese/driver/test_market.py")
+    run(*python, "ese/driver/test_execution.py")
     run(*python, "tools/check_output_modes.py")
     run(*python, "tools/check_docs.py", "--examples")
     run(*python, "research/loader/reproduce.py")

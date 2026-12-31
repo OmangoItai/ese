@@ -1,22 +1,20 @@
 """生成 ESE 世界文件。
 
 本脚本只做「登记商品、登记库存、交给内核编码」，不写任何字节布局：
-世界文件格式只有一处定义（`kernel/src/world.rs` 的 `encode_world`）。
+世界文件格式只有一处定义（`ese/kernel/src/world.rs` 的 `encode_world`）。
 
 数值是调试用的最小骨架，不代表任何经济口径；换成真实世界时改本文件即可，内核不动。
 
 用法:
-  python tools/gen_world.py                     # 默认输出 worlds/dev_world.bin
-  python tools/gen_world.py --out path --n 20 --goods 8
+  uv run --locked python tools/gen_world.py                     # 默认输出 worlds/dev_world.bin
+  uv run --locked python tools/gen_world.py --out path --n 20 --goods 8
 """
 import argparse
-import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "driver"))
+import ese_kernel
 
-import ese_kernel  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def build(n_entities, n_goods, seed):

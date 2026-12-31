@@ -47,9 +47,10 @@
 
 ## 引擎能做什么
 
-- [构建世界](docs/loader.md)，声明家庭、企业、银行与政府，设置生产配方、工资、库存和运输时间。
-- [编写策略](docs/examples.md)，让主体分别或共同决策，选择市场撮合或中央计划。[跟踪一笔买卖](docs/quickstart.md)，看税款、货款和商品何时到账。
-- [对照实验](docs/SPEC.md#4-对照实验)，用多组种子比较策略，从存档另开分支，用流水核对账本。可以在轮间热替换 Python 策略，也能把支持的策略[编译为原生程序](docs/compiler.md)。
+- [构建世界](ese/docs/loader.md)，声明家庭、企业、银行与政府，设置生产配方、工资、库存和运输时间。
+- [编写策略](ese/docs/examples.md)，让主体分别或共同决策，选择 `market` 或 `allocate` 内核模式。[跟踪一笔买卖](ese/docs/quickstart.md)，看税款、货款和商品何时到账。
+- [对照实验](ese/docs/SPEC.md#4-对照实验)，用多组种子比较策略，从存档另开分支，用流水核对账本。可以在轮间热替换 Python 策略，也能把支持的策略[编译为原生程序](ese/docs/compiler.md)。
+- 在 Python 和原生程序中[暂停运行](ese/docs/examples.md#暂停编辑和原地继续)，批量查看或修改状态，校验通过后在同一实例继续。
 
 ## 运行钢材实验
 
@@ -96,19 +97,19 @@ for arrival in (6, 7):
 
 ## 总体架构
 
-[Loader](docs/design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](docs/design/compiler/compiler.md)共用同一套 [Rust 内核](docs/design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
+[Loader](ese/docs/design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](ese/docs/design/compiler/compiler.md)共用同一套 [Rust 内核](ese/docs/design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
 
-逐轮报告和状态哈希可分别开关，Debug 构建默认开启，Release 构建默认关闭。运行中出错时，引擎会报告轮次、阶段和原因并停止。可从[有效存档](docs/SPEC.md#中断另存与分支续跑)新建实例续跑。
+逐轮报告和状态哈希可分别开关，Debug 构建默认开启，Release 构建默认关闭。运行中出错时，引擎会报告轮次、阶段和原因并停止。可从[有效存档](ese/docs/SPEC.md#中断另存与分支续跑)新建实例续跑。
 
-![世界声明与策略经装载、热替换或编译后进入 Rust 内核](docs/images/zh-CN/architecture.svg)
+![世界声明与策略经装载、热替换或编译后进入 Rust 内核](ese/docs/images/zh-CN/architecture.svg)
 
-[世界生成](docs/images/zh-CN/loader.svg) · [商品买卖](docs/images/zh-CN/economy.svg) · [编译过程](docs/images/zh-CN/compiler.svg) · [内核模块](docs/images/zh-CN/kernel.svg) · [单轮调度](docs/images/zh-CN/tick.svg) · [队列依赖](docs/images/zh-CN/queues.svg)
+[世界生成](ese/docs/images/zh-CN/loader.svg) · [商品买卖](ese/docs/images/zh-CN/economy.svg) · [编译过程](ese/docs/images/zh-CN/compiler.svg) · [内核模块](ese/docs/images/zh-CN/kernel.svg) · [单轮调度](ese/docs/images/zh-CN/tick.svg) · [队列依赖](ese/docs/images/zh-CN/queues.svg)
 
 ## 项目入口
 
 | 目的 | 入口 |
 |---|---|
 | 复算研究 | [经济学实验与运行方法](research/README.md) · [社会模板复算程序](research/loader/reproduce.py) |
-| 使用引擎 | [快速开始](docs/quickstart.md) · [手册](docs/README.md) · [API 速查](docs/api.md) |
-| 理解规则 | [设计规格](docs/design/README.md) · [验收算例](docs/design/ACCEPTANCE.md) |
-| 参与开发 | [开发入口](docs/AISTART.md) · [任务单](docs/PLAN.md) · [验收工具](tools/README.md) |
+| 使用引擎 | [快速开始](ese/docs/quickstart.md) · [手册](ese/docs/README.md) · [API 速查](ese/docs/api.md) |
+| 理解规则 | [设计规格](ese/docs/design/README.md) · [验收算例](ese/docs/design/ACCEPTANCE.md) |
+| 参与开发 | [开发入口](AISTART.md) · [任务单](ese/docs/PLAN.md) · [验收工具](tools/README.md) |

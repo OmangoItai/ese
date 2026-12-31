@@ -1,0 +1,20 @@
+[build-system]
+requires = ["uv_build>=0.8.22,<0.9"]
+build-backend = "uv_build"
+
+[project]
+name = "ese"
+version = "0.0.0"
+description = "ESE — 经济模拟引擎"
+requires-python = ">=3.12"
+dependencies = ["ese-kernel"]
+
+[tool.uv.sources]
+ese-kernel = { workspace = true }
+
+[tool.uv.build-backend]
+# driver 沿用命名空间包。原生宿主按相对路径引用同一份 kernel/src。
+module-root = ""
+module-name = ["ese", "driver", "kernel"]
+namespace = true
+source-exclude = ["**/target", "**/__pycache__", "**/*.pyc"]

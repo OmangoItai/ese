@@ -62,7 +62,7 @@ ESE 各市场取六个种子的平均值。原文保留一位小数，ESE 保留
 
 ## 复算方法
 
-按[快速开始](../../docs/quickstart.md)准备环境，在仓库根目录运行以下命令。
+按[快速开始](../../ese/docs/quickstart.md)准备环境，在仓库根目录运行以下命令。
 
 ```bash
 uv run --locked python -m research.zi.zi

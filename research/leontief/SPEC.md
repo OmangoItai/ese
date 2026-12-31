@@ -36,7 +36,7 @@ Wassily Leontief（1970），[Environmental Repercussions and the Economic Struc
 ## 3 用 Loader 求解
 
 1. [`declare`](leontief.py) 创建一份世界声明，种子为 42，求解不抽样。数量精度为 2，利率精度为 6，发薪周期为 1，税率为零。银行和政府的初始资产均为零。两种商品的初始参考价均为 1，运输耗时为零。按上表登记配方，每批用工 1 人、耗时 1 轮。本实验只读取配方，不创建生产企业。排放量只在求解后计算。
-2. 对同一份声明调用两次 `solve`。每次用 `industry_inputs` 重新读取配方，以 `[1, 2)` 代表一个年度。`opening` 和 `closing_on_hand` 均为 `{2: 0, 3: 0}`。调用 [`solve_industry`](../../docs/loader.md#从需求求产出并配置企业)，传入 `final_demand={2: 5500, 3: 3000}`。每种商品只有一条[生产路径](../../docs/design/loader/model.md#1-固定生产路径)，不附加产能或排程约束。
+2. 对同一份声明调用两次 `solve`。每次用 `industry_inputs` 重新读取配方，以 `[1, 2)` 代表一个年度。`opening` 和 `closing_on_hand` 均为 `{2: 0, 3: 0}`。调用 [`solve_industry`](../../ese/docs/loader.md#从需求求产出并配置企业)，传入 `final_demand={2: 5500, 3: 3000}`。每种商品只有一条[生产路径](../../ese/docs/design/loader/model.md#1-固定生产路径)，不附加产能或排程约束。
 3. 两次记录须完全相同，`status` 为 `solved`，`missing` 和 `conflicts` 均为空。按商品编号检查生产路径 `paths={2: 0, 3: 1}`、总产量 `output={2: 10000, 3: 5000}` 和中间消耗 `consumption={2: 4500, 3: 2000}`。按配方编号检查批数 `multiples={0: 100, 1: 50}`。写入 JSON 时，编号键转为字符串。
 4. `accounts` 将总产量、中间消耗和家庭需求分别除以 100 换回实物单位。批数无需缩放。用每批投入的存储量乘以批数再除以 100，得到各部门用量。例如制造业消耗小麦 `40 × 50 ÷ 100 = 20` 蒲式耳。逐行检查两个部门的用量之和等于中间消耗，总产量减去中间消耗和家庭需求的差额为零。
 
@@ -69,7 +69,7 @@ x₂ = ( 70 d₁ + 375 d₂) / 302 =  50 码
 
 ## 5 复算与判定
 
-在仓库根目录按[环境说明](../../docs/quickstart.md#准备环境)准备 Python 3.12 及以上版本。第一条命令可脱离 ESE 运行，输出两行物量和三项排放。第二条命令运行完整对照，在 `reports/leontief/` 下新建目录并打印路径。
+在仓库根目录按[环境说明](../../ese/docs/quickstart.md#准备环境)准备 Python 3.12 及以上版本。第一条命令可脱离 ESE 运行，输出两行物量和三项排放。第二条命令运行完整对照，在 `reports/leontief/` 下新建目录并打印路径。
 
 ```bash
 python -S -m research.leontief.theory
@@ -80,6 +80,6 @@ uv run --locked python -m research.leontief.leontief
 |---|---|
 | `records.json` | `inputs` 对应第 2 节原始输入，`first` 和 `second` 按第 3 节核对。整数直接保存，非整数分数保存为约分后的字符串。 |
 | `summary.csv` | 逐项比较 `paper`、`theory`、`ese`。`ese_minus_theory` 与 `ese_minus_paper` 均须为零，`tolerance=0`，15 行均须 `passed=yes`。程序再逐行核对[随附表](data/summary.csv)，包括表头和顺序。 |
-| `figures/emissions.svg` | [绘图程序](figures.py)用实测排放量生成分段条。[专项测试](../../driver/test_leontief.py)核对[随附图](figures/emissions.svg)及两段相邻、宽度比为 5∶1。 |
+| `figures/emissions.svg` | [绘图程序](figures.py)用实测排放量生成分段条。[专项测试](../../ese/driver/test_leontief.py)核对[随附图](figures/emissions.svg)及两段相邻、宽度比为 5∶1。 |
 
 原设计要求保存两次求解与对照依据。现行程序把原始记录留在每次运行的新目录，仓库随附对照表和图。指定 `--out` 时拒绝已有目录。若两次求解不同或无可行解，程序保留 `records.json` 并停止。若三方数值不符，程序写完含有符号差额的对照表再报错，不生成图。改变需求、配方或排放系数后，应另算预期值，随附表只适用于第 2 节的输入。

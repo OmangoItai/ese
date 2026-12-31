@@ -91,7 +91,7 @@ python -S -m research.scarf.audit
 python -S -m research.scarf.figures reports/scarf/redraw
 ```
 
-**重跑 ESE。** 先按[环境说明](../../docs/quickstart.md#准备环境)安装扩展。下列命令在 Windows 上按[进程树限额](../../tools/README.md#进程树限额)串行执行。前两条分别从头运行 39 场，核对原始记录，再与随附表比较。第三条对照两次运行，包括所有未成交的意向、行情、轮报、流水和期末存档。运行目录必须是新路径，省略 `--out` 时自动新建。
+**重跑 ESE。** 先按[环境说明](../../ese/docs/quickstart.md#准备环境)安装扩展。下列命令在 Windows 上按[进程树限额](../../tools/README.md#进程树限额)串行执行。前两条分别从头运行 39 场，核对原始记录，再与随附表比较。第三条对照两次运行，包括所有未成交的意向、行情、轮报、流水和期末存档。运行目录必须是新路径，省略 `--out` 时自动新建。
 
 ```powershell
 python tools/limited_run.py uv run --locked python -m research.scarf.scarf --out reports/scarf/first

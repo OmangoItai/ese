@@ -1,16 +1,38 @@
-"""Windows 下用 Job Object 限制一次验证的整棵进程树，超额或设置失败即停止。"""
+"""Windows 验证入口。监测全机可用物理内存，退出时关闭整棵进程树。"""
 import ctypes as ct
 from ctypes import wintypes as win
+from functools import cache
 import os
 import subprocess
 import sys
 
-# 给启动外壳、运行环境和停止过程留出余量。单位均为字节。
-LIMIT = 3_400_000_000
-STOP = 3_300_000_000
-JOB_OBJECT_LIMIT_JOB_MEMORY = 0x200
+RESERVE = 500_000_000  # 500 MB
+POLL_SECONDS = 0.05
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+
+
+class MemoryStatus(ct.Structure):
+    # MEMORYSTATUSEX. ullAvailPhys is the fourth field.
+    _fields_ = [
+        ("length", win.DWORD), ("load", win.DWORD),
+        ("total", ct.c_uint64), ("available", ct.c_uint64),
+        ("other", ct.c_uint64 * 5),
+    ]
+
+
+@cache
+def _memory_reader():
+    read = ct.WinDLL("kernel32", use_last_error=True).GlobalMemoryStatusEx
+    read.argtypes, read.restype = [ct.POINTER(MemoryStatus)], win.BOOL
+    return read
+
+
+def available_bytes():
+    status = MemoryStatus(length=ct.sizeof(MemoryStatus))
+    if not _memory_reader()(ct.byref(status)):
+        raise ct.WinError(ct.get_last_error())
+    return status.available
 
 
 class BasicLimits(ct.Structure):
@@ -43,18 +65,17 @@ def attach_job():
 
     job = call("CreateJobObjectW", win.HANDLE, [win.LPVOID, win.LPCWSTR], None, None)
     limits = Limits()
-    limits.basic.flags = JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    limits.job_limit = LIMIT
+    limits.basic.flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     types = [win.HANDLE, win.INT, win.LPVOID, win.DWORD]
     args = (job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ct.byref(limits), ct.sizeof(limits))
     call("SetInformationJobObject", win.BOOL, types, *args)
-    # 先加入 Job 再创建子进程，避免子进程在限额生效前启动编译器。
+    # 先加入 Job，子进程启动的编译器也会随监护进程退出。
     call("AssignProcessToJobObject", win.BOOL, [win.HANDLE, win.HANDLE], job, -1)
 
     def peak():
         call("QueryInformationJobObject", win.BOOL, types + [win.LPVOID], *args, None)
-        if not (STOP <= limits.job_limit <= LIMIT and limits.basic.flags & JOB_OBJECT_LIMIT_JOB_MEMORY):
-            raise RuntimeError("进程树内存限额未生效")
+        if not limits.basic.flags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE:
+            raise RuntimeError("进程树退出保护未生效")
         return limits.peak_job
 
     # 进程退出时由系统关闭 Job 句柄，终止仍在运行的后代。
@@ -68,15 +89,28 @@ def main(command):
     peak = attach_job()
     env = dict(os.environ, CARGO_BUILD_JOBS="2", RUST_TEST_THREADS="1", RAYON_NUM_THREADS="1",
                OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", UV_CONCURRENT_BUILDS="1")
-    process = subprocess.Popen(command, env=env)
+    minimum = None
+
+    def check_memory():
+        nonlocal minimum
+        available = available_bytes()
+        minimum = available if minimum is None else min(minimum, available)
+        if available <= RESERVE:
+            raise SystemExit(f"系统可用物理内存 {available} B 已触及 500 MB 保留线，停止验证")
+
     try:
+        check_memory()
+        process = subprocess.Popen(command, env=env)
         while True:
             try:
-                return process.wait(0.2)
+                code = process.wait(POLL_SECONDS)
             except subprocess.TimeoutExpired:
-                if peak() >= STOP:
-                    raise SystemExit("已接近进程树内存上限，终止验证")
+                check_memory()
+            else:
+                check_memory()
+                return code
     finally:
+        print("min_available_bytes", minimum, flush=True)
         print("peak_job_bytes", peak(), flush=True)
 
 

@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-ROOT = next(p for p in Path(__file__).resolve().parents if (p / "kernel" / "Cargo.toml").is_file())
+ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "build" / "cross-check"
 IMAGE = "rust:1.87-slim-bookworm"
 
@@ -116,7 +116,7 @@ fn main()->Result<(),String> {
 
 
 def generate(working):
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "ese"))
     from ese import compiler
 
     src = compiler.generate_project(SOURCE, working, filename="cross.py") / "src"

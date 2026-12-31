@@ -52,9 +52,10 @@
 
 ## 引擎能做什么
 
-- [构建世界](docs/loader.md)，声明家庭、企业、银行与政府，设置生产配方、工资、库存和运输时间。
-- [编写策略](docs/examples.md)，让主体分别或共同决策，选择市场撮合或中央计划。[跟踪一笔买卖](docs/quickstart.md)，看税款、货款和商品何时到账。
-- [对照实验](docs/SPEC.md#4-对照实验)，用多组种子比较策略，从存档另开分支，用流水核对账本。可以在轮间热替换 Python 策略，也能把支持的策略[编译为原生程序](docs/compiler.md)。
+- [构建世界](ese/docs/loader.md)，声明家庭、企业、银行与政府，设置生产配方、工资、库存和运输时间。
+- [编写策略](ese/docs/examples.md)，让主体分别或共同决策，选择 `market` 或 `allocate` 内核模式。[跟踪一笔买卖](ese/docs/quickstart.md)，看税款、货款和商品何时到账。
+- [对照实验](ese/docs/SPEC.md#4-对照实验)，用多组种子比较策略，从存档另开分支，用流水核对账本。可以在轮间热替换 Python 策略，也能把支持的策略[编译为原生程序](ese/docs/compiler.md)。
+- 在 Python 和原生程序中[暂停运行](ese/docs/examples.md#暂停编辑和原地继续)，批量查看或修改状态，校验通过后在同一实例继续。
 
 ## 运行钢材实验
 
@@ -101,22 +102,22 @@ for arrival in (6, 7):
 
 ## 总体架构
 
-[Loader](docs/design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](docs/design/compiler/compiler.md)共用同一套 [Rust 内核](docs/design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
+[Loader](ese/docs/design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](ese/docs/design/compiler/compiler.md)共用同一套 [Rust 内核](ese/docs/design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
 
-逐轮报告和状态哈希可分别开关，Debug 构建默认开启，Release 构建默认关闭。运行中出错时，引擎会报告轮次、阶段和原因并停止。可从[有效存档](docs/SPEC.md#中断另存与分支续跑)新建实例续跑。
+逐轮报告和状态哈希可分别开关，Debug 构建默认开启，Release 构建默认关闭。运行中出错时，引擎会报告轮次、阶段和原因并停止。可从[有效存档](ese/docs/SPEC.md#中断另存与分支续跑)新建实例续跑。
 
-![世界声明与策略经装载、热替换或编译后进入 Rust 内核](docs/images/zh-CN/architecture.svg)
+![世界声明与策略经装载、热替换或编译后进入 Rust 内核](ese/docs/images/zh-CN/architecture.svg)
 
-[世界生成](docs/images/zh-CN/loader.svg) · [商品买卖](docs/images/zh-CN/economy.svg) · [编译过程](docs/images/zh-CN/compiler.svg) · [内核模块](docs/images/zh-CN/kernel.svg) · [单轮调度](docs/images/zh-CN/tick.svg) · [队列依赖](docs/images/zh-CN/queues.svg)
+[世界生成](ese/docs/images/zh-CN/loader.svg) · [商品买卖](ese/docs/images/zh-CN/economy.svg) · [编译过程](ese/docs/images/zh-CN/compiler.svg) · [内核模块](ese/docs/images/zh-CN/kernel.svg) · [单轮调度](ese/docs/images/zh-CN/tick.svg) · [队列依赖](ese/docs/images/zh-CN/queues.svg)
 
 ## 项目入口
 
 | 目的 | 入口 |
 |---|---|
 | 复算研究 | [经济学实验与运行方法](research/README.md) · [社会模板复算程序](research/loader/reproduce.py) |
-| 使用引擎 | [快速开始](docs/quickstart.md) · [手册](docs/README.md) · [API 速查](docs/api.md) |
-| 理解规则 | [设计规格](docs/design/README.md) · [验收算例](docs/design/ACCEPTANCE.md) |
-| 参与开发 | [开发入口](docs/AISTART.md) · [任务单](docs/PLAN.md) · [验收工具](tools/README.md) |
+| 使用引擎 | [快速开始](ese/docs/quickstart.md) · [手册](ese/docs/README.md) · [API 速查](ese/docs/api.md) |
+| 理解规则 | [设计规格](ese/docs/design/README.md) · [验收算例](ese/docs/design/ACCEPTANCE.md) |
+| 参与开发 | [开发入口](AISTART.md) · [任务单](ese/docs/PLAN.md) · [验收工具](tools/README.md) |
 
 </details>
 
@@ -173,9 +174,10 @@ Excluding the build, Python took **2.76 times** as long as native Rust. We timed
 
 ## What you can model
 
-- [Build a world](docs/loader.md) with households, firms, a bank and a government. Set production recipes, wages, initial stocks and delivery times.
-- [Write policies](docs/examples.md) for individual agents, groups, a market or a central planner. Follow a [payment through tax and delivery](docs/quickstart.md).
-- [Compare strategies](docs/SPEC.md#4-对照实验) across seeds, branch from a saved state and reconcile transactions with the ledger. Change Python policies between ticks or [compile supported strategies](docs/compiler.md) into a native executable.
+- [Build a world](ese/docs/loader.md) with households, firms, a bank and a government. Set production recipes, wages, initial stocks and delivery times.
+- [Write policies](ese/docs/examples.md) for individual agents or groups and choose the `market` or `allocate` kernel mode. Follow a [payment through tax and delivery](ese/docs/quickstart.md).
+- [Compare strategies](ese/docs/SPEC.md#4-对照实验) across seeds, branch from a saved state and reconcile transactions with the ledger. Change Python policies between ticks or [compile supported strategies](ese/docs/compiler.md) into a native executable.
+- [Pause a simulation](ese/docs/examples.md#暂停编辑和原地继续) in Python or a native process, inspect or edit multiple fields together, and continue in the same instance once validation passes.
 
 ## Run the steel experiment
 
@@ -222,22 +224,22 @@ Run `uv run --locked python research/loader/reproduce.py` to verify [all ten tab
 
 ## Architecture
 
-The [Loader](docs/design/loader/loader.md) creates the initial world. The Python driver and the [native runtime](docs/design/compiler/compiler.md) feed policies into the same [Rust kernel](docs/design/kernel/kernel.md). The kernel checks instructions, schedules work, updates accounts and publishes the information available for the next tick.
+The [Loader](ese/docs/design/loader/loader.md) creates the initial world. The Python driver and the [native runtime](ese/docs/design/compiler/compiler.md) feed policies into the same [Rust kernel](ese/docs/design/kernel/kernel.md). The kernel checks instructions, schedules work, updates accounts and publishes the information available for the next tick.
 
-You can enable tick reports and state hashes independently. Both default to on in debug builds and off in release builds. If a tick fails, the engine reports the tick number, stage and cause, then stops. Start a new run from a [valid checkpoint](docs/SPEC.md#中断另存与分支续跑) to resume.
+You can enable tick reports and state hashes independently. Both default to on in debug builds and off in release builds. If a tick fails, the engine reports the tick number, stage and cause, then stops. Start a new run from a [valid checkpoint](ese/docs/SPEC.md#中断另存与分支续跑) to resume.
 
-![A simulation connects world declarations and policies to the Rust kernel through the loader and runtime](docs/images/en/architecture.svg)
+![A simulation connects world declarations and policies to the Rust kernel through the loader and runtime](ese/docs/images/en/architecture.svg)
 
-[World generation](docs/images/en/loader.svg) · [Transaction](docs/images/en/economy.svg) · [Compiler](docs/images/en/compiler.svg) · [Kernel](docs/images/en/kernel.svg) · [Tick sequence](docs/images/en/tick.svg) · [Queue dependencies](docs/images/en/queues.svg)
+[World generation](ese/docs/images/en/loader.svg) · [Transaction](ese/docs/images/en/economy.svg) · [Compiler](ese/docs/images/en/compiler.svg) · [Kernel](ese/docs/images/en/kernel.svg) · [Tick sequence](ese/docs/images/en/tick.svg) · [Queue dependencies](ese/docs/images/en/queues.svg)
 
 ## Explore the project
 
 | Goal | Entry points |
 |---|---|
 | Reproduce the studies | [Economics experiments](research/README.md) · [Social template checks](research/loader/reproduce.py) |
-| Run a simulation | [Quick start](docs/quickstart.md) · [Manual](docs/README.md) · [API](docs/api.md) |
-| Understand the rules | [Design specifications](docs/design/README.md) · [Acceptance scenarios](docs/design/ACCEPTANCE.md) |
-| Develop and test | [Developer guide](docs/AISTART.md) · [Roadmap](docs/PLAN.md) · [Verification tools](tools/README.md) |
+| Run a simulation | [Quick start](ese/docs/quickstart.md) · [Manual](ese/docs/README.md) · [API](ese/docs/api.md) |
+| Understand the rules | [Design specifications](ese/docs/design/README.md) · [Acceptance scenarios](ese/docs/design/ACCEPTANCE.md) |
+| Develop and test | [Developer guide](AISTART.md) · [Roadmap](ese/docs/PLAN.md) · [Verification tools](tools/README.md) |
 
 The detailed guides and research reports are in Chinese.
 

@@ -1,0 +1,24 @@
+[package]
+name = "ese_native"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[features]
+default = ["simulation"]
+simulation = []
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+tempfile = "3"
+same-file = "1"
+sha2 = "0.10"
+num-bigint = "0.4"
+num-integer = "0.1"
+num-rational = "0.4"
+num-traits = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

@@ -25,7 +25,7 @@
 
 ## 在 ESE 中怎样写这个实验
 
-[实验程序](leontief.py)把建模、求解和核算分成三步。可以对照 [Loader 产业求解手册](../../docs/loader.md#从需求求产出并配置企业)阅读。
+[实验程序](leontief.py)把建模、求解和核算分成三步。可以对照 [Loader 产业求解手册](../../ese/docs/loader.md#从需求求产出并配置企业)阅读。
 
 1. **写配方。** `declare` 创建世界声明，登记小麦（商品 2）和布（商品 3）。按上表的两列调用 `world.recipe`，农业每批产出 1 蒲式耳小麦，制造业每批产出 1 码布。
 2. **交给 Loader 求解。** `solve` 用 `industry_inputs` 读取配方，把 `[1, 2)` 当作一个年度。数量保留两位小数，1 个实物单位存成整数 100。调用 `solve_industry` 时，家庭需求因此写成 `{2: 5500, 3: 3000}`。
@@ -48,7 +48,7 @@
 
 ## 复算方法
 
-按[环境说明](../../docs/quickstart.md#准备环境)安装依赖，在仓库根目录运行。
+按[环境说明](../../ese/docs/quickstart.md#准备环境)安装依赖，在仓库根目录运行。
 
 ```bash
 uv run --locked python -m research.leontief.leontief

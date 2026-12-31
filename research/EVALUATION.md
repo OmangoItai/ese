@@ -19,7 +19,7 @@
 
 ### 复测单场
 
-按[环境说明](../docs/quickstart.md#准备环境)安装扩展，确保已有原生工程所需的 Cargo 依赖缓存。在仓库根目录指定一个尚不存在的输出目录。以下命令使用 Windows 的[进程树限额](../tools/README.md#进程树限额)。
+按[环境说明](../ese/docs/quickstart.md#准备环境)安装扩展，确保已有原生工程所需的 Cargo 依赖缓存。在仓库根目录指定一个尚不存在的输出目录。以下命令使用 Windows 的[进程树限额](../tools/README.md#进程树限额)。
 
 ```powershell
 python tools/limited_run.py uv run --locked --no-sync python -u tools/bench_zi.py reports/zi/bench-new
@@ -38,7 +38,7 @@ python tools/limited_run.py uv run --locked --no-sync python -u tools/bench_zi.p
 | [零智能拍卖](zi/zi.py) | [单场对照](../tools/bench_zi.py)把挂单和撮合写成普通函数，Rust 扩展只读取预先抽好的顺序和候选价 | 完整实验用 `Auction` 实例保存抽样和成交记录，按交收结果判停。默认转译不接受顶层类定义，也没有映射 Python 的 `random`。48 场由 Python 驱动，单场计时固定轮数，不能代表整套实验的耗时 |
 | [Scarf 交换经济](scarf/scarf.py) | 未编译策略或测量原生耗时。两种机制都用 Python 热替换策略，内核执行交收 | 家庭实例保存上轮申报和价格预期，用 `Fraction` 合算两品预算，按种子在回调前分配随机输入。这套类和随机数调用超出默认转译范围。独立重演和高精度积分留在[标准库程序](scarf/theory.py) |
 
-[自动转译](../docs/design/compiler/compiler.md#首版自动转译范围)允许静态可解析的函数和已注册的扩展。若在策略里另做矩阵计算，[内置数值映射](../docs/compiler.md#c3-numpyscipy-与定点写入)覆盖一、二维数组的部分 NumPy 操作。SciPy 内置映射仅有 `scipy.linalg.solve` 和 `scipy.linalg.inv`，与 NumPy 对应调用共用浮点求解器。未映射的调用在构建时报告位置。
+[自动转译](../ese/docs/design/compiler/compiler.md#首版自动转译范围)允许静态可解析的函数和已注册的扩展。若在策略里另做矩阵计算，[内置数值映射](../ese/docs/compiler.md#c3-numpyscipy-与定点写入)覆盖一、二维数组的部分 NumPy 操作。SciPy 内置映射仅有 `scipy.linalg.solve` 和 `scipy.linalg.inv`，与 NumPy 对应调用共用浮点求解器。未映射的调用在构建时报告位置。
 
 ## 从模型到策略
 
@@ -46,17 +46,17 @@ python tools/limited_run.py uv run --locked --no-sync python -u tools/bench_zi.p
 
 `industry_inputs` 从[世界声明](leontief/leontief.py)读取配方，再把返回的模型交给 `solve_industry`，无需先创建各家企业。容易混淆的是单位。精度为 2 时，家庭需求 55 蒲式耳和 30 码要传入 5,500 和 3,000，返回的批数 `multiples` 却不缩放。制造业每批耗用的小麦存为 40，50 批共耗用 `40 × 50 ÷ 100 = 20` 蒲式耳。
 
-求解器给出各商品的总产出和中间消耗。[分部门流量和排放](leontief/SUMMARY.md#在-ese-中怎样写这个实验)需按配方批数和排放系数另算。求解要求[选定单产出配方](../docs/design/loader/model.md#1-固定生产路径)，无法在这一步直接求联产方案。要检验开工时原料是否到齐，还需[按时点检查库存](loader/README.md)。
+求解器给出各商品的总产出和中间消耗。[分部门流量和排放](leontief/SUMMARY.md#在-ese-中怎样写这个实验)需按配方批数和排放系数另算。求解要求[选定单产出配方](../ese/docs/design/loader/model.md#1-固定生产路径)，无法在这一步直接求联产方案。要检验开工时原料是否到齐，还需[按时点检查库存](loader/README.md)。
 
 ### 蛛网
 
-[策略](cobweb/cobweb.py)用 `market` 按逆需求函数定价，用 `plan.production` 安排批数。成交后要等[轮末行情发布](../docs/design/kernel/kernel-information.md#滚动窗口与发布)。行情窗口取一轮并关掉噪声，偶数轮从 `kernel.mi.goods[2].price_avg` 读到前一奇数轮的成交价。生产耗时一轮，下一奇数轮出售，十期因此需要 19 轮。
+[策略](cobweb/cobweb.py)用 `market` 按逆需求函数定价，用 `plan.production` 安排批数。成交后要等[轮末行情发布](../ese/docs/design/kernel/kernel-information.md#滚动窗口与发布)。行情窗口取一轮并关掉噪声，偶数轮从 `kernel.mi.goods[2].price_avg` 读到前一奇数轮的成交价。生产耗时一轮，下一奇数轮出售，十期因此需要 19 轮。
 
 供给对价格的反应由策略指定。批数必须是整数，首期偏差选 `512 = 2⁹`，保证收敛组连续九次减半都能准确下单。[首价提高 2](cobweb/SUMMARY.md#生产者真的看了成交价吗)时，三组次期交付分别增加 1、2、3 件，检验了生产决策确实读到价格。这个出清规则没有模拟多人竞价。
 
 ### 零智能拍卖
 
-[拍卖程序](zi/zi.py)用 `@decide(mode="once", labels=["trader"])` 统一按抽签顺序挂单。`first_match` [按挂单号遍历](../docs/design/kernel/kernel-market.md#41-默认市场分配--p32) `kernel.orders.goods`，首次买价不低于卖价时按先到价成交一件。`market` 把这笔 `Fill` 放入返回值的商品列表，借贷和雇佣列表留空。内核负责交货付款。两组每轮都为 12 人抽价，放弃报价也不补抽，才能在相同轮次使用相同的随机输入。
+[拍卖程序](zi/zi.py)用 `@decide(mode="once", labels=["trader"])` 统一按抽签顺序挂单。`first_match` [按挂单号遍历](../ese/docs/design/kernel/kernel-market.md#41-market--p32) `kernel.orders.goods`，首次买价不低于卖价时按先到价成交一件。`market` 把这笔 `Fill` 放入返回值的商品列表，借贷和雇佣列表留空。内核负责交货付款。两组每轮都为 12 人抽价，放弃报价也不补抽，才能在相同轮次使用相同的随机输入。
 
 账本记录货物和货款，不记录参与者的私人估值。实验根据持仓确定下一件的估值或成本，另算理论最大剩余和[配置效率](zi/SUMMARY.md#一笔交易创造了多少收益)。空轮不能判停，禁止亏本组即使剩余的最高估值等于最低成本也能成交。[交收流水](zi/SUMMARY.md#复算方法)可以重建成交，无法核对每次放弃或未成交的报价。
 

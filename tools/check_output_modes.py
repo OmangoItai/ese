@@ -1,12 +1,12 @@
 """在独立环境核对两端 Debug 与 Release 的默认输出及显式开关。"""
-import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+# 隔离的 Debug 环境只装内核轮子，从产品目录加载 ESE 和驱动。
+sys.path.insert(0, str(ROOT / "ese"))
 
 
 def compare(runtime, strategy, debug, directory):
@@ -19,7 +19,7 @@ def compare(runtime, strategy, debug, directory):
                  tax_ratio=(0, 1))
     for ticks in (0, 2):
         base = dict(seed=42, ticks=ticks, strategies=strategy, world=world,
-                    mode="central", runtime=runtime)
+                    mode="allocate", runtime=runtime)
         full = run(**base, reports=True, hashes=True)
         assert len(full["state_hash"]) == ticks + 1 and len(full["reports"]) == ticks
         for hashes, reports in [(None, None), (False, False), (True, False), (False, True)]:
@@ -52,18 +52,20 @@ def main():
         hot(False, work)
         # 临时环境加载调试轮子。工作区的 Release 扩展始终保留。
         subprocess.run(["maturin", "build", "--locked", "--profile", "dev", "-m",
-                        "kernel/Cargo.toml", "-i", sys.executable, "--out", str(work)],
+                        "ese/kernel/Cargo.toml", "-i", sys.executable, "--out", str(work)],
                        check=True, cwd=ROOT)
         wheel, = work.glob("*.whl")
         subprocess.run(["uv", "run", "--no-project", "--isolated", "--python", sys.executable,
                         "--with", str(wheel), "python", "-I", str(Path(__file__).resolve()),
                         "--debug-hot", folder], cwd=work, check=True)
         project = work / "strategy"
-        binary = build_native("def allocate():\n    return 1\n", project)
-        compare("compiled", binary, True, work)
-        subprocess.run(["cargo", "build", "--locked", "--offline", "--release",
-                        "--target-dir", os.fspath(project / "target")], cwd=project, check=True)
-        compare("compiled", project / "target" / "release" / binary.name, False, work)
+        source = "def allocate():\n    return 1\n"
+        release = build_native(source, project)
+        debug = build_native(source, project, debug=True)
+        assert release.parent == project / "target" / "release"
+        assert debug.parent == project / "target" / "debug"
+        compare("compiled", release, False, work)
+        compare("compiled", debug, True, work)
 
 
 if __name__ == "__main__":

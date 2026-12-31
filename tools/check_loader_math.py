@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 import gmpy2 as mp
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "kernel/src/loader/mpfr.txt"
+FIXTURE = ROOT / "ese/kernel/src/loader/mpfr.txt"
 
 
 def bits(v):
@@ -65,6 +65,6 @@ if __name__ == "__main__":
             rows = list(vectors(1024))
             file.write_text("".join(rows), encoding="ascii")
             print(mp.mpfr_version(), len(rows), "operations", flush=True)
-            subprocess.run(["cargo", "test", "--manifest-path", "kernel/Cargo.toml",
+            subprocess.run(["cargo", "test", "--locked", "--manifest-path", "ese/kernel/Cargo.toml",
                             "--lib", "loader::reference::mpfr", "--", "--nocapture"],
                            env=dict(os.environ, ESE_MPFR_VECTORS=str(file)), cwd=ROOT, check=True)

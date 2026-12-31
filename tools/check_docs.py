@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-SECTIONS = ("docs", "research", "tools")
+SECTIONS = ("ese/docs", "esey/docs", "research", "tools")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 LINK = re.compile(r"""\]\((<[^>]+>|[^)\s]+)(?:\s+["'][^)]*["'])?\)|(?:href|src)=["']([^"']+)["']""")
 HEADING = re.compile(r"^#{1,6} +(.*)$")
@@ -163,13 +163,14 @@ def run_examples(root: Path, selected):
             source = ""
             for start, lang, body in blocks:
                 if lang == "c":
-                    if name != "docs/compiler.md" or (work / "scale.c").exists():
+                    if name != "ese/docs/compiler.md" or (work / "scale.c").exists():
                         raise ValueError(f"{name}:{start}: unknown C example")
                     (work / "scale.c").write_text(body, encoding="utf-8")
                 else:
                     source += "\n" * (start - 1 - source.count("\n")) + body
             script.write_text(source, encoding="utf-8")
-            env = dict(os.environ, PYTHONPATH=str(root), PYTHONUTF8="1", PYTHONNOUSERSITE="1")
+            env = dict(os.environ, PYTHONUTF8="1", PYTHONNOUSERSITE="1")
+            env.pop("PYTHONPATH", None)  # Use the ESE package installed by uv.
             env.pop("PYTHONOPTIMIZE", None)  # The examples check their results with assert.
             subprocess.run([sys.executable, "-X", "utf8", script], cwd=work, env=env, check=True)
         total += len(blocks)

@@ -1,4 +1,4 @@
-"""Observe native P2 callbacks with a test-only Rust dependency. See driver/test_parallel.py."""
+"""Observe native P2 callbacks with a test-only Rust dependency. See ese/driver/test_parallel.py."""
 import json
 import os
 from pathlib import Path
@@ -6,8 +6,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "driver")]
+ESE = Path(__file__).resolve().parents[1] / "ese"
+sys.path[:0] = [str(ESE), str(ESE / "driver")]
 
 from ese.compiler.adapter import build_native
 from test_business import world

@@ -7,7 +7,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "ese"))
 from ese.loader import World
 from ese.loader.analysis_view import number
 from ese.loader.cashflow import Payroll, Trade, cash_flow
@@ -84,7 +84,7 @@ def contrasts(key, base):
 
 
 def wheat_prices(base):
-    """Use the small-world batch and payment order from docs/loader.md, in hundredths."""
+    """Use the small-world batch and payment order from ese/docs/loader.md, in hundredths."""
     rows = []
     for price in ("2.5", "3", "3.01"):
         a = base if price == "2.5" else analyze("small", initial_mi={"wheat": price})
