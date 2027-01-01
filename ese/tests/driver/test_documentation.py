@@ -43,7 +43,7 @@ def test_teaching_inventory_and_optional_examples(tmp_path):
                     for name in ("capacity", "endurance", "memory", "runtime")}
         assert diagrams <= verify_delivery.REQUIRED
     for name, count in [(check_docs.SKILL, 3), (check_docs.BOOKSTORE, 1),
-                        (check_docs.GUIDE, 3), ("README.md", 3), ("README.zh-CN.md", 3)]:
+                        (check_docs.GUIDE, 3), ("README.md", 6)]:
         assert len(check_docs.example_blocks(root, root / name, esey=True)) == count
         assert not check_docs.example_blocks(root, root / name)
     skill = tmp_path / check_docs.SKILL
@@ -76,30 +76,51 @@ def test_delivery_does_not_inherit_source_index(tmp_path, monkeypatch):
             assert path.relative_to(check_docs.ROOT).as_posix() in verify_delivery.REQUIRED
 
 
-@pytest.mark.parametrize("preface", ["# ESE", "# ESE\n\n简介\n\n![封面](cover.png)"])
-def test_readme_language_switch_and_sync(tmp_path, capfd, preface):
+@pytest.mark.parametrize("preface", ["# ese", "# ese\n\n简介\n\n![封面](cover.png)"])
+def test_readme_language_switch(tmp_path, preface):
     home = tmp_path / "README.md"
-    source = tmp_path / "README.zh-CN.md"
-    chinese = "```python\nprint('zh')\n```\n"
-    english = "```python\nprint('en')\n```\n"
-    original = (f"{preface}\n\n{check_docs.ZH_SECTION}旧稿\n\n</details>\n\n"
-                f"{check_docs.EN_SECTION}{english}\n</details>\n")
+    original = (f"{preface}\n\n{check_docs.ZH_SECTION}中文正文\n\n</details>\n\n"
+                f"{check_docs.EN_SECTION}English text\n\n</details>\n")
     home.write_text(original, encoding="utf-8")
-    source.write_text("# ESE\n\n[English](README.md) · **简体中文**\n\n" + chinese, encoding="utf-8")
-    with pytest.raises(ValueError, match="--sync-readme"):
-        check_docs.check_readme(tmp_path)
-    check_docs.check_readme(tmp_path, sync=True)
-    assert home.read_text(encoding="utf-8") == original.replace("旧稿\n", chinese)
-    check_docs.run_examples(tmp_path, [home.name, source.name])
-    output = capfd.readouterr().out.splitlines()
-    assert [line for line in output if line in {"zh", "en"}] == ["en", "zh"]
-    home.write_text("[简体中文](README.zh-CN.md)\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="inline"):
-        check_docs.check_links(tmp_path)
+    first_english = check_docs.check_readme(tmp_path)
+    assert original.splitlines()[first_english - 1] == "English text"
+    assert home.read_text(encoding="utf-8") == original
+    for broken in ("# ese\n", original.replace("中文正文", ""), original.replace("English text", ""),
+                   original.replace(' open>', '>')):
+        home.write_text(broken, encoding="utf-8")
+        with pytest.raises(ValueError, match="inline"):
+            check_docs.check_links(tmp_path)
+
+
+def test_readme_examples_are_isolated_by_language(monkeypatch):
+    runs = []
+
+    def record(root, page, blocks, *, esey, english=False):
+        if page == root / "README.md":
+            assert esey
+            runs.append((english, check_docs.bakery_example(root, blocks)))
+
+    monkeypatch.setattr(check_docs, "run_example_group", record)
+    check_docs.run_examples(check_docs.ROOT, esey=True)
+    assert [english for english, _ in runs] == [False, True]
+    for (_, source), bread in zip(runs, ("面包", "Bread")):
+        assert f'shop.stock["{bread}"]' in source
+        assert source.count("def make_bread(") == 1
+        assert source.count("def bakery(") == 1
+        assert "def allocate(" not in source
+
+
+def test_readme_requires_three_examples_per_language(tmp_path):
+    block = "```python esey\npass\n```\n"
+    (tmp_path / "README.md").write_text(
+        f"# ese\n\n{check_docs.ZH_SECTION}{block * 2}\n</details>\n\n"
+        f"{check_docs.EN_SECTION}{block * 4}\n</details>\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="per language"):
+        check_docs.run_examples(tmp_path, esey=True)
 
 
 def test_local_paths_anchors_and_code_fences(tmp_path):
-    page = tmp_path / "README.md"
+    page = tmp_path / "index.md"
     chapter = tmp_path / "guide.md"
     chapter.write_text("# 2. Plans 与 `API`\n## Repeat\n## Repeat\n<a id=\"old\"></a>\n", encoding="utf-8")
     page.write_text("[page](guide.md#2-plans-与-api) [again](guide.md#repeat-1) [old](guide.md#old)\n"

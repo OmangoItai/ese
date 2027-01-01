@@ -15,10 +15,12 @@ FLOUR_COST = 3
 ENGLISH = "--en" in sys.argv[1:]
 if ENGLISH:
     FLOUR, BREAD, BAKE = "Flour", "Bread", "Bake bread"
-    MILL, BAKERY, CUSTOMER = "Flour mill", "Bakery", "Customer"
+    MILL, BAKERY, CUSTOMER = "Flour mill", "Happy Bakery", "Customer"
+    FOOD_RETAIL = "Food Retail"
 else:
     FLOUR, BREAD, BAKE = "面粉", "面包", "烤面包"
-    MILL, BAKERY, CUSTOMER = "面粉厂", "面包店", "顾客"
+    MILL, BAKERY, CUSTOMER = "面粉厂", "幸福面包店", "顾客"
+    FOOD_RETAIL = "食品零售"
 
 
 def make_bread(shop, orders, price, cost):
@@ -42,17 +44,23 @@ def trial(price, cost):
     world.good(BREAD, delivery=0)
     world.recipe({FLOUR: 1}, {BREAD: 1}, workers=0, duration=1).rename(BAKE)
     world.enterprise(MILL, products=[], stock={FLOUR: 10}, money=0, wage=0)
-    world.enterprise(BAKERY, products=[BREAD], stock={}, money=100, wage=0)
+    world.enterprise(BAKERY, products=[BREAD], stock={}, money=100, wage=0,
+                     labels=[FOOD_RETAIL])
     for budget in BUDGETS:
         world.household(people_per_household=1, money=budget, labels=[CUSTOMER])
 
     exp = Experiment(world)
 
-    @exp.decide(entity=BAKERY)
-    def bakery(shop, ctx):
+    @exp.decide(label=FOOD_RETAIL)
+    def retail(shop, ctx):
         bread = shop.stock[BREAD]
         if bread:
             shop.sell(BREAD, bread, price=price)
+
+    @exp.decide(entity=BAKERY)
+    def bakery(shop, ctx):
+        if shop.stock[BREAD]:
+            retail(shop, ctx)
         else:
             make_bread(shop, orders, price, cost)
 

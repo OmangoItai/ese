@@ -4,7 +4,7 @@
 
 ## 当前待办
 
-**[P13 发布前仓库整理协作](#p13-发布前仓库整理协作)进行中。** P13.1–4 联合 [ESE R8](../../ese/docs/PLAN.md#r8-发布前仓库整理) 验收。P13.5 等待发布决定和最终索引。
+**[P13 发布前仓库整理协作](#p13-发布前仓库整理协作)** P13.1–4 框架侧验证完成，联合结论见 [ESE R8](../../ese/docs/PLAN.md#r8-发布前仓库整理)。P13.5 等待发布决定和最终索引。
 
 **P1–P12 已完成。** P4–P7 的 22 个分项见 [P7 最终交接](history/PLAN-P1-P7.md#p7-最终交接)。[P8](history/PLAN-P8-P12.md#p8-验收记录) 已向 [ESE C6](../../ese/docs/PLAN.md#c6-验收记录) 交付原生取数与报价对照，[P9](history/PLAN-P8-P12.md#p9-静态产业求解) 已交付 `esey.solve_industry`，[P10](history/PLAN-P8-P12.md#p10-原生扩展与构建复用) 通过含 Y23 的 11 项专项。正式研究见 [ESE R7](../../ese/docs/PLAN.md#r71-与-r72-验收记录)。[P11](history/PLAN-P8-P12.md#p11-验收记录) 和 [P12](history/PLAN-P8-P12.md#p12-验收记录) 已通过 Y24–Y33。
 
@@ -19,15 +19,15 @@
 
 ## P13 发布前仓库整理协作
 
-主责为 [ESE R8](../../ese/docs/PLAN.md#r8-发布前仓库整理)。本方仅交付框架测试、打包核对、历史索引、教学示例和 Skill。遵守[各批共用验收](../../ese/docs/PLAN.md#各批共用验收)，每条验证命令加 `python -B tools/limited_run.py` 前缀。Windows 已有监护，Linux 和 macOS 待实机验证。根配置、共享工具、双语首页保护与最终联合结论由 ESE 负责。
+主责为 [ESE R8](../../ese/docs/PLAN.md#r8-发布前仓库整理)。本方仅交付框架测试、打包核对、历史索引、教学示例和 Skill。遵守[各批共用验收](../../ese/docs/PLAN.md#各批共用验收)，每条验证命令加 `python -B tools/limited_run.py` 前缀。监护已在 Windows 和 Linux 容器中实测，macOS 待实机验证。根配置、共享工具、双语首页保护与最终联合结论由 ESE 负责。
 
-- [ ] **P13.1 测试隔离**　配合 [R8.2](../../ese/docs/PLAN.md#r82-驱动与测试分离)。保留 `tests/` 的 11 个测试模块和 3 个基准。将 `test_{experiment,outputs,bank,decisions,market}.py` 的共享构造与策略移入 `tests/esey_fixtures/`，更新 6 个调用模块，含 `test_compiled.py` 内延迟导入。按 [Y01–Y14、Y20–Y23](#验收用例)核对路径与诊断。用 `uv run --locked --extra esey python -I -B -m pytest -q esey/tests` 核对原 190 项和新增项，保持 `verify.py` 中独立直跑脚本可用。单产品副本不依赖未导出的 `tools/` 或 `research/`。将 ID 清单交 ESE 验两种收集顺序。
-- [ ] **P13.2 选装与分发**　按 [R8.3](../../ese/docs/PLAN.md#r83-发布包精简)和 [Y15](#验收用例)分别核对工作区与仓外安装。`src/esey/` 原位，`uv build --package esey --out-dir <新目录>` 的两种包仅含 9 个运行模块及必要元数据和配置。检查精确依赖、基础环境不装框架、选装同版、导入来源及热替换和原生示例。
+- [x] **P13.1 测试隔离**　配合 [R8.2](../../ese/docs/PLAN.md#r82-驱动与测试分离)。保留 `tests/` 的 11 个测试模块和 3 个基准。将 `test_{experiment,outputs,bank,decisions,market}.py` 的共享构造与策略移入 `tests/esey_fixtures/`，更新 6 个调用模块，含 `test_compiled.py` 内延迟导入。按 [Y01–Y14、Y20–Y23](#验收用例)核对路径与诊断。用 `uv run --locked --extra esey python -I -B -m pytest -q esey/tests` 核对原 190 项和新增项，保持 `verify.py` 中独立直跑脚本可用。单产品副本不依赖未导出的 `tools/` 或 `research/`。将 ID 清单交 ESE 验两种收集顺序。
+- [x] **P13.2 选装与分发**　按 [R8.3](../../ese/docs/PLAN.md#r83-发布包精简)和 [Y15](#验收用例)分别核对工作区与仓外安装。`src/esey/` 原位，`uv build --package esey --out-dir <新目录>` 的两种包仅含 9 个运行模块及必要元数据和配置。检查精确依赖、基础环境不装框架、选装同版、导入来源及热替换和原生示例。
 - [x] **P13.3 任务归档**　按 [R8.5](../../ese/docs/PLAN.md#r85-开发文档归档)移出 P1–P12 执行记录，保留本方验收表、盲测条件、交接摘要和旧锚点。同步 `esey.md`、`syntax.md`、`quickstart.md`、`prototypes.md` 和 Skill 引用。用全仓 `python -B tools/check_docs.py --links` 对照原锚点逐条追溯，历史结论与待确认内容无损。
-- [ ] **P13.4 教学覆盖**　配合 [R8.6](../../ese/docs/PLAN.md#r86-首页及资源整理)，在 `docs/quickstart.md` 补入口，在 `verify.py` 同步必要文件与自动执行清单，和 `examples/*.py` 双向核对。保留 `auction、budget、cobweb、expiry、industry、suppliers` 及蛛网编译运行，新增 `steel`、`bakery`。按 [Y16–Y19、Y22、Y24–Y29、Y33](#验收用例)复核，保留 Y25 原六项历史口径。用 `uv run --locked --extra esey python -I -B esey/examples/<样例>.py` 逐项运行，新增断言见下。入门三段共享上下文。交 ESE 在全仓副本查 Skill 内链、格式和全部代码块，基础环境保持独立。
+- [x] **P13.4 教学覆盖**　配合 [R8.6](../../ese/docs/PLAN.md#r86-首页及资源整理)，在 `docs/quickstart.md` 补入口，在 `verify.py` 同步必要文件与自动执行清单，和 `examples/*.py` 双向核对。保留 `auction、budget、cobweb、expiry、industry、suppliers` 及蛛网编译运行，新增 `steel`、`bakery`。按 [Y16–Y19、Y22、Y24–Y29、Y33](#验收用例)复核，保留 Y25 原六项历史口径。用 `uv run --locked --extra esey python -I -B esey/examples/<样例>.py` 逐项运行，新增断言见下。入门三段共享上下文。交 ESE 在全仓副本查 Skill 内链、格式和全部代码块，基础环境保持独立。
 - [ ] **P13.5 发布交接**　等待 [R8.7](../../ese/docs/PLAN.md#r87-正式发布准备)版本决定。原位核对 `esey/pyproject.toml`、同版 ESE 依赖与共享锁。确认产品文件同索引后执行 `python -B esey/verify.py`，记录产品版本、索引、环境、实跑清单、资源、失败和遗留，交 ESE 核对。不得把旧 P7 结果替代本次验收。
 
-**本方改前证据（2027-01-01）**　[隔离基线](../../ese/docs/PLAN.md#r81-仓库清点与基线)所列 Windows 环境，CPython 3.12.11，ESE 与 esey 0.0.0、内核 0.2.0。`esey/tests` 单收 190 个不同 ID，6 个文件仍有 11 处 `from test_*`。框架 wheel 12 项、源码包 11 项，均有 9 个运行模块。`verify.py` 仅列 6 个教学程序，索引已有 `steel.py`，工作树另有首页引用的未跟踪 `bakery.py`。产品差异未入索引，未跑本次产品独立验收。
+**本方改前证据（2027-01-01，旧快照 109b4b3）**　[隔离基线](../../ese/docs/PLAN.md#r81-仓库清点与基线)所列 Windows 环境，CPython 3.12.11，ESE 与 esey 0.0.0、内核 0.2.0。`esey/tests` 单收 190 个不同 ID，6 个文件仍有 11 处 `from test_*`。框架 wheel 12 项、源码包 11 项，均有 9 个运行模块。`verify.py` 仅列 6 个教学程序，索引已有 `steel.py`，工作树另有首页引用的未跟踪 `bakery.py`。产品差异未入索引，未跑本次产品独立验收。
 
 **改前补充实跑**　仓外用 [R8.3 的隔离 wheel 命令](../../ese/docs/PLAN.md#r83-发布包精简)选装 esey，逐个运行 8 个默认示例。钢厂到货日 3/4 对应第 4 日产量 5/0。面包店默认与 `--en` 最佳售价均为 7、利润 24，直接调用 `trial` 对照成本 1 时最佳售价 5、利润 40。蛛网默认第十期价格 33,280、32,769，干预交货差 +1、+2、+3。另将入门 3 段与 Skill 3 段按各自页面顺序分别提取运行，均通过。以上仅为改前手工补验。
 
@@ -42,6 +42,10 @@
 | P13.3 | 改前任务单摘要 `c2ef03cdc9eec5c2`。首次比对发现进度摘要漏引 ESE C6，补回后原 265 处引用的 136 个目标全部可达。35 个旧锚点保留，29 个历史标题有对应入口。逐行核对归档、盲测及验收表。首次全仓检查时 ESE 和工具路径正在迁移，完成后 `python -B tools/check_docs.py --links` 通过，70 页、2,603 个链接、42 张 SVG。`git diff --check -- esey` 通过 | 链接 2,688,483,328 / 25,014,272 |
 | P13.4 | 通过标准输入调用 [verify.py](../verify.py) 的热替换样例及入门提取函数。8 例均通过。钢厂第 4 天产量 5/0。面包店中文和英文下，售价 5/7/9 对应销量 10/6/2，成本 3 时利润 20/24/12，成本 1 时为 40/36/16。入门三段共享上下文，需求 10/6 各多收 5/3。临时副本缺钢厂程序、缺面包店链接、多出未知程序均被拒绝 | 2,738,274,304 / 39,960,576 |
 | P13.4 | 用 `tmp/r8/esey/extra.py` 复算 Y26–Y27。内存与文件报告均能分出借贷 20 和商品 1，分支拒绝重传种子并可沿用原档续跑。第 2 轮税额 0/3，清空申报后实收仍为 50，两分支第 3 轮实收 3/5。独立试用过程沿用 P11 历史记录。Skill 原 49 个引用保留，新增面包店，3 个 Python 块原文不变。`quick_validate.py esey/skills/esey` 通过 | 复算 2,691,817,472 / 27,234,304，格式 2,221,363,200 / 17,899,520 |
+
+**独立副本**　从 `c4c2e23` 的整理候选建立隔离索引，产品摘要 `2d0c8cb91599464d`，382 项。`python -B esey/verify.py` 在两套新环境验证基础独立、选装同版和导入来源，190 项全过（931.16 s）。8 个教学程序、面包店双语与两档成本、蛛网编译版、三份基准、直跑输出和入门三段通过。整批 2,127.23 s，最低可用 517,107,712 B，峰值 1,509,748,736 B，验后摘要不变。此后补充清除外部 `PYTEST_ADDOPTS`，验证个人筛选不会传入子进程。原独验未设置该变量。
+
+**仓外安装**　两种构建路径的 esey wheel 逐字节相同。两次基础安装均不含 esey，两次选装均使用同版 ESE。热替换和原生蛛网第 3 轮均为价格 33,280、交货 32,256。命令与资源见 [R8.3](../../ese/docs/PLAN.md#r83-发布包精简)。
 
 ## 历史记录
 

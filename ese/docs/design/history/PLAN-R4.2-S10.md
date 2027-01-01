@@ -20,7 +20,7 @@
 ### 四项研究汇总与交付
 
 - [x] S9　S8 验收后，更新[研究目录](../../../../research/README.md)、[工程评估](../../../../research/EVALUATION.md)和[工具说明](../../../../tools/README.md)。补齐 Scarf 的结果、复算入口和建模限制，将规格、程序、测试与参考数据纳入[交付清单](../../../../tools/verify_delivery.py)。原有 ZI 计时仍限于实测场景。
-- [x] S10　S9 完成后，更新[中文稿](../../../../README.zh-CN.md)和[英文首页](../../../../README.md)，展示四项已核验的结果。按[工具说明](../../../../tools/README.md#平时检查)同步中文正文，核对两种语言的指标、示例、链接和旧标题锚点。
+- [x] S10　S9 完成后，更新[双语首页](../../../../README.md#zh-cn)，展示四项已核验的结果。当时同步了中文正文，并核对两种语言的指标、示例、链接和旧标题锚点。
 
 ### 已完成的内核优化与前三项研究
 
@@ -35,7 +35,7 @@
 ## S9 和 S10 验收记录
 
 - S9 从四项研究的正式表复核两部门 15 项、蛛网主实验 30 笔和干预 6 笔、零智能 48 场 1,261 笔与 Scarf 39 场。按[研究目录](../../../../research/README.md#用标准库独立复算)执行四个独立计算入口。用 `git ls-files --cached --others --exclude-standard` 对照工作树，[交付清单](../../../../tools/verify_delivery.py)的 157 个必要文件存在且非空。四个研究子目录的 53 个交付文件均已列入，包括 14 张图。未暂存工作树，也未执行干净副本复验（现列为 R6.3）。
-- 对照[中文](../../../../README.zh-CN.md#四个经典模型的检验结果)和[英文](../../../../README.md#four-classic-models-tested-in-ese)实验区的 16 组链接、原始指标、运行范围和旧标题锚点。两页均限定[原生计时](../../../../research/zi/data/benchmark.json)为市场 D、ZI-C、种子 1。使用 `tools/check_docs.py --sync-readme` 同步中文正文，`--examples README.md README.zh-CN.md` 两页各输出 `6 0 750` 和 `7 750 750`。
+- 对照[中文](../../../../README.md#四个经典模型的检验结果)和[英文](../../../../README.md#four-classic-models-tested-in-ese)实验区的 16 组链接、原始指标、运行范围和旧标题锚点。两页均限定[原生计时](../../../../research/zi/data/benchmark.json)为市场 D、ZI-C、种子 1。当时用 `tools/check_docs.py` 同步中文正文并验证两页示例，各输出 `6 0 750` 和 `7 750 750`。
 - 本批在当前工作树用 `python -B tools/limited_run.py` 串行验收，进程树硬限额 34 亿字节。沙箱内 Rust 测试通过，uv 从 PyPI 获取 maturin 时连接超时（10060）。本机用相同命令 `uv run --locked --no-sync python -u tools/run_gates.py` 重跑，内核 135 项通过、8 项默认忽略，uv 按锁文件重装扩展，Python 1,490 项全部通过，峰值 1,613,848,576 字节。
 - 用相同启动方式运行 `tools/check_docs.py`，8 页 37 个代码块通过，峰值 1,534,128,128 字节。只读运行 `research/loader/reproduce.py`，四个官方模板的表格与图一致。更新任务单后复查 55 份 Markdown、1,352 个本地链接、33 张 SVG 与双语首页同步，均通过。
 
@@ -95,6 +95,6 @@
 
 ### R5.3 中英文首页
 
-- [中文稿](../../../../README.zh-CN.md#三个经典模型的检验结果)和[英文首页](../../../../README.md#three-classic-models-tested-in-ese)对照四张参考表与[本次单场计时原始值](../../../../research/zi/data/benchmark.json)，分别核对指标、构建和运行时间、合计及比值。两版新增区域的 13 个链接逐一对应，中文正文同步。
-- 使用 `uv --cache-dir .uv-cache run --locked --no-sync python` 依次运行 `tools/check_docs.py --sync-readme`、`tools/check_docs.py --links`、`tools/check_docs.py --examples README.md README.zh-CN.md` 和 `-m pytest -q driver/test_documentation.py`。链接与 SVG 结构检查通过，两页均输出 `6 0 750` 和 `7 750 750`，文档测试 7 项通过。
+- [中文稿](../../../../README.md#三个经典模型的检验结果)和[英文首页](../../../../README.md#three-classic-models-tested-in-ese)对照四张参考表与[本次单场计时原始值](../../../../research/zi/data/benchmark.json)，分别核对指标、构建和运行时间、合计及比值。两版新增区域的 13 个链接逐一对应，中文正文同步。
+- 使用 `uv --cache-dir .uv-cache run --locked --no-sync python` 依次同步当时的中文稿、运行 `tools/check_docs.py --links`、验证两页示例并执行 `-m pytest -q driver/test_documentation.py`。链接与 SVG 结构检查通过，两页均输出 `6 0 750` 和 `7 750 750`，文档测试 7 项通过。
 - 附加研究回归 `-m pytest -q driver/test_leontief.py driver/test_cobweb.py driver/test_cobweb_summary.py driver/test_zi.py` 在沙箱内通过 28 项，蛛网原生测试因临时路径下链接器无法创建程序（LNK1104）中止。在本机用同一限额及命令重跑，29 项全部通过，峰值 1,532,461,056 字节。本批仅验收当前工作树的上述内容。

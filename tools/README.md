@@ -31,10 +31,10 @@ Linux 和 macOS 需要能创建独立会话并向本次进程组发送信号。�
 | 跑整批门禁 | `uv run --locked python tools/run_gates.py` 依次执行内核 Rust 测试、uv 重建本地扩展、[ESE 测试](../ese/tests/)。Cargo 与 uv 都使用锁文件 |
 | 联合回归 | `uv run --locked --extra esey python -m pytest -q ese/tests esey/tests research tools`。测试与工具共用的构造放在 [fixtures/](fixtures/) |
 | 仅查工具 | `python -B -m unittest discover -s tools/tests -p "test_*.py" -v`。无本机归档时跳过下文列出的历史条件项 |
-| 同步首页中文 | 修改 [README.zh-CN.md](../README.zh-CN.md) 后运行 `uv run --locked python tools/check_docs.py --sync-readme`，只更新[首页](../README.md)的中文折叠区。英文直接在首页维护。两种语言的示例分别从各自的源文件运行 |
-| 仅查文档引用 | `uv run --locked python tools/check_docs.py --links` 扫描根目录、两产品文档及历史、[Skill](../esey/skills/esey/SKILL.md)、研究和工具说明。校验首页语言切换结构、中文正文一致性、Markdown 相对路径、页内标题、显式锚点、图片和 SVG 结构，不请求外部网站 |
+| 维护双语首页 | 直接编辑根目录 [README.md](../README.md) 中的[简体中文](../README.md#zh-cn)和 English 两个折叠区 |
+| 仅查文档引用 | `uv run --locked python tools/check_docs.py --links` 扫描根目录、两产品文档及历史、[Skill](../esey/skills/esey/SKILL.md)、研究和工具说明。校验首页语言切换结构、Markdown 相对路径、页内标题、显式锚点、图片和 SVG 结构，不请求外部网站 |
 | 基础示例 | `uv run --locked python tools/check_docs.py --examples ese/docs/quickstart.md`。可列多篇。省略文件名时运行全部基础示例 |
-| 选装示例 | `uv run --locked --extra esey python tools/check_docs.py --examples-esey` 核对 Skill、书店及双语首页面包店策略。另用 `python -B esey/verify.py` 在框架副本验证入门三段、教学程序及编译版蛛网 |
+| 选装示例 | `uv run --locked --extra esey python tools/check_docs.py --examples-esey` 核对 Skill 和书店示例，并分别验证双语首页中的中英文面包店策略。另用 `python -B esey/verify.py` 在框架副本验证入门三段、教学程序及编译版蛛网 |
 | 查引用并跑示例 | `uv run --locked python tools/check_docs.py`。逐篇在独立临时目录顺序执行 Python 代码块，编译手册的 C 代码写为 `scale.c` 供同篇调用。命令行说明与文本输出不会当作 Python 执行 |
 | 核对四项经济学实验 | 按[研究首页](../research/README.md#在本地运行)选择命令。每次运行均在 `reports/` 下新建目录并与随附结果比较 |
 | 独立复算 Scarf | `python -S -m research.scarf.audit` 从初始账和种子复算 39 场。另可加上 esey 运行目录检查逐轮报价和流水。预实验、重放和重绘见[复算方法](../research/scarf/SUMMARY.md#复算方法) |

@@ -4,7 +4,7 @@
 
 ## 当前待办
 
-**[R8 发布前仓库整理](#r8-发布前仓库整理)**　联合 [esey P13](../../esey/docs/PLAN.md#p13-发布前仓库整理协作) 复验测试、分发、工具和文档。尚未决定[正式发布](#r87-正式发布准备)的许可证、版本和交付范围。
+**[R8 发布前仓库整理](#r8-发布前仓库整理)**　R8.1–R8.6 与 [esey P13.1–4](../../esey/docs/PLAN.md#p13-发布前仓库整理协作) 已完成整理，尚欠 [macOS 监护实测](#r84-三平台内存监护)。[R8.7 正式发布](#r87-正式发布准备)等待许可证、版本和交付范围决定。
 
 <details>
 <summary>已结项的引擎能力、压测和研究</summary>
@@ -75,7 +75,7 @@
 ```text
 ./
 ├── .gitattributes  .gitignore  pyproject.toml  uv.lock  AISTART.md
-├── README.md  README.zh-CN.md  headup.png  PERFORMANCE.md  LICENSE  CHANGELOG.md
+├── README.md  headup.png  PERFORMANCE.md  LICENSE  CHANGELOG.md
 ├── ese/
 │   ├── pyproject.toml  driver/
 │   ├── ese/{loader/,compiler/,native/{Cargo.toml,Cargo.lock,bridge.rs,src/}}
@@ -109,8 +109,8 @@
 
 1. **监护与隔离**　以下命令从仓库根或对应副本根执行。Windows 每条构建、测试、检查命令前统一加 `python -B tools/limited_run.py`，含 uv、Cargo 及独立脚本。按[进程树限额](../../tools/README.md#进程树限额)在启动前、运行中每 50 ms 和退出时采样。可用物理内存 ≤ 500,000,000 B 或采样失败即停，余项待验。独立任务按预估峰值和余量逐组调度，写目录、缓存、环境隔离，共享环境与先后依赖串行。
 2. **每次迁移前后**　冻结索引及含既有未提交修改的候选副本，分别记录路径、大小、SHA-256、忽略原因、版本和锁。按本批映射逐件消账，纯移动逐字节相同，拆分、合并、改引用和新增项逐一说明。复查大小写、空文件、重名、未跟踪与误忽略。出现无去向文件、非预期改写或覆盖他人修改即停。
-3. **逐项比对**　目录、构建或跨层变更均先验关键路径，再重收 R8.1 各组及忽略项。对旧 nodeid 只映射文件路径，按多重集比对函数、参数、实跑和跳过原因，新增项另列。核对基础与选装导入来源、R8.3 包内清单及本地链接。按[独立验收](../../AISTART.md#3-构建与验证)在对应交付快照完成 R8.7 的适用全套，副本已覆盖的项目不重复跑。纯文档修改只查链接、双语同步及受影响示例，保留既有代码结论。
-4. **全仓文档与首页保护**　逐批扫描根目录、AISTART、两个产品全部手册、设计、PLAN、历史、Skill、研究和工具说明，涵盖路径、命令、代码块、图片、大小写、锚点及反向链接。运行 `python -B tools/check_docs.py --links` 和 `git diff --check`。以用户现有工作树为准，`README.md` 英文及内嵌中文、`README.zh-CN.md` 的正文、措辞、代码、数据和顺序原样保留。后续只允许必要的链接目标、图片引用、锚点及导航入口调整，对照差异逐处确认，禁止同步脚本覆盖原文。本轮两文件仅更新压测策略的链接目标。
+3. **逐项比对**　目录、构建或跨层变更均先验关键路径，再重收 R8.1 各组及忽略项。对旧 nodeid 只映射文件路径，按多重集比对函数、参数、实跑和跳过原因，新增项另列。核对基础与选装导入来源、R8.3 包内清单及本地链接。按[独立验收](../../AISTART.md#3-构建与验证)在对应交付快照完成 R8.7 的适用全套，副本已覆盖的项目不重复跑。纯文档修改只查链接、首页双语结构及受影响示例，保留既有代码结论。
+4. **全仓文档与首页保护**　逐批扫描根目录、AISTART、两个产品全部手册、设计、PLAN、历史、Skill、研究和工具说明，涵盖路径、命令、代码块、图片、大小写、锚点及反向链接。运行 `python -B tools/check_docs.py --links` 和 `git diff --check`。根目录只维护一份双语 [README.md](../../README.md)，中文和英文在各自的折叠区直接编辑。整理仓库时保留两种语言的原文、代码、数据和顺序，仅调整必要的链接、图片引用、锚点和导航。
 5. **交接**　各批下列“实测”限改前审查。实施后在对应条目追加快照、命令、平台版本、最低可用量、进程树峰值、实跑/失败/跳过、原因与遗留，核对 [P13 交接](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)后只在此记录联合结论。所有应验项通过方可勾选。
 
 ### R8.1 仓库清点与基线
@@ -118,7 +118,7 @@
 **本次快照**　2027-01-01，`main` 的 `c4c2e23f2c15`，索引摘要 `8a418332d002729c`。工作树干净，487 个文件共 15,814,162 B，四幅英文压测图和 `bakery.py` 已随首页提交。保留逐文件哈希、快照和忽略清单。索引清点通过，65 篇、2,451 条链接、42 幅 SVG，验后文件一致。以下 `109b4b3` 的缺项仅属旧快照。
 
 - [x] **独立审查。** 分开核对实际索引、工作树、忽略范围和现有门禁，建立下表。此次路径全部原位，只有本 PLAN 与 [esey PLAN](../../esey/docs/PLAN.md)补充计划。
-- [ ] **迁移前冻结。** 获准实施后重新核对差异，按下列命令保存可恢复的候选副本、文件哈希、完整 nodeid、Rust 用例和跳过清单、示例与包清单，作为 R8.2–R8.7 共同输入。按[基线复用条件](../../AISTART.md#3-构建与验证)补齐受影响的改前实跑。所有交付文件有来源和去向，未决项明确列出，清单差异可解释才开始迁移。
+- [x] **迁移前冻结。** 获准实施后重新核对差异，按下列命令保存可恢复的候选副本、文件哈希、完整 nodeid、Rust 用例和跳过清单、示例与包清单，作为 R8.2–R8.7 共同输入。按[基线复用条件](../../AISTART.md#3-构建与验证)补齐受影响的改前实跑。所有交付文件有来源和去向，未决项明确列出，清单差异可解释才开始迁移。
 
 <details>
 <summary>改前清点命令、目录与环境清单</summary>
@@ -129,7 +129,7 @@
 |---|---|
 | 索引 | 482 项，Git 对象合计 15,702,729 B。根 9，`ese/` 318（配置 1、驱动 104、包 56、内核 92、文档 65），`esey/` 38，`research/` 82，`tools/` 35。索引无同内容 blob 重复 |
 | 工作树 | 跟踪文件实际 15,744,082 B，加 5 项为 487 项、15,774,554 B。按文件 SHA-256 未见完全相同副本。最大的三项为 Scarf 的 `trades.csv`、`probe.csv` 和封面，均保留。含本机换行的字节数与 Git 对象分别记账 |
-| 既有未暂存 9 项 | `README.md`、`README.zh-CN.md`、`ese/docs/images/{en,zh-CN}/architecture.svg`、`esey/docs/{PLAN,quickstart}.md`、`esey/skills/esey/SKILL.md`、`research/README.md`、`research/cobweb/SUMMARY.md`。保留现状，尤其是索引尚无的 P12 |
+| 既有未暂存 9 项 | `README.md` 和当时的独立中文稿、`ese/docs/images/{en,zh-CN}/architecture.svg`、`esey/docs/{PLAN,quickstart}.md`、`esey/skills/esey/SKILL.md`、`research/README.md`、`research/cobweb/SUMMARY.md`。保留现状，尤其是索引尚无的 P12 |
 | 未跟踪 5 项 | `ese/docs/images/en/stress-{capacity,endurance,memory,runtime}.svg`、`esey/examples/bakery.py` 均被现行首页引用。列为原位必交候选，连同使用它们的版本一起核对，当前未纳入索引 |
 | 忽略 | `git ls-files -ci --exclude-standard` 为空。`git ls-files -oi --exclude-standard --directory` 见 20 个目录，含 10 处 `__pycache__/`、两处 Rust `target/` 和根 `.pytest_cache/、.uv-cache/、.venv/、.workbuddy/、build/、reports/、tmp/、worlds/`。`git check-ignore -v --no-index <路径>` 核实上述规则，5 个候选、抽查的正式数据、向量与三份锁均未命中。迁移时再逐项查目标路径，防止通配规则误吞 |
 
@@ -144,9 +144,11 @@
 
 </details>
 
+**冻结副本实跑**　Windows 11 x64，Python 3.12.11、uv 0.8.22、pytest 9.2.0、maturin 1.16.0、Rust 1.87.0。首次离线同步缺少锁定的 maturin，改用已有离线缓存及 UTF-8 日志。`uv sync --locked` 基础、选装均成功。各组按上表目录执行 `python -B -m pytest -p no:cacheprovider -q -rs`，驱动 1,688、框架 190、研究 77 全过，工具 34 过、6 条件跳过。两份 Cargo 清单分别执行 `cargo test --locked --lib`，通过 147/141 项，忽略 9/10 项。基础文档原有 10 页 52 段和三包构建通过。资源中断见 [R8.4](#r84-三平台内存监护)，恢复组最低可用量 753,242,112 B，峰值 1,590,755,328 B。快照、ID 与变更清单留在本机 `tmp/r8/`。
+
 ### R8.2 驱动与测试分离
 
-- [ ] **解除扁平导入与路径耦合。** 依赖 R8.1，联合 [P13.1](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)。覆盖[全局场景](design/ACCEPTANCE.md)、[Loader 验收](design/loader/loader-acceptance.md)、[编译验收](design/compiler/compiler-acceptance.md)及[存档互操作](design/kernel/encoding.md#4-两轮互操作算例)。运行模块及原有兼容入口保留。
+- [x] **解除扁平导入与路径耦合。** 依赖 R8.1，联合 [P13.1](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)。覆盖[全局场景](design/ACCEPTANCE.md)、[Loader 验收](design/loader/loader-acceptance.md)、[编译验收](design/compiler/compiler-acceptance.md)及[存档互操作](design/kernel/encoding.md#4-两轮互操作算例)。运行模块及原有兼容入口保留。
 
 | 原路径（相对 `ese/driver/`） | 拟到（相对 `ese/tests/`，保留文件名） | 数量 |
 |---|---|---:|
@@ -167,9 +169,11 @@
 
 **改前实测与遗留**　AST 复核 ESE 52 个文件 90 条、esey 6 个文件 11 条跨测试 `from` 导入，工具 2 个文件 3 条。`test_experiment` 和 `test_market` 各有两份，`test_branches`、`test_extensions_native`、`test_native_control` 又取错 `world/blank`。`test_compiled` 另有 3 处延迟导入 `offers`。联合收集失败待修，未迁移。
 
+**联合回归**　隔离索引 `c4aba88e9baf4c81`（509 文件，与 `c4ef6e8` 索引一致）。按本节命令执行。原 1,995 个 ID 均有唯一映射，另增文档 2、工具 4。两产品联收正反序均为 1,880 项。全仓 2,001 项中通过 1,995，跳过 6 项历史条件用例，49 个子测试通过，耗时 3,124.43 s，最低可用量 753,242,112 B、峰值 1,652,391,936 B。串行门禁 1,690 项通过（2,220.37 s）。双进程在同版代码及后续首页材料的隔离副本中分别通过 896、794 项，ID 多重集相等，无遗漏或重复，最低可用量 753,418,240 B、峰值 2,789,888,000 B。旧环境若设置 `PYTEST_ADDOPTS` 可误将少数用例当作全量，门禁与独验现会清除此项，带筛选复收仍为 1,690 项。交付清单逐一列入 113 个测试模块。
+
 ### R8.3 发布包精简
 
-- [ ] **让安装内容与运行依赖一致。** 依赖 R8.2 与 [P13.2](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)。分别检查 [ESE 的 uv_build 配置](../pyproject.toml)、[内核 maturin 配置](../kernel/pyproject.toml)、[框架配置](../../esey/pyproject.toml)及根工作区。
+- [x] **让安装内容与运行依赖一致。** 依赖 R8.2 与 [P13.2](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)。分别检查 [ESE 的 uv_build 配置](../pyproject.toml)、[内核 maturin 配置](../kernel/pyproject.toml)、[框架配置](../../esey/pyproject.toml)及根工作区。
 
 | 仓内来源 | 当前包内位置 → 目标 |
 |---|---|
@@ -194,9 +198,19 @@
 
 另用 `uv build --wheel --package` 直接建三份轮子，在仓外按上方命令离线安装。首次按 `sys.prefix` 判断来源失败，`uv run --with` 把依赖装在独立的 `site-packages`。改用 `importlib.metadata.distribution(...).locate_file('')` 核实分发根，逐字节比对轮内相应文件。基础仅 ESE 和内核，选装多出同版 esey，五个模块来源核对通过。基础轮子执行 [C1](compiler.md#c1-原生模拟) 原文，Release 构建、运行、存档与续跑断言通过。构建及示例组最低可用 4,748,320,768 B、峰值 1,048,666,112 B，来源复核组最低可用 5,195,264,000 B、峰值 155,320,320 B。未对两条构建路径的产物逐一完成同等运行验证。
 
+**本次复验**　用本节两种 `uv build` 命令和隔离安装命令复核全部三包。13 个驱动运行模块均与冻结快照逐字节一致。ESE 两种发行物各排除 91 个测试与辅助文件、6 个 R6 示例、16 项仅供 Rust 测试使用的文件。内核源码包排除 6 个示例和 14 个测试文件。仓内均保留。
+
+| 包 | 直接 wheel 项数 / B | 源码包重建 wheel 项数 / B | 源码包项数 / B |
+|---|---:|---:|---:|
+| ese | 142 / 441,689 | 142 / 441,689 | 141 / 362,208 |
+| esey | 12 / 47,724 | 12 / 47,724 | 11 / 42,199 |
+| ese-kernel | 6 / 1,575,102 | 6 / 1,575,184 | 73 / 163,593 |
+
+两条路径的 ESE、esey 轮子分别完全一致。内核差异限扩展、SBOM 和 RECORD，61 项依赖名与版本相同。四个仓外空目录分别验证导入来源、包内文件、基础/选装边界、C0 双构建、C1 续跑产量 2 与配额 8、C4 和 C5 双模式与 7 项诊断、蛛网双端结果，均通过。初次包装脚本遇到 GBK 输出错误，改用 UTF-8 核对。重建、直接构建最低可用量分别为 1,358,389,248 和 1,621,020,672 B，峰值 1,293,852,672 和 1,292,365,824 B。重建、直接安装专项最低可用量分别为 517,107,712 和 1,398,693,888 B，峰值 864,804,864 和 862,781,440 B。
+
 ### R8.4 工具目录整理
 
-- [ ] **稳定日常入口，分开离线历史依赖。** 依赖 R8.2 已解除工具对测试文件的导入。以下均相对 `tools/`，保留文件名。新增 `fixtures/` 不计入原 35 项。
+- [x] **稳定日常入口，分开离线历史依赖。** 依赖 R8.2 已解除工具对测试文件的导入。以下均相对 `tools/`，保留文件名。新增 `fixtures/` 不计入原 35 项。
 
 | 原根目录文件 | 目标 | 项数 |
 |---|---|---:|
@@ -206,13 +220,15 @@
 | `r6_{batch,build,build_bounded,compare,esey,esey_policy,hot,policy,report,single,watch}.py`、`parallel_r6.py` | `benchmarks/r6/` | 12 |
 | `test_{limited_run,verify_research}.py`、`test_r6_{compare,esey_policy,esey_target,report,single,watch}.py` | `tests/`，其中 6 个 R6 测试仍由统一发现入口收集 | 8 |
 
-1. 先改脚本根目录推导、包导入与子进程命令，检查 `bench_units→bench_loader`、`r6_watch→limited_run`、R6 测试内嵌脚本、旧路径字符串、策略位置及 `verify_delivery` 必备清单。同步工具手册、AISTART、两份 PLAN、设计与历史说明、`kernel/src/loader/reference.rs` 路径注释和性能报告。两份首页仅必要时修链接目标。
+1. 先改脚本根目录推导、包导入与子进程命令，检查 `bench_units→bench_loader`、`r6_watch→limited_run`、R6 测试内嵌脚本、旧路径字符串、策略位置及 `verify_delivery` 必备清单。同步工具手册、AISTART、两份 PLAN、设计与历史说明、`kernel/src/loader/reference.rs` 路径注释和性能报告。双语首页仅必要时修链接目标。
 2. 将报表、对照、监护单测与需本机归档的构建、运行分列。`r6_build_bounded.py` 依赖 `build/r6-p32/before.zip`、`reports/r6-1/rust/500000/start.json`。`r6_single.py`、批处理及并行入口还涉及 `build/r6/{venv,reference/ese}`、定轮构建、旧扩展及原 `uv.lock`。更新 `tools/r6_*.py` 的指纹枚举与硬编码键，旧记录使用原快照、原键与原锁只读验证。缺档明示前提，不修改历史证据、不放宽指纹、不恢复停用入口。
 3. **验收**　按 `python -B -m unittest discover -s tools/tests -p "test_*.py" -v`、`uv run --locked python -m pytest --collect-only -q tools/tests` 比对 40 项。干净 Windows 副本应覆盖原 34 个可运行项并逐一说明条件项。用 `uv run --locked python -m tools.benchmarks.bench_units integer`、`uv run --locked python -m tools.checks.check_c4_parallel`、`uv run --locked python -m tools.benchmarks.bench_loader --case small` 验路径、并发等价与小样例。按[工具手册](../../tools/README.md)复核输出模式、数值、MPFR 只读、生成世界及其余基准的入口和输入，核对原 35 项无遗漏。历史场次只验前置检查、历史报表样本和错误路径，不重跑正式压测。
 
 **本次复验**　35 项逐件核对，原位 6 项，移入检查 5、普通基准 4、R6 基准 12、工具测试 8。工具原有的测试导入改为共享[夹具](../../tools/fixtures/)。历史小样例使用与旧记录一致的框架快照，改锁、改框架、改配置、缺记录均拒绝。本机 unittest 44 项全过，最低可用 3,488,292,864 B，峰值 67,801,088 B。独立副本 38 项通过，另 6 项缺原场归档按条件跳过，最低可用 2,876,227,584 B，峰值 60,334,080 B。
 
 **改前实测与遗留**　原 `-s tools` 在无归档临时副本实跑 40 项，通过 34，跳过 6。`test_r6_single` 的 3 项、`test_r6_esey_target` 的 2 项和 `test_r6_watch` 的手动停止项依赖原环境或构建，单列为有条件待验。不能用这次结果宣称历史场可重放。
+
+**工具专项**　按本节三条 `uv run --locked` 命令复核 10,000 次整数读取、C4 两种完成顺序的报告与存档等价、小模板生成。最低可用量 2,339,053,568 B，最大进程树峰值 813,973,504 B。两套 Rust Debug 用例清单及忽略清单逐项相同，内核 156 项含 9 个忽略项，原生宿主 151 项含 10 个忽略项。正式历史压测不重跑。
 
 #### R8.4 三平台内存监护
 
@@ -222,7 +238,11 @@
 2. **监护边界**　启动前、运行中每 50 ms 及退出时采样。可用量 ≤ 500,000,000 B、采样失败或无法建立进程树隔离时，拒绝启动或停止本次任务，非零退出，未覆盖项待验。正常结束透传子进程退出码，记录最低可用量和可取得的峰值，标明单位与缺测原因。
 3. **验收**　按上表将 `tools/test_limited_run.py` 迁至 `tools/tests/test_limited_run.py`，保留原用例，新增项另计。在三个系统分别执行 `python -B tools/limited_run.py python -B -m unittest discover -s tools/tests -p "test_limited_run.py" -v`。模拟可用量高于和低于保留线各 1 B、恰好触线，以及启动前、运行中、退出时的采样失败。用真实短时子孙进程验证正常退出、异常退出、触线后无遗留且不影响并行任务。各平台再用同一入口运行 `python -B tools/check_docs.py --links`，逐平台记录版本、结果与资源数据。禁止靠耗尽系统内存制造测试条件。
 
-**本次复验**　Windows Job 及 Linux、macOS 入口已实现，平台口径、可用权限与进程组边界见[工具手册](../../tools/README.md#进程树限额)。Windows 监护专项 12 项通过，含 500 MB 上下 1 B、恰好触线、三处采样失败和真实子孙进程回收。最低可用 1,740,963,840 B，进程树峰值 60,452,864 B。Linux 和 macOS 已核模拟读数，仍需各自环境中的实测。
+**本次复验**　Windows Job 及 Linux、macOS 入口已实现，平台口径、可用权限与进程组边界见[工具手册](../../tools/README.md#进程树限额)。Windows 监护专项 12 项通过，含 500 MB 上下 1 B、恰好触线、三处采样失败和真实子孙进程回收。最低可用 1,740,963,840 B，进程树峰值 60,452,864 B。macOS 模拟读数通过，未取得原生环境，本项保留待验。
+
+**Linux 容器**　Docker Desktop 使用本机 `python:3.12.11-slim-bookworm`，禁止联网，挂载只读副本。先后用 `python3 -B tools/limited_run.py` 运行上方 12 项单测和 `python3 -B tools/check_docs.py --links`，均通过。单测与链接最低可用量分别为 7,392,108,544 和 7,419,723,776 B，最大子进程 RSS 分别为 29,523,968 和 21,946,368 B。宿主机最低可用量 2,762,190,848 B，峰值 792,862,720 B。容器内读数是内核报告的全机值，另在 Windows 监护宿主机，完成后恢复 Docker 停止状态。
+
+**资源中断**　首次容器验证与其他编译重叠，宿主可用物理内存降至 499,396,608 B，监护停止了 Linux 链接、改前 ESE 回归、ESE 干净副本和全仓联合回归。各项未计通过。随后先独立验证 Linux，再从各自快照重跑中断的组，保持原保留线。
 
 ### R8.5 开发文档归档
 
@@ -243,26 +263,32 @@
 
 ### R8.6 首页及资源整理
 
-- [ ] **补齐入口与检查遗漏，避免重复维护性能数据。** 依赖 R8.4–R8.5 链接去向及 [P13.4](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)样例清单。遵守[首页保护](#各批共用验收)。
+- [x] **补齐入口与检查遗漏，避免重复维护性能数据。** 依赖 R8.4–R8.5 链接去向及 [P13.4](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)样例清单。遵守[首页保护](#各批共用验收)。
 
 | 当前路径 | 目标与调用方 |
 |---|---|
-| 根 `headup.png`、`ese/docs/images/{zh-CN,en}/` | 封面为共享例外原位保留，已被两份首页与交付脚本使用。每种语言保留 7 张架构系列图及 4 张压测图。新图按语言同名配对，正式研究图仍在对应 `research/*/figures/` |
+| 根 `headup.png`、`ese/docs/images/{zh-CN,en}/` | 封面为共享例外原位保留，已被双语首页与交付脚本使用。每种语言保留 7 张架构系列图及 4 张压测图。新图按语言同名配对，正式研究图仍在对应 `research/*/figures/` |
 | `ese/docs/images/en/cobweb-intervention.svg` | 旧索引首页有引用，当前工作树无入链。先原位保留，R8.5 历史索引附旧用途与版本，不替换 `research/cobweb/figures/intervention.svg`。若拟移除，先确认外部用途和处置授权 |
-| `PERFORMANCE.md`、两份根首页 | 路径不变。首页正文冻结。报告侧改为方法、负载依据、测试条件、历史证据与局限，复用首页展示，保留报告独有外部出处。区分旧版 3,469 轮、优化后实测 100 轮、3,650 轮估算、前 5 轮部分并行和 500 万首轮中止 |
+| `PERFORMANCE.md`、根 `README.md` | 路径不变。首页正文冻结。报告侧改为方法、负载依据、测试条件、历史证据与局限，复用首页展示，保留报告独有外部出处。区分旧版 3,469 轮、优化后实测 100 轮、3,650 轮估算、前 5 轮部分并行和 500 万首轮中止 |
 | `esey/examples/*.py`、`esey/docs/quickstart.md`、`esey/skills/esey/SKILL.md`、`research/README.md` | 原位。由框架入门索引全部 8 项。同步 `esey/verify.py`、`tools/check_docs.py`、`tools/verify_delivery.py` 和 `test_documentation.py`，清单与实际文件双向比较 |
 
-1. 用 `git grep --cached -n cobweb-intervention.svg -- '*.md'` 与工作树引用图对照。链接扫描纳入 Skill 及新归档，区分图形结构、文档入链和代码引用。比对全部交付 Markdown 与扫描集合，增补漏页、坏锚点、缺图、缺例、错误大小写及中文不同步的失败测试。链接只验证本地目标。
-2. 保持基础 `--examples` 无须 esey。新增选装示例入口（拟 `--examples-esey`），覆盖 Skill 的 3 个 Python 块、书店实验和双语首页策略片段。入门 3 段继续由框架同一上下文执行。首页 `make_bread` 和 `python esey` 片段须置于对应语言的面包店完整上下文核对，不把函数定义成功当作结果验证。中文折叠正文只计一次，伪代码不执行。
+1. 用 `git grep --cached -n cobweb-intervention.svg -- '*.md'` 与工作树引用图对照。链接扫描纳入 Skill 及新归档，区分图形结构、文档入链和代码引用。比对全部交付 Markdown 与扫描集合，增补漏页、坏锚点、缺图、缺例、错误大小写及首页语言区缺失的失败测试。链接只验证本地目标。
+2. 保持基础 `--examples` 无须 esey。选装示例入口 `--examples-esey`，覆盖 Skill 的 3 个 Python 块、书店实验和双语首页策略片段。入门 3 段继续由框架同一上下文执行。首页 `make_bread` 和 `python esey` 片段须置于对应语言的面包店完整上下文核对，不把函数定义成功当作结果验证。从同一份 `README.md` 分别读取中英文代码块，各运行一次，伪代码不执行。
 3. **验收**　运行 `python -B tools/check_docs.py --links`、`uv run --locked python tools/check_docs.py --examples`、`uv run --locked --extra esey python tools/check_docs.py --examples-esey`（实现后）及 `python -B esey/verify.py`。逐页核对清单、断言和双语引用，书店两组成交 5/4、暂停库存均 0、恢复实收 5/4。核对首页新增导航与必要路径之外零正文变化，图片有去向，新增页面、代码块和样例不静默漏检。
 
-**本次复验**　两份首页与冻结副本逐字节对照，仅三处 `tools/r6_esey_policy.py` 链接目标随迁移更新，正文、数据和图片均未改动。两段面包店函数转入选装示例，基础示例为 8 页 48 段。选装 4 页 10 段通过，售价 5、7、9 时成本 3 和 1 的利润分别为 20/24/12 和 40/36/16，书店输出为 `5 0 5`、`4 0 4`。另由框架独验入门三段与八个教学程序。文档专项 11 项通过，含缺页、缺图、缺例、大小写、锚点和双语同步错误。
+**合并首页前的复验**　当时的两份首页与冻结副本逐字节对照，仅三处 `tools/r6_esey_policy.py` 链接目标随迁移更新，正文、数据和图片均未改动。两段面包店函数转入选装示例，基础示例为 8 页 48 段。选装 4 页 10 段通过，售价 5、7、9 时成本 3 和 1 的利润分别为 20/24/12 和 40/36/16，书店输出为 `5 0 5`、`4 0 4`。另由框架独验入门三段与八个教学程序。文档专项 11 项通过，含缺页、缺图、缺例、大小写、锚点和双语同步错误。
 
 **改前实测与遗留**　按现有解析器去除内嵌中文重复后，基础识别 10 页 50 块，漏扫 Skill 3 块，另有 6 个 `python esey` 块（入门 3、书店 1、首页两语言各 1）。现有框架自动清单未含 `steel.py` 与 `bakery.py`。工作树 42 幅 SVG 与 1 张 PNG 仅上述旧英文插图无文档入链。仓外选装 wheel 补跑书店原文，输出 `5 0 5` 与 `4 0 4`。教学程序与 Skill 补验见 [P13](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)。未全跑基础文档示例，覆盖缺口仍在。
+
+**工作树补验**　整理期间另有首页合并和面包店教学修改，按差异复验。单页双语版 `--examples-esey` 共 3 页 10 段，含中英文各 3 段。合并前 11 项文档专项中 2 项改为单页结构检查，另增 2 项双语隔离与缺段检查。工作树联收 2,003 项，差异均在 `test_documentation.py`，单跑该文件 13 项通过。干净导出 508 项，69 篇、2,569 条本地链接、42 幅 SVG 通过。未将前述 2,001 项整批实跑记作新版全量结果。
+
+**整理联合结论（2027-01-01）**　索引 `c4aba88e9baf4c81` 与提交 `c4ef6e8` 的文件一致。`python -B tools/limited_run.py python -B tools/verify_delivery.py` 通过，509 个文件导出前后摘要一致，最低可用量 753,242,112 B，进程树峰值 2,830,430,208 B。两套 Debug、内核 Release 155 项、原生十万笔审批、双端 Debug 和 Release 输出、8 页 48 段基础示例、M8 四模板表图和离线 HTML 均通过。另用 `tools/verify_research.py` 核对随附指标，未重跑正式研究或 R6 压测。框架独验见 [P13 分项记录](../../esey/docs/PLAN.md#p13-分项记录)。后续单页首页仅按改动范围核验，重复的全手册执行已停止，不计入通过记录。macOS 和最终发布快照仍待验。
 
 ### R8.7 正式发布准备
 
 - [ ] **锁定交付内容并从最终索引独立验收。** 等待 R8.2–R8.6、[P13.5](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)与用户发布决定。当前无发布授权。
+
+**构建路径**　R8.3 中 maturin 生成的内核 SBOM 含本机绝对路径。正式分发前在无个人信息的通用目录构建，逐件核对 SBOM 的路径和依赖清单。
 
 | 需确认 | 路径映射与处理 |
 |---|---|

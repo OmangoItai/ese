@@ -1,6 +1,6 @@
 # 满载性能
 
-[性能图表与实测数据](README.zh-CN.md#五性能测试) · [压测工具](tools/README.md#r6-压测与-r7-研究验收) · [运行记录](ese/docs/design/history/PLAN-R6-R7.md#r6-执行记录)
+[性能图表与实测数据](README.md#五性能测试) · [压测工具](tools/README.md#r6-压测与-r7-研究验收) · [运行记录](ese/docs/design/history/PLAN-R6-R7.md#r6-执行记录)
 
 ## 工作负载
 

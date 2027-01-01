@@ -17,7 +17,7 @@
 | 编译策略、原生依赖与运行方式 | [编译层](ese/docs/design/compiler/compiler.md) · [编译验收](ese/docs/design/compiler/compiler-acceptance.md) |
 | 复核研究 | [成果与复算](research/README.md) · [M8 数据来源](research/loader/README.md#6-数据来源与复算) |
 
-路径与命令均以仓库根目录为准。[共享工作区](pyproject.toml)管理开发依赖和唯一的 `uv.lock`。[ESE 产品](ese/pyproject.toml)声明 Python 包和内核依赖，可单独运行。[esey 框架](esey/src/esey/)通过公开接口使用同版 ESE。双语首页、`research/` 和 `tools/` 位于根目录。
+路径与命令均以仓库根目录为准。[共享工作区](pyproject.toml)管理开发依赖和唯一的 `uv.lock`。[ESE 产品](ese/pyproject.toml)声明 Python 包和内核依赖，可单独运行。[esey 框架](esey/src/esey/)通过公开接口使用同版 ESE。中英文首页统一在根目录 [README.md](README.md) 的两个语言区维护。`research/` 和 `tools/` 也位于根目录。
 
 `ese/kernel/src` 提供 Rust 内核、Loader 和绑定。`ese/driver` 提供 Python 热替换和实验驱动。`ese/ese/loader` 管理声明与经济分析，`ese/ese/compiler` 生成工程，`ese/ese/native` 连接同一内核。按影响同步各层、测试、手册和引用。可按批次查表，例如 `rg '^\| 14b \|' ese/docs/design/ACCEPTANCE.md`。
 
@@ -63,7 +63,7 @@
 
 | 改动 | 验收范围 |
 |---|---|
-| 仅文档 | 用 `python tools/check_docs.py --links` 查链接和双语同步，只跑受影响的示例，免测代码基线。 |
+| 仅文档 | 用 `python tools/check_docs.py --links` 查链接和首页双语结构，只跑受影响的示例，免测代码基线。 |
 | 局部改动 | 跑模块专项、受影响的上下游回归和相关示例。 |
 | 目录迁移、跨层、公共接口或构建链变更 | 先测关键路径，迁移另比对文件、用例和忽略清单。最后做一次完整独立验收。 |
 | 正式发布 | 对最终发布版本做一次完整独立验收。 |

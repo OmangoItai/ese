@@ -1,6 +1,6 @@
 # 使用 ESE
 
-[项目首页](../../README.zh-CN.md) · [English](../../README.md) · [研究与复算](../../research/README.md) · [规格](design/README.md) · [开发入口](../../AISTART.md)
+[项目首页](../../README.md#zh-cn) · [English](../../README.md) · [研究与复算](../../research/README.md) · [规格](design/README.md) · [开发入口](../../AISTART.md)
 
 第一次使用，请从[快速开始](quickstart.md)搭建环境。两轮买卖会展示税款、在途货款与商品交付。随后按自己的问题选择手册。
 

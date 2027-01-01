@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 SECTIONS = ("ese/docs", "esey/docs", "esey/skills", "research", "tools")
-HOMES = {"README.md", "README.zh-CN.md"}
+HOME = "README.md"
 SKILL = "esey/skills/esey/SKILL.md"
 GUIDE = "esey/docs/quickstart.md"
 BOOKSTORE = "research/README.md"
@@ -74,31 +74,22 @@ def anchors(prose):
     return result
 
 
-def check_readme(root: Path, *, sync=False):
-    """Keep the inline translation in sync and return the line where English starts."""
-    home = root / "README.md"
-    text = home.read_text(encoding="utf-8")
-    # The title, introduction and cover image are shared by both languages.
+def check_readme(root: Path) -> int:
+    """Validate the two inline sections and return the first English body line."""
+    text = (root / HOME).read_text(encoding="utf-8")
     preface, intro, sections = text.partition("\n\n" + ZH_SECTION)
-    current, divider, english = sections.partition("\n</details>\n\n" + EN_SECTION)
-    if (not intro or not preface.startswith("# ") or not divider or not english.endswith("\n</details>\n")
-            or text.count('<details name="ese-language"') != 2):
+    chinese, divider, english = sections.partition("\n</details>\n\n" + EN_SECTION)
+    end = "\n</details>\n"
+    if (not preface.startswith("# ") or not intro or not divider or not english.endswith(end)
+            or text.count('<details name="ese-language"') != 2
+            or not chinese.removeprefix('<a id="zh-cn"></a>').strip() or not english[:-len(end)].strip()):
         raise ValueError("README.md: expected inline 简体中文 and English sections, English open")
-
-    source = (root / "README.zh-CN.md").read_text(encoding="utf-8")
-    _, nav, chinese = source.partition("\n\n[English](README.md) · **简体中文**\n\n")
-    if not nav or not chinese.strip():
-        raise ValueError("README.zh-CN.md: missing language navigation or body")
-    if current != chinese:
-        if not sync:
-            raise ValueError("README.md: stale Chinese section, run tools/check_docs.py --sync-readme")
-        home.write_text(preface + intro + chinese + divider + english, encoding="utf-8", newline="\n")
     return (preface + intro + chinese + divider).count("\n") + 1
 
 
 def check_links(root: Path, *, clean_export=False):
     root = root.resolve()
-    if (root / "README.zh-CN.md").is_file():
+    if (root / HOME).is_file():
         check_readme(root)
     docs = {p.relative_to(root).as_posix(): parse(p)[0] for p in pages(root)}
     if clean_export:
@@ -168,18 +159,14 @@ assert [trial(p, 1) for p in PRICES] == [(10, 40), (6, 36), (2, 16)]
 def example_blocks(root, page, *, esey=False):
     name = page.relative_to(root).as_posix()
     blocks = parse(page)[1]
-    if name == "README.md" and (root / "README.zh-CN.md").is_file():
-        # The Chinese examples run separately from their source page.
-        english_start = check_readme(root)
-        blocks = [b for b in blocks if b[0] >= english_start]
     result = []
     for start, lang, body in blocks:
         if lang not in {"py", "python", "c", "python esey"}:
             continue
-        if name in HOMES and body.startswith("def allocate("):
-            continue  # Explicitly labelled pseudocode on both home pages.
+        if name == HOME and body.startswith("def allocate("):
+            continue  # Explicitly labelled pseudocode in both languages.
         optional = (lang == "python esey" or name == SKILL or
-                    (name in HOMES and body.startswith("def make_bread(")))
+                    (name == HOME and body.startswith("def make_bread(")))
         if optional == esey:
             result.append((start, lang, body))
     return result
@@ -194,7 +181,7 @@ def run_examples(root: Path, selected=None, *, esey=False):
             if page not in known:
                 raise ValueError(f"Unknown documentation page: {page}")
     # The framework verifier executes the three guide blocks as one script.
-    expected = {SKILL: 3, GUIDE: 3, BOOKSTORE: 1, **dict.fromkeys(HOMES, 3)} if esey else {}
+    expected = {SKILL: 3, GUIDE: 3, BOOKSTORE: 1, HOME: 6} if esey else {}
     total, used = 0, 0
     for page in files:
         name = page.relative_to(root).as_posix()
@@ -208,9 +195,32 @@ def run_examples(root: Path, selected=None, *, esey=False):
                 raise ValueError(f"{name}: no examples")
             continue
         print(f"Running {name} ({len(blocks)} blocks)", flush=True)
-        with TemporaryDirectory(prefix="ese-example-") as folder:
-            work = Path(folder)
-            script = work / (page.stem + ".py")
+        if esey and name == HOME:
+            english_start = check_readme(root)
+            chinese = [block for block in blocks if block[0] < english_start]
+            english = [block for block in blocks if block[0] >= english_start]
+            if len(chinese) != 3 or len(english) != 3:
+                raise ValueError(f"{HOME}: expected three esey examples per language")
+            run_example_group(root, page, chinese, esey=True)
+            run_example_group(root, page, english, esey=True, english=True)
+        else:
+            run_example_group(root, page, blocks, esey=esey)
+        total += len(blocks)
+        used += 1
+    if expected:
+        raise ValueError("Missing esey pages: " + ", ".join(sorted(expected)))
+    print(f"OK: {total} code blocks on {used} pages", flush=True)
+
+
+def run_example_group(root, page, blocks, *, esey, english=False):
+    """Run one page or one README language in its own temporary directory."""
+    name = page.relative_to(root).as_posix()
+    with TemporaryDirectory(prefix="ese-example-") as folder:
+        work = Path(folder)
+        script = work / (page.stem + ".py")
+        if esey and name == HOME:
+            source = bakery_example(root, blocks)
+        else:
             source = ""
             for start, lang, body in blocks:
                 if lang == "c":
@@ -219,40 +229,29 @@ def run_examples(root: Path, selected=None, *, esey=False):
                     (work / "scale.c").write_text(body, encoding="utf-8")
                 else:
                     source += "\n" * (start - 1 - source.count("\n")) + body
-            if esey and name in HOMES:
-                source = bakery_example(root, blocks)
-            script.write_text(source, encoding="utf-8")
-            env = dict(os.environ, PYTHONUTF8="1", PYTHONNOUSERSITE="1")
-            env.pop("PYTHONPATH", None)  # Use the ESE package installed by uv.
-            env.pop("PYTHONOPTIMIZE", None)  # The examples check their results with assert.
-            command = [sys.executable, "-I", "-X", "utf8", script]
-            if esey and name == "README.md":
-                command.append("--en")
-            bookstore = esey and name == BOOKSTORE
-            run = subprocess.run(command, cwd=work, env=env, check=True, text=True,
-                                 encoding="utf-8", stdout=subprocess.PIPE if bookstore else None)
-            if bookstore and run.stdout.splitlines() != ["5 0 5", "4 0 4"]:
-                raise ValueError(f"{name}: unexpected sales, stock or receipts: {run.stdout!r}")
-        total += len(blocks)
-        used += 1
-    if expected:
-        raise ValueError("Missing esey pages: " + ", ".join(sorted(expected)))
-    print(f"OK: {total} code blocks on {used} pages", flush=True)
+        script.write_text(source, encoding="utf-8")
+        env = dict(os.environ, PYTHONUTF8="1", PYTHONNOUSERSITE="1")
+        env.pop("PYTHONPATH", None)  # Use the ESE package installed by uv.
+        env.pop("PYTHONOPTIMIZE", None)  # The examples check their results with assert.
+        command = [sys.executable, "-I", "-X", "utf8", script]
+        if english:
+            command.append("--en")
+        bookstore = esey and name == BOOKSTORE
+        run = subprocess.run(command, cwd=work, env=env, check=True, text=True,
+                             encoding="utf-8", stdout=subprocess.PIPE if bookstore else None)
+        if bookstore and run.stdout.splitlines() != ["5 0 5", "4 0 4"]:
+            raise ValueError(f"{name}: unexpected sales, stock or receipts: {run.stdout!r}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clean-export", action="store_true", help="check page coverage in a pristine export")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--sync-readme", action="store_true", help="refresh the inline Chinese README section")
     mode.add_argument("--links", action="store_true", help="check links and SVGs only")
     mode.add_argument("--examples", nargs="*", metavar="PAGE", help="run examples only, default all pages")
     mode.add_argument("--examples-esey", action="store_true", help="run optional Skill, bookstore and home examples")
     args = parser.parse_args()
     try:
-        if args.sync_readme:
-            check_readme(ROOT, sync=True)
-            return
         if args.examples_esey:
             run_examples(ROOT, esey=True)
             return

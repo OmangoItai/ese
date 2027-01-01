@@ -241,7 +241,7 @@ with TemporaryDirectory() as tmp:
 
 | 条件 | 执行 |
 |---|---|
-| [仓库根目录](../../docs/quickstart.md#选装与运行) | 已选装用工作区 Python。需要时 `uv sync --locked --extra esey`，运行 `uv run --locked --extra esey python trial.py`。仓库构建、测试和验证命令前加 `python tools/limited_run.py`。Linux 和 macOS 的监护待实机验证 |
+| [仓库根目录](../../docs/quickstart.md#选装与运行) | 已选装用工作区 Python。需要时 `uv sync --locked --extra esey`，运行 `uv run --locked --extra esey python trial.py`。仓库构建、测试和验证命令前加 `python tools/limited_run.py`。macOS 的监护待实机验证 |
 | [运行方式](../../docs/syntax.md#启动与运行配置) | 默认 `runtime="hot"`。[原生](../../docs/syntax.md#编译与诊断)用可读源码文件、`runtime="compiled"`，默认 Release。测性能单列 `r.build_seconds` |
 | [出错](../../docs/quickstart.md#定位失败与当前边界) | 保留原诊断。构建报文件、函数和行列，运行报轮次和阶段。编译失败不自动回退 |
 | 交付 | 结论与适用边界 + 分组数据及来源 + 可改位置 + 代码、种子、运行方式与命令。隔离临时目录，读完清理，保留原件 |

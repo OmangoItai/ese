@@ -4,7 +4,7 @@
 
 ## 选装与运行
 
-按 [ESE 准备环境](../../ese/docs/quickstart.md#准备环境)安装 Python 3.12+、uv 和 Rust 工具链。在仓库根目录运行。Windows、Linux 和 macOS 的开发命令统一用 [limited_run.py](../../tools/README.md#进程树限额) 监护构建和验证，后两个平台尚待实机验证。自己运行实验时可以直接调用 uv。
+按 [ESE 准备环境](../../ese/docs/quickstart.md#准备环境)安装 Python 3.12+、uv 和 Rust 工具链。在仓库根目录运行。Windows、Linux 和 macOS 的开发命令统一用 [limited_run.py](../../tools/README.md#进程树限额) 监护构建和验证，macOS 尚待实机验证。自己运行实验时可以直接调用 uv。
 
 ```powershell
 python tools/limited_run.py uv sync --locked --extra esey

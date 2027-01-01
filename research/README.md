@@ -1,6 +1,6 @@
 # 用 esey 做经济学实验
 
-[项目首页](../README.zh-CN.md) · [选装 esey](../esey/docs/quickstart.md#选装与运行) · [编写策略](../esey/docs/syntax.md) · [ESE 接口速查](../ese/docs/api.md) · [运行耗时与建模经验](EVALUATION.md)
+[项目首页](../README.md#zh-cn) · [选装 esey](../esey/docs/quickstart.md#选装与运行) · [编写策略](../esey/docs/syntax.md) · [ESE 接口速查](../ese/docs/api.md) · [运行耗时与建模经验](EVALUATION.md)
 
 先看随附结果就能核对结论。要试改一条规则，可以[改农场的生产计划](../esey/docs/quickstart.md#自己改一次农场的反应)，也可以[让书店留两本书](#书店预留两本读者会少收到几本)。要复现四项正式实验，先看[运行成本](EVALUATION.md#完整实验的运行成本)，再选[运行命令](#在本地运行)。
 

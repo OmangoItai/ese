@@ -45,7 +45,7 @@ STUDY_FIGURES = {
     "scarf": ("activity", "auction", "deviation", "probe"),
 }
 REQUIRED = {
-    ".gitignore", ".gitattributes", "pyproject.toml", "uv.lock", "README.md", "README.zh-CN.md",
+    ".gitignore", ".gitattributes", "pyproject.toml", "uv.lock", "README.md",
     "PERFORMANCE.md", "esey/docs/PLAN.md", "esey/verify.py", "esey/pyproject.toml",
     "esey/docs/quickstart.md", "esey/docs/prototypes.md", "esey/docs/syntax.md", "esey/skills/esey/SKILL.md",
     "ese/docs/design/history/PLAN-M0-C6.md", "ese/docs/design/history/PLAN-R6-R7.md",

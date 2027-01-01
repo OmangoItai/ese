@@ -19,11 +19,27 @@
 <details name="ese-language">
 <summary><kbd>简体中文</kbd></summary>
 
-**ese 是专为经济模拟打造的 Rust 引擎，支持市场经济和计划经济。** 你为家庭、企业、银行和政府编写策略函数，ese 执行交易和生产，逐笔记账。
+<a id="zh-cn"></a>
 
-ese 原生支持 Python 直接运行（可热替换）和 Rust 编译运行。[50 万主体压测](#speed-zh)中，手写 Rust 的速度约为 Python 直接运行的 **43 倍**。
+**ese 是用 Rust 构建的可编程经济引擎。** 和 NetLogo、Mesa 一样，ese 支持多主体建模（Agent-Based Modeling，ABM）。你用策略函数定义经济行为、政策与制度，ese 的专用内核负责调度、执行、结算和记账。
 
-**esey 是一款基于 ese 的 Python 经济实验框架。** 用普通的 Python 函数写出顾客怎么买、企业怎么定价，就能模拟交易，比较不同定价下的销量和利润。
+意大利央行和英格兰银行的研究人员参与开发了 [BeforeIT.jl](https://github.com/bancaditalia/BeforeIT.jl)，用多主体模型做经济预测。
+
+**现在，你也能玩上各国央行的小玩意了！**
+
+从家庭消费、企业生产，到政府税收与政策、银行信贷和社会资源分配，都由你决定。
+
+用[标签（`label`）](#esey-zh)按产业、家庭或企业类型分组，组内可独立或集体决策，`entity` 指定的专属策略优先。
+
+**同一个经济世界，可以拥有不同的未来。**
+
+从[同一份存档](esey/docs/syntax.md#运行档分支)出发，一边继续市场竞价，另一边[切换到计划分配](ese/docs/design/kernel/kernel-tick.md#32-allocate-调度)。两边都要还旧债，在途的面粉也照常送达。
+
+ese 支持[确定性执行](ese/docs/design/kernel/determinism.md)。策略、配置和外部输入不变，从同一存档重跑即可逐轮复现结果。
+
+**esey 是基于 ese 的 Python 经济实验框架。** 它封装了买卖、生产等经济指令，大幅简化策略编写和实验搭建。ese 可以直接运行并热替换 Python 策略，也能把符合条件的策略编译成 Rust。
+
+[50 万主体满载实测](PERFORMANCE.md)中，每轮挂 250 万单。手写 Rust 连跑 100 轮，平均 **8.29 秒/轮**，峰值物理内存 **2.04 GB**。另一次测试中，旧版内核连续运行了 **3,469 轮**。
 
 ## 一、策略函数
 
@@ -93,7 +109,7 @@ def allocate(orders, plan, ctx):
 
 ## 二、ese 经济学可信度
 
-ese 只是玩具吗？来看以下实验：
+**ese 只是玩具吗——经典经济学实验的复现**
 
 | 实验 | 模拟结果 | 验证的 ese 能力 |
 |---|---|---|
@@ -106,41 +122,59 @@ ese 只是玩具吗？来看以下实验：
 
 <a id="esey-zh"></a>
 
-## 三、esey——快捷的ese框架
+## 三、esey——快捷框架
 
-不想用一条条经济指令编写 ese 程序？试试 **esey**——*easy for ese*。当然，你也可以跳过 esey，直接手写 ese 的经济指令。
+**esey**——*easy for ese*。用几行 Python 就能给一类企业写策略。你也可以跳过 esey，直接编写 ese 的经济指令。
 
-### 3.1 把策略交给面包店
+<a id="run-bakery-zh"></a>
 
-每个售价各跑一场实验。`world` 里已经有面包店、面粉厂和 10 位顾客。用 `Experiment(world)` 创建一场实验，命名为 `exp`，再用 `@exp.decide` 指定面包店的决策函数。
+### 3.1 一条命令跑面包店实验
+
+备好 [uv](https://docs.astral.sh/uv/getting-started/installation/)、[Python 3.12+、Rust 和链接器](ese/docs/quickstart.md#准备环境)，在仓库根目录运行[完整示例](esey/examples/bakery.py)。首次运行会安装依赖并编译内核。
+
+```bash
+uv run --locked --extra esey python esey/examples/bakery.py
+```
+
+**最佳售价 7 元，卖出 6 个，利润 24 元。** 把 `bakery.py` 里的 `FLOUR_COST` 从 3 改为 1，再跑同一条命令。最佳售价降到 **5 元**，利润升到 **40 元**。
+
+### 3.2 自己写实验
+
+示例中的 `world` 有幸福面包店、面粉厂和 10 位顾客。每个售价各建一场实验 `exp`。下面这段策略用 `label` 选一类店，用 `entity` 选一家店。
 
 ```python esey
 from esey import Experiment
 
 exp = Experiment(world)
 
-@exp.decide(entity="面包店")
-def bakery(shop, ctx):
+@exp.decide(label="食品零售")
+def retail(shop, ctx):
     bread = shop.stock["面包"]
     if bread:
         shop.sell("面包", bread, price=price)
+
+@exp.decide(entity="幸福面包店")
+def bakery(shop, ctx):
+    if shop.stock["面包"]:
+        retail(shop, ctx)
     else:
         make_bread(shop, orders, price, cost)
 ```
 
-[完整示例](esey/examples/bakery.py)里，面粉厂供货，顾客按预算下单。esey 读取实际交货量，用面包收入减去面粉支出，算出每个售价下的利润。
+**专属策略优先。** 食品零售店默认各自卖现货。幸福面包店有货时沿用这条规则，缺货时还会按订单烤面包。
 
-<a id="run-bakery-zh"></a>
+想让多家店一起决策，可以用 [`together=True`](esey/docs/syntax.md#指定主体与共同决策)。（这是你设想中的行业集体决策/合作社模式吗？）
 
-### 3.2 安装与运行
+下表假设所有面包店都贴有 `食品` 标签，每行是一个独立示例。
 
-先[安装 uv](https://docs.astral.sh/uv/getting-started/installation/)，已装可跳过。[备好 Python 3.12+ 和 Rust 工具链](ese/docs/quickstart.md#准备环境)后，在仓库根目录安装一次，内核会自动编译。
+| 策略声明 | 含义 |
+|---|---|
+| `@exp.decide(entity="幸福面包店")` | 指定一家店 |
+| `@exp.decide(label="食品")` | 所有面包店各自决策 |
+| `@exp.decide(label="食品", together=True)` | 所有面包店共同决策 |
+| `@exp.decide(label="食品", every=3)` | 每家面包店每三轮决策一次 |
 
-```bash
-uv sync --locked --extra esey
-```
-
-在根目录新建 `example.py`，导入两个包。
+在仓库根目录新建 `example.py`，先导入两个包。若跳过了 3.1，先用 `uv sync --locked --extra esey` 安装依赖。
 
 ```python esey
 import ese
@@ -154,13 +188,11 @@ import esey
 | 直接运行（Python） | `exp.run(100, runtime="hot")` | 修改和调试策略 |
 | 编译运行（Rust） | `exp.run(100, runtime="compiled")` | 自动编译策略，适合大规模实验 |
 
-两种方式的启动命令相同。`--no-sync` 复用已安装的环境。
+两种方式都用下面的命令启动。`--no-sync` 复用已安装的环境。
 
 ```bash
 uv run --no-sync example.py
 ```
-
-把[面包店示例](esey/examples/bakery.py)另存为 `example.py`，将 `FLOUR_COST` 从 3 改为 1 再跑，**最佳售价从 7 元降到 5 元，利润从 24 元升到 40 元**。
 
 <a id="自己改一次农场的反应"></a>
 
@@ -185,7 +217,7 @@ ese 可以独立使用，无需安装 esey。[快速开始](ese/docs/quickstart.
 
 ### 4.1 总体架构
 
-建模时，你定义经济中有哪些人、他们拥有什么、怎样行动。Loader 建立初始世界，策略决定各方的行动，Rust 内核执行并记账。每次实验可以从相同的初始世界出发。
+Loader 建立初始世界。你通过[八个策略入口](ese/docs/design/kernel/kernel-policy.md)组合经济规则。比如，保留面包店的定价策略和市场撮合规则，只改税率或银行的信贷审批标准。
 
 ![ese 总体架构，世界声明经 Loader 装载，两种策略运行方式共用同一内核](ese/docs/images/zh-CN/architecture.svg)
 
@@ -197,19 +229,19 @@ ese 可以独立使用，无需安装 esey。[快速开始](ese/docs/quickstart.
 
 ### 4.3 策略运行与编译
 
-调试时，Python 驱动可以在两轮之间更换策略。需要原生程序时，[编译器](ese/docs/compiler.md)把支持的 Python 策略翻译为 Rust。两条路径使用同一套交易、生产和记账规则。
+调试时，Python 策略可以在两轮之间替换。[编译器](ese/docs/compiler.md)能把支持的策略转成 Rust。两种运行方式共用同一套调度和结算规则。
 
 ![Python 直接运行策略或将策略编译为原生程序，两条路径都调用 Rust 内核](ese/docs/images/zh-CN/compiler.svg)
 
 ### 4.4 Rust 内核
 
-[内核](ese/docs/design/kernel/kernel.md)把挂单和执行分开。比如顾客想买 10 个面包，实际能买到多少，还取决于双方报价、库存和余额。内核校验交易，把成交、待交付的货物和款项分别登记。
+[内核](ese/docs/design/kernel/kernel.md)按到期时间查找挂单，无需逐轮扫描全部订单。撤单后，[订单池](ese/docs/design/kernel/kernel-state.md#订单池与索引)可以复用空位，整页空了就释放。 [旧版 3,469 轮内存实测](ese/docs/images/zh-CN/stress-memory.svg)
 
 ![内核的策略接口、调度、校验、挂单、五类执行队列、账本、清算表、信息和存档](ese/docs/images/zh-CN/kernel.svg)
 
 ### 4.5 单轮调度
 
-[每一轮](ese/docs/design/kernel/kernel-tick.md)，ese 先处理到期事项，再让各方决策。资源怎么分，由你选择。
+[每一轮](ese/docs/design/kernel/kernel-tick.md)先处理到期事项，再让互不依赖的主体并行决策。内核按固定顺序合并指令，线程完成的先后不影响账本。
 
 | 分配机制 | 市场经济 `market` | 计划经济 `allocate` |
 |---|---|---|
@@ -218,27 +250,29 @@ ese 可以独立使用，无需安装 esey。[快速开始](ese/docs/quickstart.
 | 生产 | 企业决定产量 | 计划指定产量 |
 | 价格 | 根据双方报价确定 | 计划指定单价 |
 
-你可以在模拟途中[切换两种机制](ese/docs/design/kernel/kernel-tick.md#32-allocate-调度)，研究经济体制转型。
+切换时清空挂单和预约挂撤单，五个队列中的指令可保留或取消。
 
 ![单轮从处理到期事项、决策、市场撮合或指定分配，到执行、交付和信息发布](ese/docs/images/zh-CN/tick.svg)
 
 ### 4.6 执行队列
 
-借贷先于商品交易，交货和招工都先于开工。因此，面包店可以用当天借到的钱买面粉，用当天送到的面粉开工。[实际生产量](ese/docs/design/kernel/kernel-business.md#47-裁员生产与完工)受计划、原料和人手共同限制。
+借贷先于采购，交货和招工先于[生产](ese/docs/design/kernel/kernel-business.md#47-裁员生产与完工)。面包店可以用刚借到的钱买面粉。开工时扣除原料，所需人手到完工时才释放。
 
 ![借贷、裁员、商品交易、雇佣和生产开工五类指令的先后依赖](ese/docs/images/zh-CN/queues.svg)
 
 ### 4.7 交易与交付
 
-在[两轮记账示例](ese/docs/quickstart.md#读账本)里，家庭花 20 元买两份面包，税率 10%，运输耗时一轮。第一轮政府收税 2 元，剩余 18 元和面包都在途中。第二轮面包店收到 18 元，家庭收到面包。
+市场成交和计划分配共用一套账本。以[花 20 元买两个面包](ese/docs/quickstart.md#读账本)为例，第一轮政府收税 2 元，18 元和面包都在途中。第二轮店主收到 18 元，顾客收到面包。
 
 ![家庭付款、政府收税、商家收款与家庭收货的逐笔记录](ese/docs/images/zh-CN/economy.svg)
 
 ## 五、性能测试
 
-这场 50 万主体的压测，就像[美国亚特兰大市近 50 万居民](https://www.census.gov/quickfacts/fact/table/atlantacitygeorgia/PST045218)和全市企业每天都发了疯似的生产、采购、借贷、还款——整套决策按每天一轮算，频率约为每月一轮的 **30 倍**。（理论上，你有多少内存条，就能模拟多大的经济世界）
+**50 万个决策主体**包括 416,667 户家庭和 83,333 家企业。[每户 4 人](ese/docs/PLAN.md#r61-压测方案与验收标准)，每户独立决策。总人口约 **167 万**，相当于[纽约曼哈顿的人口规模](https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/population/population-estimates/new-york-city-population-estimates-and-trends-july-2026.pdf#page=26)。
 
-**416,667 户家庭和 83,333 家企业，每轮共挂 250 万单。** 用手写 Rust 策略连续跑 100 轮，平均每轮 8.29 秒，峰值内存 2.04 GB。
+想象一下，整个曼哈顿每天都发了疯似的生产、采购、借贷、还款——整套决策按每天一轮算，频率约为每月一轮的 **30 倍**。
+
+**每轮共挂 250 万单。** 用手写 Rust 策略连续跑 100 轮，平均每轮 8.29 秒，峰值内存 2.04 GB。
 
 ### 5.1 满载测试条件
 
@@ -286,11 +320,25 @@ Windows 11 · Core i5-12600KF · 16 GiB 内存
 <details name="ese-language" open>
 <summary><kbd>English</kbd></summary>
 
-**ese is a Rust engine for simulating market and planned economies.** You write decision functions for households, firms, banks and governments. ese executes trades, runs production and records every transaction.
+**ese is a programmable economic simulation engine written in Rust.** Like NetLogo and Mesa, ese supports agent-based modeling (ABM). You write functions to define economic behavior, policies and institutions. A dedicated economic kernel schedules and executes actions, settles trades and keeps the books.
 
-ese can run Python policies directly with hot swapping or compile them to Rust. In the [500,000-participant benchmark](#speed-en), handwritten Rust ran about **43× as fast** as direct Python.
+Researchers at the Bank of Italy and the Bank of England helped develop [BeforeIT.jl](https://github.com/bancaditalia/BeforeIT.jl), which uses agent-based models for economic forecasting.
 
-**esey is a Python framework for running economic experiments on ese.** Write ordinary Python functions to describe how customers buy and how firms set prices, then compare sales and profits at different prices.
+**Now you get to play with the same kind of toys central bankers do!**
+
+Your functions govern household spending, production, taxes, government policy, bank lending and resource allocation.
+
+Use [`label`](#try-esey) to group households and firms by type or industry. Members can decide separately or together. A policy assigned with `entity` takes precedence.
+
+**One economy can have more than one future.**
+
+From [one snapshot](esey/docs/syntax.md#运行档分支), keep market bidding in one run and [switch to central planning](ese/docs/design/kernel/kernel-tick.md#32-allocate-调度) in another. In both, old debts still come due and flour in transit still arrives.
+
+[Deterministic execution](ese/docs/design/kernel/determinism.md) lets you reproduce each step from the same snapshot with unchanged policies, settings and external inputs.
+
+**esey is a Python framework for economic experiments on ese.** Simple commands for trade and production make it easier to write policies and set up experiments. Run Python policies directly with hot swapping or compile supported policies to Rust.
+
+[500,000 participants](PERFORMANCE.md) placed 2.5 million orders per step. Handwritten Rust averaged **8.29 seconds per step** over 100 steps and peaked at **2.04 GB** of physical memory. A separate test on an earlier build ran for **3,469 consecutive steps**.
 
 ## 1. Decision functions
 
@@ -360,7 +408,7 @@ With ese, you can [plan production, distribution, hiring and lending centrally](
 
 ## 2. How credible are ese’s economic simulations?
 
-Is ese just a toy? See how it performs in four classic experiments.
+**Is ese just a toy? Replicating classic economics experiments**
 
 | Experiment | Simulation results | ese capability tested |
 |---|---|---|
@@ -373,41 +421,59 @@ These comparisons apply to the specified models and parameters. [Research report
 
 <a id="try-esey"></a>
 
-## 3. esey — A quick-start framework for ese
+## 3. esey — A quick-start framework
 
-Don’t want to write an ese program one economic instruction at a time? Try **esey** — *easy for ese*. You can also skip esey and write ese’s economic instructions by hand.
+**esey** stands for *easy for ese*. A few lines of Python can define a policy for a whole industry. You can also skip esey and write ese’s economic instructions directly.
 
-### 3.1 Assigning the bakery’s policy
+<a id="run-bakery-en"></a>
 
-Run a separate experiment for each price. First define the bakery, flour mill and ten customers in `world`. Then create an experiment named `exp` and use `@exp.decide` to assign the following policy to the bakery.
+### 3.1 Run the bakery experiment with one command
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), [Python 3.12+, Rust and a linker](ese/docs/quickstart.md#准备环境). Run the [example](esey/examples/bakery.py) from the repository root. The first run installs dependencies and builds the kernel.
+
+```bash
+uv run --locked --extra esey python esey/examples/bakery.py --en
+```
+
+**At the best price of 7, the bakery sells six loaves for a profit of 24.** Change `FLOUR_COST` from 3 to 1 in `bakery.py` and rerun. The best price falls to **5** and profit rises to **40**.
+
+### 3.2 Write your own experiment
+
+The example’s `world` includes Happy Bakery, a flour mill and ten customers. Create one experiment, `exp`, per price. Use `label` for a group of shops and `entity` for one shop.
 
 ```python esey
 from esey import Experiment
 
 exp = Experiment(world)
 
-@exp.decide(entity="Bakery")
-def bakery(shop, ctx):
+@exp.decide(label="Food Retail")
+def retail(shop, ctx):
     bread = shop.stock["Bread"]
     if bread:
         shop.sell("Bread", bread, price=price)
+
+@exp.decide(entity="Happy Bakery")
+def bakery(shop, ctx):
+    if shop.stock["Bread"]:
+        retail(shop, ctx)
     else:
         make_bread(shop, orders, price, cost)
 ```
 
-In the [complete example](esey/examples/bakery.py), the mill supplies flour and customers bid within their budgets. The script reads the quantities delivered from ese’s records and compares **bread revenue minus flour spending** at each price.
+**A shop’s own policy takes precedence.** By default, each food retailer sells what it has in stock. Happy Bakery follows that rule when it has bread and bakes to order when it runs out.
 
-<a id="run-bakery-en"></a>
+Use [`together=True`](esey/docs/syntax.md#指定主体与共同决策) to make decisions for a group of shops at once. (Is this how you’d model collective decision-making across an industry or within a cooperative?)
 
-### 3.2 Install and run
+Here, every bakery has the `Food` label. Each row is a separate example.
 
-[Install uv](https://docs.astral.sh/uv/getting-started/installation/) if needed. [Set up Python 3.12+ and Rust](ese/docs/quickstart.md#准备环境), then run this once from the repository root. The kernel builds automatically.
+| Policy declaration | What it means |
+|---|---|
+| `@exp.decide(entity="Happy Bakery")` | Select one shop. |
+| `@exp.decide(label="Food")` | Each bakery decides independently. |
+| `@exp.decide(label="Food", together=True)` | All bakeries decide as a group. |
+| `@exp.decide(label="Food", every=3)` | Each bakery decides once every three steps. |
 
-```bash
-uv sync --locked --extra esey
-```
-
-Create `example.py` in the repository root and import both packages.
+If you skipped section 3.1, run `uv sync --locked --extra esey` first. Create `example.py` in the repository root and import both packages.
 
 ```python esey
 import ese
@@ -421,13 +487,11 @@ After [setting up your experiment](esey/docs/quickstart.md#改一条规则) `exp
 | Direct (Python) | `exp.run(100, runtime="hot")` | Develop and debug policies |
 | Compiled (Rust) | `exp.run(100, runtime="compiled")` | Automatically compile policies to native code for large experiments |
 
-Both modes use the same command. `--no-sync` reuses the installed environment.
+Use the same command for either mode. `--no-sync` reuses the installed environment.
 
 ```bash
 uv run --no-sync example.py
 ```
-
-Save the [bakery example](esey/examples/bakery.py) as `example.py`. Add `--en` for English output. Change `FLOUR_COST` from 3 to 1 and rerun. **The best price falls from 7 to 5 and profit rises from 24 to 40.**
 
 <a id="change-the-farms-response"></a>
 
@@ -452,7 +516,7 @@ ese also runs independently of esey. [Quick start](ese/docs/quickstart.md) · [M
 
 ### 4.1 System overview
 
-Define who participates, what they own and how they act. The loader creates the initial economy. Policies tell participants what to do, and the Rust kernel carries out their decisions and updates the accounts. Experiments can start from the same initial state.
+The loader builds the initial economy. You can combine rules through [eight policy hooks](ese/docs/design/kernel/kernel-policy.md). Keep the bakery’s pricing and the market’s matching rules, for example, and change only the tax rate or the bank’s lending criteria.
 
 ![The loader builds the initial economy. Two policy runtimes share a single kernel.](ese/docs/images/en/architecture.svg)
 
@@ -464,19 +528,19 @@ The [loader](ese/docs/loader.md) creates households and firms in batches. A sing
 
 ### 4.3 Running and compiling policies
 
-The Python driver lets you swap policies between steps. For native runs, the [compiler](ese/docs/compiler.md) translates supported Python policies into Rust. Both paths use the same trading, production and accounting rules.
+Swap Python policies between steps or use the [compiler](ese/docs/compiler.md) to translate supported policies to Rust. Both paths share the same scheduling and settlement rules.
 
 ![Policies run through the Python driver or a native program built from generated Rust](ese/docs/images/en/compiler.svg)
 
 ### 4.4 Rust kernel
 
-The [kernel](ese/docs/design/kernel/kernel.md) separates orders from execution. A bid for ten loaves may fill only partially, depending on prices, stock and the buyer’s balance. The kernel checks each trade and records the goods and payments due.
+The [kernel](ese/docs/design/kernel/kernel.md) looks up expiring orders by step, avoiding a scan of all open orders. The [order pool](ese/docs/design/kernel/kernel-state.md#订单池与索引) reuses slots after cancellations and releases empty pages. [Memory over 3,469 steps on an earlier build](ese/docs/images/en/stress-memory.svg)
 
 ![Policy interfaces, scheduling, validation, orders, five execution queues, the ledger, settlement, published information and snapshots](ese/docs/images/en/kernel.svg)
 
 ### 4.5 A simulation step
 
-[Each step](ese/docs/design/kernel/kernel-tick.md) starts with ese processing due events. Participants then make decisions. You choose how to allocate resources.
+[Each step](ese/docs/design/kernel/kernel-tick.md) starts with events that are due. Independent participants then make decisions in parallel. The kernel merges instructions in a fixed order, so thread timing cannot change the accounts.
 
 | Mechanism | Market economy `market` | Planned economy `allocate` |
 |---|---|---|
@@ -485,27 +549,29 @@ The [kernel](ese/docs/design/kernel/kernel.md) separates orders from execution. 
 | Production | Firms choose output | The plan sets output |
 | Prices | Set by matching bids and offers | Set by the plan |
 
-You can [switch modes during a simulation](ese/docs/design/kernel/kernel-tick.md#32-allocate-调度) to study how an economy transitions between the two systems.
+Switching modes clears open orders and scheduled requests to place or cancel orders. You choose whether to keep pending instructions in the five queues.
 
 ![A step from due events and decisions through allocation, execution, delivery and publication](ese/docs/images/en/tick.svg)
 
 ### 4.6 Execution queues
 
-Loans precede purchases. Deliveries and hiring precede production. The bakery can borrow money, buy flour and use it on the same day if it arrives in time. [Actual production](ese/docs/design/kernel/kernel-business.md#47-裁员生产与完工) depends on the plan, available inputs and workers.
+Loans precede purchases, and deliveries and hiring precede [production](ese/docs/design/kernel/kernel-business.md#47-裁员生产与完工). The bakery can buy flour with money it just borrowed. Baking consumes flour at the start and ties up any workers it needs until the batch is done.
 
 ![How loans, layoffs, goods trades, hiring and production depend on one another](ese/docs/images/en/queues.svg)
 
 ### 4.7 Payments and deliveries
 
-In a [two-step accounting example](ese/docs/quickstart.md#读账本), a household pays 20 for two loaves. The government collects a 10% tax immediately. On the first step, 18 and the bread are in transit. On the second step, the bakery receives 18 and the household receives the bread.
+Market trades and planned allocations follow the same accounting rules. When a household [buys two loaves for 20](ese/docs/quickstart.md#读账本), the government takes 2 in tax. The remaining 18 and the bread stay in transit until the bakery gets paid and the household gets its bread in the next step.
 
 ![The household pays, the government collects tax, and the bakery and household receive their deliveries](ese/docs/images/en/economy.svg)
 
 ## 5. Performance tests
 
-Picture [Atlanta’s nearly 500,000 residents](https://www.census.gov/quickfacts/fact/table/atlantacitygeorgia/PST045218) and every business in town producing goods, buying supplies, borrowing, lending and repaying loans like mad, repeating the whole cycle every simulated day — **about 30 times as often** as on a monthly schedule. (In theory, the more RAM you have, the larger the economy you can simulate.)
+Each of the 416,667 households and 83,333 firms counts as one decision-maker, **500,000 in all**. With [four people per household](ese/docs/PLAN.md#r61-压测方案与验收标准), that’s **about 1.67 million people**, roughly [Manhattan’s population](https://s-media.nyc.gov/agencies/dcp/assets/files/pdf/data-tools/population/population-estimates/new-york-city-population-estimates-and-trends-july-2026.pdf#page=26).
 
-**416,667 households and 83,333 firms placed 2.5 million orders per step.** A handwritten Rust policy averaged 8.29 seconds per step across 100 steps, with peak memory of 2.04 GB.
+Picture all of Manhattan producing goods, buying supplies, borrowing, lending and repaying loans like mad, repeating the whole cycle every simulated day — **about 30 times as often** as on a monthly schedule.
+
+**Participants placed 2.5 million orders per step.** A handwritten Rust policy averaged 8.29 seconds per step across 100 steps, with peak memory of 2.04 GB.
 
 ### 5.1 Test conditions
 
