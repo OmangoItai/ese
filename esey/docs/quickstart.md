@@ -4,7 +4,7 @@
 
 ## 选装与运行
 
-按 [ESE 准备环境](../../ese/docs/quickstart.md#准备环境)安装 Python 3.12+、uv 和 Rust 工具链。在仓库根目录运行。以下命令按 Windows 写，其他平台按[进程树限额](../../tools/README.md#进程树限额)使用等效限制，去掉 `python tools/limited_run.py` 前缀。
+按 [ESE 准备环境](../../ese/docs/quickstart.md#准备环境)安装 Python 3.12+、uv 和 Rust 工具链。在仓库根目录运行。Windows、Linux 和 macOS 的开发命令统一用 [limited_run.py](../../tools/README.md#进程树限额) 监护构建和验证，后两个平台尚待实机验证。自己运行实验时可以直接调用 uv。
 
 ```powershell
 python tools/limited_run.py uv sync --locked --extra esey
@@ -116,7 +116,10 @@ with TemporaryDirectory() as folder:
 
 | 想改什么 | 从哪里入手 | 怎么验 |
 |---|---|---|
+| 面粉成本与面包定价 | [面包店](../examples/bakery.py) 的 `FLOUR_COST` 从 3 改为 1，可加 `--en` 看英文结果 | 比较 5、7、9 三档售价。最佳售价从 7 降到 5，利润从 24 增至 40 |
+| 矿石晚到一天 | [钢厂](../examples/steel.py) 的 `trial(2)` 与 `trial(3)`，参数为运输天数 | 矿石第 3 天到货时，5 名工人能在第 4 天完成 5 件。第 4 天才到货时错过第 3 天开工，当天产量为 0 |
 | 生产对价格的反应 | [蛛网](../examples/cobweb.py) 的 `trial` 参数 `a/b`，首价干预用 `bump` | 见下方两组对照 |
+| 哪家工厂先卖 | [两厂供货](../examples/suppliers.py) 的 `priority` 从库存多者优先改为少者优先 | 甲、乙销量从 1、7 变为 4、4，面包店第 2 轮都收到 8 件 |
 | 卖单多留一轮 | [茶杯订单](../examples/expiry.py) 的 `expires_at` 从 2 改为 3 | 第 2 轮多成交 4 只，第 3 轮多收 4 只。第 3 轮前暂停时，店内都只有 2 只 |
 | 是否允许亏本报价 | [零智能拍卖](../examples/auction.py) 的 `quotes` | 先到买方出价 12，禁止亏本后无成交 |
 | 两种商品共用现金 | [共同预算](../examples/budget.py) 的 `quantities` | 预算 50 降到 25，每种挂单从 1 降到 1/2 |
@@ -141,7 +144,7 @@ python tools/limited_run.py uv run --locked --extra esey python esey/examples/co
 
 ![首笔粮价提高 2 后，三种生产规则让下一期交货分别增加 1、2、3 件](../../research/cobweb/figures/intervention.svg)
 
-把 [cobweb.py](../examples/cobweb.py) 复制到仓库根目录，命名为 `farm.py`。在 `compare` 末尾将 `[(1, 2), (1, 1), (3, 2)]` 换成 `[(2, 1)]`，表示单价每涨 1 就多生产 2 件。在已选装 esey 的环境中运行 `python farm.py`，Windows 下加 `python tools/limited_run.py` 前缀。
+把 [cobweb.py](../examples/cobweb.py) 复制到仓库根目录，命名为 `farm.py`。在 `compare` 末尾将 `[(1, 2), (1, 1), (3, 2)]` 换成 `[(2, 1)]`，表示单价每涨 1 就多生产 2 件。在已选装 esey 的环境中运行 `python farm.py`。
 
 看「第三轮交货」，交货量从 **31,744 变成 31,748**。首行「第十期价格」来自另一组固定对照，保持不变。[逐笔核对开工与交货](../../research/cobweb/SUMMARY.md#生产者真的看了成交价吗)
 
@@ -176,6 +179,6 @@ with TemporaryDirectory() as folder:
 - 默认 `runtime="hot"`。原生方式把策略放到可读的 Python 文件，`x.run(100, runtime="compiled")` 默认构建 Release，需要 Debug 时写 `x.run(100, runtime="compiled", debug=True)`。按报错文件、函数、行列和原因修复。运行错误再查轮次和阶段。两端的 Python 写法覆盖范围有差异，构建失败直接报错。可从 [ESE 编译范围](../../ese/docs/design/compiler/compiler.md#首版自动转译范围) 和已验证的蛛网写法开始。
 - 原生策略需要精确的家庭人口或可用人数时，请用 `@x.decide(entity=…)` 指定家庭。当前原生主体视图未提供人口，按标签分组读取这些字段请用热替换。原生税率赋值支持常量或常量整数对，每个程序各支持一个定价函数和一个定息函数。
 - 两端都可在 `@x.ese` 内用 `ese.pause()` 暂停，查看 `x.world` 后用 `x.resume()` 原地继续。恢复前校验失败可在原处修正。控制函数还可用 `ese.save(path)` 另存或 `ese.stop()` 终止，见[控制时点和权限](syntax.md#暂停检查与继续)。
-- 两端可用 `Experiment.from_snapshot(path, roster=w.roster())` 另开分支，按相同顺序重新挂载策略，`run(n)` 中沿用档内种子与噪声。详见[逐项验证记录](PLAN.md#p7-独立验收)。
+- 两端可用 `Experiment.from_snapshot(path, roster=w.roster())` 另开分支，按相同顺序重新挂载策略，`run(n)` 中沿用档内种子与噪声。详见[逐项验证记录](history/PLAN-P1-P7.md#验收记录)。
 
 在选装环境复跑框架测试可用 `python tools/limited_run.py uv run --locked --extra esey python -m pytest -q esey/tests`。

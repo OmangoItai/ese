@@ -288,7 +288,7 @@ s₀ + x = m + d + s₁ + u
 
 [研究目录](../README.md) · [安装环境](../../ese/docs/quickstart.md#准备环境) · [完整复算程序](reproduce.py)
 
-- [小型声明](../../ese/ese/loader/small.py)与[其余三套声明](../../ese/ese/loader/societies.py)给出参数、单位、选取理由及基准排程。[模板规格](../../ese/docs/design/loader/loader-templates.md)保留独立核算预期。对照见[小型核算](../../ese/driver/test_loader_small.py)、[三套分商品账](../../ese/driver/test_loader_society_balances.py)和[单条件对照](../../ese/driver/test_loader_societies.py)。
+- [小型声明](../../ese/ese/loader/small.py)与[其余三套声明](../../ese/ese/loader/societies.py)给出参数、单位、选取理由及基准排程。[模板规格](../../ese/docs/design/loader/loader-templates.md)保留独立核算预期。对照见[小型核算](../../ese/tests/loader/test_loader_small.py)、[三套分商品账](../../ese/tests/loader/test_loader_society_balances.py)和[单条件对照](../../ese/tests/loader/test_loader_societies.py)。
 - [产业分析程序](../../ese/ese/loader/analysis.py)读取 `build()` 后的 `generated` 数据。期初现金用 `money`，单价用 `initial_mi`，期间金额用 `totals`，产品与系数用 `paths`。文首图中的户均金额按六批总额除以 6 和户数。第 6 轮缺口来自 `industry.inventory`，存储整数按精度 2 除以 100。产业图由 [绘图程序](../../ese/ese/loader/network.py)原样输出。
 - 预览的 `estimated` 指标应保留样本数、种子和区间，不能作为确定的库存或人口。缺项留空，未启用的检查单列。本文没有使用估算值。排程不写入初始世界文件，所以只变排程的对照与基准的世界指纹相同。复算须连同模板版本和覆盖参数一起保留。
 

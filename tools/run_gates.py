@@ -22,12 +22,19 @@ def pytest_sessionfinish(session, exitstatus):
     Path(os.environ["ESE_PYTEST_NODES"]).write_text(json.dumps(nodes), encoding="utf-8")
 
 
+def _pytest_environment(**overrides):
+    # 个人的 -k、-m 和 --ignore 等选项不能缩小整批门禁的收集与实跑范围。
+    env = dict(os.environ, **overrides)
+    env.pop("PYTEST_ADDOPTS", None)
+    return env
+
+
 def _pytest_group(root, index, paths):
     tmp = root / str(index)
     tmp.mkdir()
     nodes = tmp / "nodes.json"
-    env = dict(os.environ, TEMP=str(tmp), TMP=str(tmp), TMPDIR=str(tmp),
-               ESE_PYTEST_NODES=str(nodes), PYTHONUNBUFFERED="1", PYTHONUTF8="1")
+    env = _pytest_environment(TEMP=str(tmp), TMP=str(tmp), TMPDIR=str(tmp),
+                             ESE_PYTEST_NODES=str(nodes), PYTHONUNBUFFERED="1", PYTHONUTF8="1")
     command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider",
                "-p", "tools.run_gates", "--basetemp", str(tmp / "p"),
                *(["-v"] if index else ["--collect-only", "-q"]), *paths]
@@ -49,7 +56,7 @@ def _pytest_group(root, index, paths):
 def _parallel_pytest():
     with TemporaryDirectory(prefix="eg") as directory:
         root = Path(directory)
-        planned = _pytest_group(root, 0, ["ese/driver/"])
+        planned = _pytest_group(root, 0, ["ese/tests/"])
         counts = Counter(node.partition("::")[0] for node in planned)
         if len(counts) < 2 or len(set(planned)) != len(planned):
             raise ValueError("pytest 全量收集出现重复节点或可分配模块不足")
@@ -57,10 +64,8 @@ def _parallel_pytest():
         def weight(path):
             # 每个需要编译的模块另计一次构建开销，保持模块级夹具和缓存留在同一组。
             name = Path(path).stem
-            builds = name.startswith(("test_c4", "test_native", "test_units")) or name in {
-                "test_interactive", "test_interchange", "test_compiler", "test_compiler_units",
-                "test_numeric", "test_extensions", "test_experiment",
-            }
+            builds = (Path(path).parent.name in {"native", "compiler"} or
+                      name.startswith("test_units") or name == "test_experiment")
             return counts[path] + (100 if builds else 0)
 
         groups, loads = [[], []], [0, 0]
@@ -96,7 +101,8 @@ def main():
         if result.returncode:
             return result.returncode
     if workers == "1":
-        return subprocess.run(["uv", "run", "--locked", "pytest", "ese/driver/", "-q"], cwd=ROOT).returncode
+        return subprocess.run(["uv", "run", "--locked", "pytest", "ese/tests/", "-q"],
+                              cwd=ROOT, env=_pytest_environment()).returncode
     try:
         _parallel_pytest()
     except subprocess.CalledProcessError as error:

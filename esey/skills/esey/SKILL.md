@@ -46,6 +46,7 @@ description: 用 esey 和 ESE Loader 编写、修改或核对 Python 经济实�
 | 目标 | 过滤条件 | 字段或断言 |
 |---|---|---|
 | [报价](../../examples/auction.py)与[预算](../../examples/budget.py) | 撮合前 `orders.goods(g).buys` | 记录候选价和弃单。按户合计 `Σ(quantity × max_price) ≤ 可花现金` |
+| [面包店定价](../../examples/bakery.py) | `trial(price, cost)` 分别汇总面包与面粉的实际交货 | 这家店无期初库存，只有面粉成本。利润 = 售价 × 售出面包量 − 单位成本 × 买入面粉量 |
 | 商品成交 | `report in r.reports`，`f in report.accepted`，`"due_at" in f` | `report.tick, f.quantity, f.price, f.tax, f.due_at`。无商品和双方 ID |
 | 借贷 / 雇佣 | `"due_at" not in f` 后按 `f.good_id` 分组 | `(f.quantity, f.price)` 按单位分别核对。`0` → (本金, 每轮利率)，另读 `f.duration`。`1` → (人数, 工资) |
 | 违约 | `d in report.defaults` | `d.debt_id, d.debtor_id, d.creditor_id, d.default_amount`。仅到期轮判定，补付不撤销。[`self.debts`](../../docs/syntax.md#主体状态查询) 在清算后、本轮新放贷前读取 |
@@ -240,7 +241,7 @@ with TemporaryDirectory() as tmp:
 
 | 条件 | 执行 |
 |---|---|
-| [仓库根目录](../../docs/quickstart.md#选装与运行) | 已选装用工作区 Python。需要时 `uv sync --locked --extra esey`，运行 `uv run --locked --extra esey python trial.py`。Windows 每条安装、运行、验证命令前加 `python tools/limited_run.py` |
+| [仓库根目录](../../docs/quickstart.md#选装与运行) | 已选装用工作区 Python。需要时 `uv sync --locked --extra esey`，运行 `uv run --locked --extra esey python trial.py`。仓库构建、测试和验证命令前加 `python tools/limited_run.py`。Linux 和 macOS 的监护待实机验证 |
 | [运行方式](../../docs/syntax.md#启动与运行配置) | 默认 `runtime="hot"`。[原生](../../docs/syntax.md#编译与诊断)用可读源码文件、`runtime="compiled"`，默认 Release。测性能单列 `r.build_seconds` |
 | [出错](../../docs/quickstart.md#定位失败与当前边界) | 保留原诊断。构建报文件、函数和行列，运行报轮次和阶段。编译失败不自动回退 |
 | 交付 | 结论与适用边界 + 分组数据及来源 + 可改位置 + 代码、种子、运行方式与命令。隔离临时目录，读完清理，保留原件 |

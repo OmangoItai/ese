@@ -5,7 +5,7 @@ import json
 import pytest
 from ese.compiler import CompileError
 
-from test_decisions import _empty, _experiment
+from esey_fixtures.decisions import _empty, _experiment
 
 
 @pytest.mark.parametrize("runtime", ["hot", "compiled"])

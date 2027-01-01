@@ -2,8 +2,8 @@
 from fractions import Fraction
 
 import pytest
-from ese.loader import World
-from esey import Experiment
+
+from esey_fixtures.bank import firms
 
 
 def _assert_readonly(row, field):
@@ -13,19 +13,6 @@ def _assert_readonly(row, field):
     with pytest.raises(AttributeError, match=rf"{field}.*只读"):
         delattr(row, field)
     assert getattr(row, field) == before
-
-
-def firms(cash, goods=(0,), inventory=None):
-    w = World(seed=42, precision=2, rate_precision=6, pay_period=1, tax_ratio=(0, 1),
-              initial_mi={f"G{i}": 1 for i in range(len(goods))})
-    w.bank(money=0, stock={})
-    w.government(money=0, stock={})
-    for i, delivery in enumerate(goods):
-        w.good(f"G{i}", delivery=delivery)
-    for i, money in enumerate(cash, 3):
-        w.enterprise(f"E{i}", products=[], stock=(inventory or {}).get(i, {}),
-                     money=money, wage=0, labels=["企业"])
-    return Experiment(w, mode="central")
 
 
 def test_policy_preserves_unmodified_fields_and_reduces_ratios():

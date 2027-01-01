@@ -69,7 +69,7 @@ x₂ = ( 70 d₁ + 375 d₂) / 302 =  50 码
 
 ## 5 复算与判定
 
-在仓库根目录[选装 esey](../../esey/docs/quickstart.md#选装与运行)。Windows 下按[进程树限额](../../tools/README.md#进程树限额)加监护前缀。第一条命令只用标准库，输出两行物量和三项排放。第二条命令运行完整对照，由[配套工具](report.py)在 `reports/leontief/` 下新建目录并打印路径。
+在仓库根目录[选装 esey](../../esey/docs/quickstart.md#选装与运行)。复验时按[进程树限额](../../tools/README.md#进程树限额)加监护前缀。第一条命令只用标准库，输出两行物量和三项排放。第二条命令运行完整对照，由[配套工具](report.py)在 `reports/leontief/` 下新建目录并打印路径。
 
 ```bash
 python -S -m research.leontief.theory

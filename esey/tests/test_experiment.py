@@ -7,6 +7,7 @@ import pytest
 from ese.loader import World
 
 from esey import Experiment, solve_industry
+from esey_fixtures.experiment import blank, world
 
 
 def test_y22_industry_reads_world_without_running_it(monkeypatch):
@@ -37,24 +38,8 @@ def test_y22_industry_preserves_missing_inputs_and_errors():
         solve_industry(w, **options, paths={2: 99})
 
 
-def world(*, delivery=0, overlap=False):
-    w = World(seed=42, precision=2, rate_precision=6, pay_period=1,
-              tax_ratio=(0, 1), initial_mi={"钢": 1})
-    w.bank(money=0, stock={})
-    w.government(money=0, stock={})
-    w.good("钢", delivery=delivery)
-    w.enterprise("卖方", products=[], stock={"钢": 100}, wage=0, money=0,
-                 labels=["工业", "钢厂"] + (["矿场"] if overlap else []))
-    w.enterprise("买方", products=[], stock={}, wage=0, money=1000, labels=["工业", "矿场"])
-    return w
-
-
 def clear(orders, ctx):
     orders.goods.match()
-
-
-def blank(orders, ctx):
-    pass
 
 
 def sell_once(x, qty, price=1):

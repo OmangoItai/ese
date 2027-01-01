@@ -40,7 +40,7 @@
 
 ## 复算方法
 
-按[准备环境](../../ese/docs/quickstart.md#准备环境)安装工具链并[选装 esey](../../esey/docs/quickstart.md#选装与运行)。在仓库根目录运行，指定一个尚不存在的输出目录。Windows 下逐条加 [`python tools/limited_run.py` 前缀](../../tools/README.md#进程树限额)。
+按[准备环境](../../ese/docs/quickstart.md#准备环境)安装工具链并[选装 esey](../../esey/docs/quickstart.md#选装与运行)。在仓库根目录运行，指定一个尚不存在的输出目录。仓库复验时逐条加 [`python tools/limited_run.py` 前缀](../../tools/README.md#进程树限额)。
 
 ```bash
 uv run --locked --extra esey python -m research.zi.zi --workers 2 --out reports/zi/example

@@ -11,3 +11,10 @@ description = "ESE kernel for economic simulation"
 [tool.maturin]
 features = ["pyo3/extension-module"]
 module-name = "ese_kernel"
+# 保留仓内 Cargo 验收，发行物不带 R6 示例和仅由 cfg(test) 引用的文件。
+exclude = [
+    "examples/r6/*.rs", "src/tests/*.rs", "src/runtime/allocations.rs",
+    "src/runtime/regression.rs", "src/runtime/tests.rs", "src/runtime/business/tests.rs",
+    "src/loader/continuous/tests.rs", "src/loader/plan/tests.rs",
+    "src/loader/reference.rs", "src/loader/mpfr.txt",
+]

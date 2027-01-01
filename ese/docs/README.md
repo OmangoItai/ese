@@ -16,4 +16,4 @@
 
 ![Python 驱动与原生程序共用内核，内核执行策略、更新账本并按需输出报告](images/zh-CN/architecture.svg)
 
-手册中的 Python 示例按篇执行，每篇都标明共用设置和文件输出。在仓库根目录运行 `uv run --locked python tools/check_docs.py --examples ese/docs/examples.md` 可单独验证一篇。省略文件名会运行所有示例，包含需要 Clang 和 llvm-ar 的编译例子。临时目录、工具依赖和完整验收方法见[工具说明](../../tools/README.md)。
+手册中的 Python 示例按篇执行，每篇都标明共用设置和文件输出。在仓库根目录运行 `uv run --locked python tools/check_docs.py --examples ese/docs/examples.md` 可单独验证一篇。省略文件名会运行全部基础示例，包含需要 Clang 和 llvm-ar 的编译例子。选装后用 `uv run --locked --extra esey python tools/check_docs.py --examples-esey` 验证双语首页、书店和 Skill，用 `python -B esey/verify.py` 在独立副本核对入门三段和教学程序。开发复验按[进程树限额](../../tools/README.md#进程树限额)加监护前缀。临时目录、工具依赖和完整验收方法见[工具说明](../../tools/README.md)。

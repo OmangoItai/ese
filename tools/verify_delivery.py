@@ -11,7 +11,33 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ("small", "agrarian", "industrial", "modern-industrial")
-DIAGRAMS = ("architecture", "compiler", "economy", "kernel", "loader", "queues", "tick")
+DIAGRAMS = ("architecture", "compiler", "economy", "kernel", "loader", "queues", "tick",
+            "stress-capacity", "stress-endurance", "stress-memory", "stress-runtime")
+SAMPLES = {"auction", "bakery", "budget", "cobweb", "expiry", "industry", "steel", "suppliers"}
+# A removed module disappears from pytest collection. Check its presence independently.
+TEST_MODULES = {
+    "ese/tests/compiler": "c6_direct compiler compiler_demand compiler_flow compiler_units extensions numeric",
+    "ese/tests/driver": (
+        "admission allocation business channels control control_protocol control_save delivery documentation "
+        "execution experiment global_information goods information information_noise intervals invariants "
+        "ledger liquidation macros_view market matching move_log nested_orders orders parallel plan pricing "
+        "public_api public_switch quotes resource_checks run_control runtime_outputs scopes snapshot sorting "
+        "subject_plan switching tick tick_compatibility units units_callbacks units_runtime world"
+    ),
+    "ese/tests/loader": (
+        "loader loader_analysis loader_analysis_records loader_cashflow loader_configuration loader_generation "
+        "loader_industry loader_industry_checks loader_offline loader_plan loader_preview loader_roster loader_rules "
+        "loader_small loader_societies loader_society_balances loader_solver loader_static_diagnostics "
+        "loader_template_streams loader_templates"
+    ),
+    "ese/tests/native": (
+        "c4 c4_business c4_delivery c4_information c4_market c4_plans c4_recipe c4_rejections c4_switch c4_world "
+        "interactive interchange native native_information native_liquidation native_logs"
+    ),
+    "esey/tests": (
+        "bank branches compiled control_switch decisions experiment extensions_native market native_control outputs paused"
+    ),
+}
 STUDY_FIGURES = {
     "leontief": ("emissions",),
     "cobweb": ("amplitude", "cobweb", "intervention", "prices", "quantities"),
@@ -20,31 +46,47 @@ STUDY_FIGURES = {
 }
 REQUIRED = {
     ".gitignore", ".gitattributes", "pyproject.toml", "uv.lock", "README.md", "README.zh-CN.md",
+    "PERFORMANCE.md", "esey/docs/PLAN.md", "esey/verify.py", "esey/pyproject.toml",
+    "esey/docs/quickstart.md", "esey/docs/prototypes.md", "esey/docs/syntax.md", "esey/skills/esey/SKILL.md",
+    "ese/docs/design/history/PLAN-M0-C6.md", "ese/docs/design/history/PLAN-R6-R7.md",
+    "esey/docs/history/PLAN-P1-P7.md", "esey/docs/history/PLAN-P8-P12.md",
+    *(f"esey/examples/{name}.py" for name in SAMPLES),
+    *(f"{folder}/test_{name}.py" for folder, names in TEST_MODULES.items() for name in names.split()),
+    *(f"esey/tests/bench_{name}.py" for name in ("market", "native_market", "terminal")),
+    "ese/tests/__init__.py", "esey/tests/__init__.py",
+    *(f"esey/tests/esey_fixtures/{name}.py" for name in
+      ("__init__", "bank", "decisions", "experiment", "market", "outputs")),
+    *(f"ese/tests/ese_fixtures/{name}.py" for name in
+      ("__init__", "business", "information", "interactive", "interchange", "native", "worlds")),
+    *(f"tools/fixtures/{name}.py" for name in ("__init__", "business", "interchange")),
+    "tools/benchmarks/bench_control.py", "tools/benchmarks/r6/parallel_r6.py",
+    *(f"tools/benchmarks/r6/r6_{name}.py" for name in
+      ("batch", "build", "build_bounded", "compare", "esey", "esey_policy", "hot", "policy",
+       "report", "single", "watch")),
+    *(f"tools/tests/test_r6_{name}.py" for name in
+      ("compare", "esey_policy", "esey_target", "report", "single", "watch")),
     "AISTART.md", "headup.png", "esey/docs/esey.md", "ese/pyproject.toml", "ese/ese/__init__.py",
     "ese/kernel/pyproject.toml", "ese/kernel/Cargo.toml", "ese/kernel/Cargo.lock", "ese/kernel/src/lib.rs",
     "ese/kernel/src/loader/mpfr.txt", "ese/ese/native/Cargo.toml", "ese/ese/native/Cargo.lock",
     "ese/kernel/src/orders/storage.rs", "ese/kernel/src/bindings/subject.rs",
     "ese/kernel/src/units.rs", "ese/kernel/src/bindings/units.rs", "ese/ese/units.py", "ese/ese/readonly.py",
-    "ese/ese/native/src/actual.rs", "ese/docs/design/units.md", "tools/bench_units.py",
-    "ese/driver/test_units.py", "ese/driver/test_units_runtime.py", "ese/driver/test_units_callbacks.py",
+    "ese/ese/native/src/actual.rs", "ese/docs/design/units.md", "tools/benchmarks/bench_units.py",
     "ese/kernel/src/runtime/allocations.rs", "ese/kernel/src/runtime/regression.rs",
     "ese/kernel/src/runtime/business/pages.rs", "ese/kernel/src/runtime/business/wire.rs",
-    "ese/kernel/src/runtime/business/tests.rs", "ese/driver/failure_fixture.py", "ese/driver/test_runtime_outputs.py",
+    "ese/kernel/src/runtime/business/tests.rs", "ese/tests/ese_fixtures/failure_fixture.py",
     "ese/ese/native/src/input.rs", "ese/ese/native/src/generated.rs", "ese/ese/compiler/runtime.rs", "ese/ese/compiler/numeric.rs",
     "ese/ese/native/bridge.rs", "ese/ese/native/src/lib.rs", "ese/ese/compiler/adapter.py",
     "ese/ese/compiler/demand.py", "ese/ese/compiler/flow.py", "ese/ese/native/src/matches.rs",
-    "ese/driver/test_c6_direct.py", "ese/driver/test_compiler_demand.py", "ese/driver/test_compiler_flow.py",
-    "ese/driver/test_compiler_units.py", "tools/bench_compiler.py",
+    "tools/benchmarks/bench_compiler.py",
     "ese/ese/loader/__init__.py", "ese/ese/loader/small.py", "ese/ese/loader/societies.py",
-    "ese/driver/conftest.py", "ese/driver/market_fixture.py", "ese/driver/ese_driver.py", "ese/driver/tick_runner.py",
-    "ese/driver/test_interchange.py", "ese/driver/test_documentation.py", "ese/driver/test_execution.py", "ese/driver/test_market.py",
+    "ese/tests/conftest.py", "ese/tests/ese_fixtures/market_fixture.py", "ese/driver/ese_driver.py", "ese/driver/tick_runner.py",
     "esey/src/esey/__init__.py", "esey/src/esey/experiment.py", "esey/src/esey/compiled.py",
-    "esey/src/esey/results.py", "esey/tests/test_extensions_native.py", "tools/verify_research.py",
-    "tools/test_verify_research.py",
+    "esey/src/esey/results.py", "tools/verify_research.py",
+    "tools/tests/test_verify_research.py",
     "ese/docs/design/vectors/small-v9-t1.json", "ese/docs/design/vectors/market-v9-t1.json",
-    "tools/README.md", "tools/bench_loader.py", "tools/check_c4_parallel.py",
-    "tools/check_compiler_numeric.py", "tools/check_loader_math.py", "tools/gen_world.py",
-    "tools/check_output_modes.py", "tools/limited_run.py", "tools/test_limited_run.py",
+    "tools/README.md", "tools/benchmarks/bench_loader.py", "tools/checks/check_c4_parallel.py",
+    "tools/checks/check_compiler_numeric.py", "tools/checks/check_loader_math.py", "tools/checks/gen_world.py",
+    "tools/checks/check_output_modes.py", "tools/limited_run.py", "tools/tests/test_limited_run.py",
     "tools/run_gates.py", "tools/check_docs.py", "tools/verify_delivery.py",
     "ese/docs/design/README.md", "ese/docs/design/interfaces.md", "ese/docs/design/ACCEPTANCE.md",
     "ese/docs/design/python-policy.md", "ese/docs/design/kernel/kernel.md", "ese/docs/design/kernel/encoding.md",
@@ -95,6 +137,9 @@ def export_index(root, dest):
         names.add(path.decode("utf-8"))
     if missing := REQUIRED - names:
         raise ValueError("Missing from Git index: " + ", ".join(sorted(missing)))
+    samples = {name for name in names if name.startswith("esey/examples/") and name.endswith(".py")}
+    if extra := samples - REQUIRED:
+        raise ValueError("Unlisted examples: " + ", ".join(sorted(extra)))
     if any(dest.iterdir()):
         raise ValueError("Export destination must be empty")
     subprocess.run(["git", "checkout-index", "--all", f"--prefix={dest.as_posix()}/"],
@@ -117,7 +162,7 @@ def export_index(root, dest):
 def environment(root):
     env = os.environ.copy()
     for key in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_PROJECT", "PYTHONHOME",
-                "PYTHONPATH", "PYTHONOPTIMIZE", "PYO3_PYTHON", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR",
+                "PYTHONPATH", "PYTHONOPTIMIZE", "PYTEST_ADDOPTS", "PYO3_PYTHON", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR",
                 "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
         env.pop(key, None)
     env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
@@ -132,7 +177,7 @@ def verify(work, env, inventory_only):
         subprocess.run(args, cwd=work, env=env, check=True)
 
     # The copied validator only needs the standard library.
-    run(sys.executable, "-I", "tools/check_docs.py", "--links")
+    run(sys.executable, "-I", "tools/check_docs.py", "--links", "--clean-export")
     if inventory_only:
         return
     python = ("uv", "run", "--locked", "python")
@@ -167,9 +212,9 @@ for module, location in (
     # 原生宿主复用内核模块，只需补测宿主自己的审批专项。
     run(*release, "ese/ese/native/Cargo.toml", "native_admit_100k",
         "--", "--ignored", "--nocapture", "--test-threads=1")
-    run(*python, "ese/driver/test_market.py")
-    run(*python, "ese/driver/test_execution.py")
-    run(*python, "tools/check_output_modes.py")
+    run(*python, "ese/tests/driver/test_market.py")
+    run(*python, "ese/tests/driver/test_execution.py")
+    run(*python, "tools/checks/check_output_modes.py")
     run(*python, "tools/check_docs.py", "--examples")
     run(*python, "research/loader/reproduce.py")
     run(*python, "research/loader/reproduce.py", "--write", "--html")
@@ -185,8 +230,11 @@ def main():
     args = parser.parse_args()
     with TemporaryDirectory(prefix="ese-delivery-") as directory:
         work = Path(directory).resolve()
+        index = manifest(ROOT)
         before = export_index(ROOT, work)
         verify(work, environment(ROOT), args.inventory_only)
+        if manifest(ROOT) != index:
+            raise ValueError("Git index changed during verification")
         changed = [name for name, digest in before.items()
                    if not (work / name).is_file() or fingerprint(work / name) != digest]
         if changed:

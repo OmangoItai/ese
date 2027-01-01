@@ -17,9 +17,11 @@
 | 编译策略、原生依赖与运行方式 | [编译层](ese/docs/design/compiler/compiler.md) · [编译验收](ese/docs/design/compiler/compiler-acceptance.md) |
 | 复核研究 | [成果与复算](research/README.md) · [M8 数据来源](research/loader/README.md#6-数据来源与复算) |
 
-路径与命令均以仓库根目录为准。[共享工作区](pyproject.toml)管理开发依赖和唯一的 `uv.lock`。[ESE 产品](ese/pyproject.toml)声明 Python 包和内核依赖，可单独运行。`esey/` 存放框架设计。双语首页、`research/` 和 `tools/` 仍在根目录。
+路径与命令均以仓库根目录为准。[共享工作区](pyproject.toml)管理开发依赖和唯一的 `uv.lock`。[ESE 产品](ese/pyproject.toml)声明 Python 包和内核依赖，可单独运行。[esey 框架](esey/src/esey/)通过公开接口使用同版 ESE。双语首页、`research/` 和 `tools/` 位于根目录。
 
-`ese/kernel/src` 提供 Rust 内核、Loader 和绑定。`ese/driver` 提供 Python 热替换、实验、夹具和验收。`ese/ese/loader` 管理声明与经济分析，`ese/ese/compiler` 生成工程，`ese/ese/native` 连接同一内核。按影响同步各层、测试、手册和引用。可按批次查表，例如 `rg '^\| 14b \|' ese/docs/design/ACCEPTANCE.md`。
+`ese/kernel/src` 提供 Rust 内核、Loader 和绑定。`ese/driver` 提供 Python 热替换和实验驱动。`ese/ese/loader` 管理声明与经济分析，`ese/ese/compiler` 生成工程，`ese/ese/native` 连接同一内核。按影响同步各层、测试、手册和引用。可按批次查表，例如 `rg '^\| 14b \|' ese/docs/design/ACCEPTANCE.md`。
+
+[ESE 测试](ese/tests/)按驱动、Loader、编译器和原生运行分组。[框架测试](esey/tests/)和[工具测试](tools/tests/)单独维护。测试间通过各自的夹具包复用构造与策略，工具共用的无 pytest 依赖部分放在 [tools/fixtures](tools/fixtures/)。
 
 ### 联合开发
 
@@ -27,7 +29,7 @@
 2. **区分依赖和协作。** 若只需等待另一产品已安排的交付，直接引用其验收项，无需另开重复任务。前置条件未满足时，依赖方注明等待对象，继续推进不受影响的工作。发现接口缺口时先核对授权范围，引用对方任务不代表获准修改对方产品。
 3. **交接与验收。** 各方在自己的 PLAN 记录本方结果、版本和证据。依赖方核对后解除等待。主责方负责联合验证，只在主责 PLAN 记录最终结论。若接口或版本变化影响已有结论，标明受影响项并复验。
 
-例如，ESE 的 [R6.1 整体压测](ese/docs/PLAN.md#r6-整体压力测试与最终验收)等待 esey 完工并通过独立验收。esey 可用自己的样例验收，无需等待 R6、首页改版或正式研究迁移。
+例如，[esey P13](esey/docs/PLAN.md#p13-发布前仓库整理协作)用框架自带样例验收，再把测试清单和结果交给 [ESE R8](ese/docs/PLAN.md#r8-发布前仓库整理)联合核对。
 
 ## 2 协作约定
 
@@ -70,7 +72,7 @@
 
 **完整独立验收。** 确认 Git 索引与交付内容一致后，按[干净副本流程](tools/README.md#从-git-索引独立验收)重建。副本覆盖的门禁、示例和复算无需在工作树重复跑，只补未覆盖的专项。
 
-常规构建、测试和验证期间，系统可用物理内存不得低于 500 MB（500,000,000 字节）。Windows 下给[检查命令](tools/README.md#平时检查)加 `python tools/limited_run.py` 前缀。启动前和运行中监测全机可用物理内存，达到保留线或采样失败即停止，未覆盖的用例记为待验收。
+常规构建、测试和验证期间，系统可用物理内存须高于 500 MB（500,000,000 字节）。Windows、macOS、Linux 下给[检查命令](tools/README.md#平时检查)加 `python tools/limited_run.py` 前缀。启动前、运行中每 50 ms 和退出时采样，达到保留线、采样失败或无法隔离进程树即停止，未覆盖的用例记为待验收。
 
 按[进程树限额](tools/README.md#进程树限额)提前划分独立任务并隔离写入目录。根据可用内存和下一组预计峰值，逐组增加并行任务，余量不足时等待，任务结束后继续补入。共享可写环境、生成工程或有前后依赖的任务按顺序运行。并行回归结束时核对用例清单，避免漏跑或重复。
 

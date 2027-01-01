@@ -4,7 +4,7 @@ from types import MappingProxyType
 import pytest
 
 from esey import Experiment, compiled
-from test_experiment import blank, world
+from esey_fixtures.experiment import blank, world
 
 
 def test_y23_run_options():

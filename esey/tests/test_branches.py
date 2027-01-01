@@ -4,8 +4,8 @@ import json
 import pytest
 
 from esey import Experiment
-from test_experiment import world, blank
-from test_outputs import trade
+from esey_fixtures.experiment import blank, world
+from esey_fixtures.outputs import trade
 
 
 def test_y10_both_directions_and_end_of_tick(tmp_path):

@@ -9,6 +9,13 @@ from ese.loader import World
 from esey import Experiment
 from esey.results import Segment
 
+# verify.py 以 python -I 直接运行本文件，此时没有 pytest 的测试搜索路径。
+if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from esey_fixtures.outputs import trade
+
 
 def experiment(total, pause):
     w = World(seed=42, precision=2, rate_precision=6, pay_period=1,
@@ -27,20 +34,6 @@ def experiment(total, pause):
             if ctx.tick > 1 and ctx.tick % 10 == 1:
                 ese.pause()
     return x
-
-
-def trade(x):
-    @x.decide(entity=3)
-    def sell(self, ctx):
-        self.sell(2, 1, price=1)
-
-    @x.decide(entity=4)
-    def buy(self, ctx):
-        self.buy(2, 1, price=1)
-
-    @x.market
-    def clear(orders, ctx):
-        orders.goods.match()
 
 
 def check(folder, total, pause, memory, runtime="hot"):
@@ -149,7 +142,7 @@ def test_y11_reports_across_pauses_and_snapshot(tmp_path, runtime):
 
 @pytest.mark.parametrize("runtime", ["hot", "compiled"])
 def test_y12_recorded_defaults_are_per_tick(tmp_path, runtime):
-    from test_bank import firms
+    from esey_fixtures.bank import firms
 
     x = firms([100, 0])
 

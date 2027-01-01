@@ -1,4 +1,4 @@
-//! Expected binary64 encodings produced by tools/check_loader_math.py.
+//! Expected binary64 encodings produced by tools/checks/check_loader_math.py.
 use super::continuous;
 
 #[test]

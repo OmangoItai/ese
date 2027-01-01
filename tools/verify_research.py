@@ -180,6 +180,7 @@ print(version("ese"), version("esey"), version("ese-kernel"))
     for name in TABLES:
         target = out / name
         options = ("--workers", str(workers)) if name == "zi" else ()
+        # POSIX 直接沿用外层 limited_run 的进程组，避免新会话脱离整批监护。
         monitor = (python, "-B", "tools/limited_run.py") if os.name == "nt" else ()
         start = perf_counter()
         run(*monitor, python, "-B", "-u", "-m", f"research.{name}.{name}", "--out", target, *options)

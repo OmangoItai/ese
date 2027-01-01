@@ -247,7 +247,7 @@ Windows 11 · Core i5-12600KF · 16 GiB 内存
 [压测方案](ese/docs/PLAN.md#r61-压测方案与验收标准)设 5 万、50 万、500 万主体三档，本次实测后两档。每个主体每轮挂 **5 单**，商品买卖、资金借贷各两单，再加一单求职或招聘。企业每轮还要生产。
 
 - **编译运行**　将[手写的 Rust 策略](ese/kernel/examples/r6/strategy.rs)编译成原生程序，直接调用 ese 内核。
-- **直接运行**　通过 esey 执行 [Python 策略](tools/r6_esey_policy.py)，无需预先编译策略。
+- **直接运行**　通过 esey 执行 [Python 策略](tools/benchmarks/r6/r6_esey_policy.py)，无需预先编译策略。
 
 ### 5.2 50 万主体 · 编译运行（手写 Rust）
 
@@ -514,7 +514,7 @@ Windows 11 · Core i5-12600KF · 16 GiB RAM
 The [benchmark plan](ese/docs/PLAN.md#r61-压测方案与验收标准) specifies 50,000, 500,000 and 5 million participants. The tests below cover the two larger sizes. Every participant places **five orders per step** to buy and sell goods, borrow and lend money, and offer labor or hire workers. Firms also produce goods.
 
 - **Native Rust** uses a [handwritten Rust policy](ese/kernel/examples/r6/strategy.rs) compiled into a program that calls the ese kernel directly.
-- **Python** runs a [Python policy](tools/r6_esey_policy.py) through esey without compiling the policy first.
+- **Python** runs a [Python policy](tools/benchmarks/r6/r6_esey_policy.py) through esey without compiling the policy first.
 
 ### 5.2 500,000 participants · Native Rust
 

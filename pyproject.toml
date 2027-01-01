@@ -33,5 +33,6 @@ members = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["ese/driver"]
-pythonpath = ["ese/driver", "."]
+testpaths = ["ese/tests"]
+pythonpath = [".", "ese/tests", "esey/tests"]
+addopts = "--import-mode=importlib"

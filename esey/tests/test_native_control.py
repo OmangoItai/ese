@@ -11,7 +11,7 @@ import pytest
 from driver.native_control import NativeControl
 from ese.compiler import adapter
 from esey import Experiment
-from test_experiment import blank, world
+from esey_fixtures.experiment import blank, world
 
 
 def test_y10_y11_y14_two_pauses_and_branch(tmp_path):

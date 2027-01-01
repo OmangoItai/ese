@@ -30,7 +30,7 @@
 
 ## 在本地运行
 
-从仓库根目录[选装 esey](../esey/docs/quickstart.md#选装与运行)，按需选一条。Windows 下逐条加 [`python tools/limited_run.py` 前缀](../tools/README.md#进程树限额)。列昂惕夫静态求解，另三项编译并运行 Rust Release 策略，构建失败即停止。每次运行在 `reports/` 新建目录并打印路径。要自行指定位置，可追加 `--out` 和一个不存在的目录。
+从仓库根目录[选装 esey](../esey/docs/quickstart.md#选装与运行)，按需选一条。仓库复验时逐条加 [`python tools/limited_run.py` 前缀](../tools/README.md#进程树限额)。列昂惕夫静态求解，另三项编译并运行 Rust Release 策略，构建失败即停止。每次运行在 `reports/` 新建目录并打印路径。要自行指定位置，可追加 `--out` 和一个不存在的目录。
 
 ```bash
 uv run --locked --extra esey python -m research.cobweb.cobweb
@@ -54,7 +54,7 @@ uv run --locked --extra esey python -m research.scarf.scarf
 
 ### 用标准库独立复算
 
-在仓库根目录用 Python 3.12 运行。四条命令都无需启动 ESE。Windows 下同样加监护前缀。
+在仓库根目录用 Python 3.12 运行。四条命令都无需启动 ESE。复验时同样加监护前缀。
 
 ```bash
 python -S -m research.leontief.theory
@@ -94,7 +94,7 @@ python -S -m research.scarf.audit
 <details>
 <summary>展开可运行的书店对照实验</summary>
 
-把下方代码保存为仓库根目录的 `books.py`。选装 esey 后运行 `uv run --locked --extra esey python books.py`，Windows 下加 `python tools/limited_run.py` 前缀。本例用 Python 策略，世界和运行种子均为 42，税率为零。输出每行依次为成交、暂停时持有、最终实收。
+把下方代码保存为仓库根目录的 `books.py`。选装 esey 后运行 `uv run --locked --extra esey python books.py`。本例用 Python 策略，世界和运行种子均为 42，税率为零。输出每行依次为成交、暂停时持有、最终实收。
 
 ```python esey
 from pathlib import Path

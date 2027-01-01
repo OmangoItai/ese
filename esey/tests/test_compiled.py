@@ -8,8 +8,8 @@ import pytest
 from ese.compiler import CompileError
 from ese.loader import World
 from esey import Experiment
-from test_bank import firms as bank_experiment
-from test_decisions import _experiment as state_experiment
+from esey_fixtures.bank import firms as bank_experiment
+from esey_fixtures.decisions import _experiment as state_experiment
 
 
 def _world(*, precision=2, stock=1):
@@ -302,7 +302,7 @@ def test_native_mixed_matching_and_admission():
 
 @pytest.mark.parametrize("over", [False, True])
 def test_y07_native_custom_first_and_actual_balance(tmp_path, over):
-    from test_market import offers
+    from esey_fixtures.market import offers
 
     x = offers(expires=2)
 
@@ -357,7 +357,7 @@ def test_y07_native_custom_first_and_actual_balance(tmp_path, over):
 
 
 def test_native_remaining_is_readonly_and_cannot_escape():
-    from test_market import offers
+    from esey_fixtures.market import offers
 
     def change(goods, ctx):
         goods.sells[0].remaining = 0
@@ -391,7 +391,7 @@ def test_native_remaining_is_readonly_and_cannot_escape():
 
 @pytest.mark.parametrize("custom", [False, True])
 def test_y07_single_market_call(custom):
-    from test_market import offers
+    from esey_fixtures.market import offers
 
     x = offers()
 

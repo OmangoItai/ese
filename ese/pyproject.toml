@@ -17,4 +17,12 @@ ese-kernel = { workspace = true }
 module-root = ""
 module-name = ["ese", "driver", "kernel"]
 namespace = true
-source-exclude = ["**/target", "**/__pycache__", "**/*.pyc"]
+# source-exclude 同时约束源码包和 wheel。只排除已核对的独立测试模块和夹具。
+source-exclude = [
+    "**/target", "**/__pycache__", "**/*.pyc", "tests", "kernel/examples/r6",
+    "ese/native/src/control/boundary_tests.rs", "ese/native/src/edits/tests.rs",
+    "kernel/src/tests", "kernel/src/runtime/allocations.rs", "kernel/src/runtime/regression.rs",
+    "kernel/src/runtime/tests.rs", "kernel/src/runtime/business/tests.rs",
+    "kernel/src/loader/continuous/tests.rs", "kernel/src/loader/plan/tests.rs",
+    "kernel/src/loader/reference.rs", "kernel/src/loader/mpfr.txt",
+]

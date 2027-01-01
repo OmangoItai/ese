@@ -23,7 +23,7 @@
 
 #### Loader 验收记录
 
-- **M0 审计补验**。修复同一声明中产品与库存引用、配方输入与输出的首错漏报。两组最小反例原先只报出 2/4 和 4/10 处，现在完整报告且不发布结果。[静态诊断 3 项](../../../driver/test_loader_static_diagnostics.py)通过。修复后 Windows 与 Linux 各通过 165 项 Loader 测试，[跨平台文件与资源复测](PLAN-AUDIT.md#修复后双平台实测)见审计归档。
+- **M0 审计补验**。修复同一声明中产品与库存引用、配方输入与输出的首错漏报。两组最小反例原先只报出 2/4 和 4/10 处，现在完整报告且不发布结果。[静态诊断 3 项](../../../tests/loader/test_loader_static_diagnostics.py)通过。修复后 Windows 与 Linux 各通过 165 项 Loader 测试，[跨平台文件与资源复测](PLAN-AUDIT.md#修复后双平台实测)见审计归档。
 
 - **M0**（基于 1b0c350 的工作区，ese_kernel 0.2.0，世界 v9，FFI 与生成器 v1）。`uv run python tools/run_gates.py` 改前 Rust 86、Python 631 通过。改后在固定源码副本 `kernel/target/verify-M0` 运行同一命令，Rust 100、Python 760 通过，均另有 1 项 Rust 手动基准忽略。中途修正路径返回类型、现金查询、重复记录与别名保护，消除并行变更导致的两处导入顺序错误及 6 项控制用例与旧扩展不匹配。
   - `python -m pytest driver/test_loader.py driver/test_loader_plan.py driver/test_world.py driver/test_goods.py driver/test_business.py -q` 在 Windows 通过 193 项，Linux 前三文件 93 项通过。覆盖声明和失败原子性、数值边界、ID 与价格、百户三百人、构造与加载等价、恢复、预检阈值两侧及等值、文件损坏和源文件别名。Rust 专项另测写入故障与坏 DTO。
@@ -48,7 +48,7 @@
   - `test_loader_industry.py` 的两户三企钢厂测试模板在 seed 42 下通过投入产出平衡、生产来源、分时及首批到货前库存、产能和并发用工核对。该测试模板与官方参照世界分开验收。
 
 - **M3 小型社会**（8851318 加本批改动，ese_kernel 0.2.0、世界 v9、生成器 v1）。并行施工期间，按 `git archive 8851318` 加本批文件建立 `build/daily-8851318`，用 uv 独立重建，排除 M4–M8。根目录改前 `uv run python tools/run_gates.py` 通过 Rust 121、Python 1079。独立副本修改后同一命令通过 Rust 121、Python 1086，两次各另有 1 项 Rust 手动基准。共享工作区另验小型社会 7 项通过。
-  - [随附声明与参数依据](../../../ese/loader/small.py)、[手册示例](../../loader.md#小型社会)及[独立验收](../../../driver/test_loader_small.py)。Windows 11 和 Debian 12 分别执行 `python -m pytest driver -k test_loader -q` 和 `uv run --offline --frozen --no-sync pytest -q driver/test_loader*.py`，各 162 项通过，含小型社会 7 项。Windows 沙箱拒绝创建临时硬链接，使用本机临时目录复验。手册示例运行通过。
+  - [随附声明与参数依据](../../../ese/loader/small.py)、[手册示例](../../loader.md#小型社会)及[独立验收](../../../tests/loader/test_loader_small.py)。Windows 11 和 Debian 12 分别执行 `python -m pytest driver -k test_loader -q` 和 `uv run --offline --frozen --no-sync pytest -q driver/test_loader*.py`，各 162 项通过，含小型社会 7 项。Windows 沙箱拒绝创建临时硬链接，使用本机临时目录复验。手册示例运行通过。
   - `World.preset("small", version=1, seed=42, precision=2, rate_precision=6)` 正式建成 2 户 6 人、2 家企业，初始总现金 270，单周期产值 90、料款 30、工资 60、首笔工资 48。第 1–30 轮每条配方可开工 6 倍，峰值 6 人。小麦期初 12、产出和消耗各 72、期末 12，面包产出和最终使用各 36，期末无在途、无占用。供应来源、逐事件库存和产能均一致。单独推迟首批小麦至第 7 轮，第 6 轮缺 12 份，期间平衡仍成立。结论限于声明排程的资源可行性。
   - x86_64、Python 3.12.11、rustc 1.87.0 release。以下依次为构建、导出、加载、启动并执行一轮（ms）。`python tools/bench_loader.py --case small` 的 Windows 单次 1.024 / 3.448 / 3.210 / 1.142，Linux 7 次中位数 0.705 / 9.498 / 0.856 / 0.685。累计峰值增量为 Windows 966,656 / 1,462,272 B、Linux 未刷新进程峰值，上界 16,814,382 / 50,357,216 B。文件 671 / 4,472 B，SHA-256 为 `1fd7d68d25b3b31371601d5ff2df67c0449cc1789190d654ae0253031cfca1c5`。与 `--case fixed`、`--case generated`（Windows 块 10,000、Linux 块 1）共三份文件均跨平台逐字节一致。
   - 多批同时构建时 fixed 两平台 7 次中位数均有阶段比 M0 慢逾 15%。保持世界和参数，8851318 与 M3 使用同一 release 内核，逐对交换顺序各跑 20 个进程。Windows 两版分别为 7.786 / 8.507 / 23.609 / 17.975 和 8.378 / 9.704 / 28.078 / 19.616，累计峰值增量最大 7,995,392 / 15,323,136 B。加载慢 18.9%，两版加载代码相同，同进程按旧、新、新、旧反复加载同一文件各 50 次，中位数 18.571 → 20.007 ms，跨度 11.484–60.461 ms，指纹一致。负载波动下未复现稳定的 15% 以上差距。Linux 两版分别为 6.515 / 14.464 / 12.806 / 14.951 和 6.166 / 14.728 / 13.113 / 16.943，累计峰值增量最大 7,802,880 / 14,651,392 B。两平台均未突破 32,663,264 / 76,942,176 B。Linux generated 七组交替复测导出仍慢 33%，单独对已构建的相同世界交替导出各 20 次，墙钟中位数 9.844 → 9.944 ms、CPU 1.324 → 1.336 ms。文件和父目录刷新耗时波动，未改写入路径。
@@ -108,7 +108,7 @@
 
 ### 信息与业务验收记录
 
-- **14c、15c 和 §4.7 审计补验**。P0 只修改配方表时，旧在制任务曾按新配方入库，改变生产耗时还会重复发布在制记录。现按开工时记录完工、发布和恢复。[两代任务、旧档和损坏存档](../../../driver/test_c4_recipe.py)共 6 项通过，四组合均在第 4 轮按 2、15 分别入库。14e、C1 的版本与作用域恢复说明同步修订，见[差异与复审](PLAN-AUDIT.md#差异与复审)。
+- **14c、15c 和 §4.7 审计补验**。P0 只修改配方表时，旧在制任务曾按新配方入库，改变生产耗时还会重复发布在制记录。现按开工时记录完工、发布和恢复。[两代任务、旧档和损坏存档](../../../tests/native/test_c4_recipe.py)共 6 项通过，四组合均在第 4 轮按 2、15 分别入库。14e、C1 的版本与作用域恢复说明同步修订，见[差异与复审](PLAN-AUDIT.md#差异与复审)。
 
 - **15a 通过**（1b0c350 工作区，ese_kernel 0.2.0，世界 v9）。`uv run python tools/run_gates.py` 改前 Rust 118、Python 969，改后 Rust 118、Python 994 项通过，各有 1 项 Rust 手动基准忽略。Windows 沙箱内 uv 缓存写入受限，完整门禁在沙箱外执行。
   - `python -m pytest -q driver/test_information.py driver/test_business.py driver/test_snapshot.py driver/test_channels.py driver/test_parallel.py driver/test_public_switch.py driver/test_control_save.py driver/test_allocation.py driver/test_market.py` 通过 276 项，含新行情 23 项。旧回归把两笔数量 2、4 和单价 19、13 的成交均价定为 16，按数量加权修正为 15。原有行情消耗业务随机序号的断言同步改为只计实际裁员。违约存档保留窗口合计，逐笔事件仍不入档。
@@ -164,7 +164,7 @@ M4–M8 单独排期，不计入本轮 C4 和 AUDIT 的前置项。按技术依�
 ### M6 官方模板验收
 
 - 基于 8851318，ese_kernel 0.2.0、世界 v9、生成器 v1。使用 [M3 模板入口](../../../ese/loader/templates.py)和[三套声明与参数依据](../../../ese/loader/societies.py)，按[手册](../../loader.md#农业工业和现代工业社会)以版本 1、seed 42、precision 2、rate_precision 6 构建。并行门禁占用根目录的 `.pyd`，改在 `kernel/target/verify-M6` 的独立源码与 uv 环境运行 `uv run python tools/run_gates.py`。改前 Rust 121、Python 1,079 项通过，改后 Rust 121、Python 1,194 项通过，两次各跳过 1 项 Rust 手动基准。改后副本包含同步时的其他 Loader 批次，未混入并行编译层改动。
-- Windows 11、Debian 12 分别执行 `python -m pytest -q driver/test_loader*.py`（Windows 展开文件名），各 270 项通过。其中[独立核算](../../../driver/test_loader_society_balances.py)、[工程与对照](../../../driver/test_loader_societies.py)、产业及小型社会五个文件共 69 项。首次扩大到全部 Loader 测试时，并行 M7 的面包期末核算列和估计样本数断言还未同步，更新副本后通过。共享工作区再跑 Windows Loader 286 项通过。验过默认和锁定版本、中英文别名、三条预览路径、随机覆盖、块长、资源预警、导出加载、修改规模和精度。手册示例、名册往返、稻田首批全部停工和移除风电企业均实测通过。
+- Windows 11、Debian 12 分别执行 `python -m pytest -q driver/test_loader*.py`（Windows 展开文件名），各 270 项通过。其中[独立核算](../../../tests/loader/test_loader_society_balances.py)、[工程与对照](../../../tests/loader/test_loader_societies.py)、产业及小型社会五个文件共 69 项。首次扩大到全部 Loader 测试时，并行 M7 的面包期末核算列和估计样本数断言还未同步，更新副本后通过。共享工作区再跑 Windows Loader 286 项通过。验过默认和锁定版本、中英文别名、三条预览路径、随机覆盖、块长、资源预警、导出加载、修改规模和精度。手册示例、名册往返、稻田首批全部停工和移除风电企业均实测通过。
 - 正式生成记录对照六批独立预期，分商品平衡、投入来源、分时库存、产能、并发用工和首批到货前备料均通过。配方按批次限定来源，燃气和风力分别供应每周期 50,000 和 25,000 份电能包。风电减至 24 家后六批少 6,000 份产能，燃气不补缺。三项对照均只改首批排程，世界指纹不变。初测修正了对照断言，减产后恢复原产量仍会在后续开工时缺粮，延迟到货则在第 7 轮新增一次用工观察。未改世界或排程参数。
 
 | 模板 | 户 / 人 / 企 | 产业 / 商品 / 配方 | 周期产值 / 料款 / 工资 | 首笔应付 / 期初总现金 | 第 6 轮首次缺口 |
@@ -186,7 +186,7 @@ x86_64、rustc 1.87.0 release、Python 3.12.11。按稳定键运行 `python tool
 ### M7 通用经济分析验收
 
 - [分析接口与示例](../../loader.md#通用经济分析)覆盖模板、手工声明、加载和离线编辑。Windows 11、Python 3.12.11、ese_kernel 0.2.0、世界 v9、生成器 v1。固定副本 `build/M7-8851318` 从 8851318 建立，先跑原版再同步当时的 Loader 和全部 Loader 测试。两次 `uv run python tools/run_gates.py` 分别通过 Rust 121、Python 1079 和 Rust 121、Python 1208，均另忽略 1 项 Rust 手动基准。同步后 Windows 执行 `python -m pytest -q driver/test_loader*.py`（展开文件名），284 项通过。共享扩展首次重装受并行测试占用，已用 `uv sync --reinstall-package ese-kernel` 恢复。
-- [指标与图表](../../../driver/test_loader_analysis.py)和[正式记录核对](../../../driver/test_loader_analysis_records.py)在 Windows 和 Linux 各 10 项通过。首轮验收修正了面包行漏列和将抽样上限当作实抽数的测试断言。两端基准、延迟对照及抽样预览的 HTML 统一换行后文本相同，基准 SVG 逐字节一致。手册示例和本地浏览器显示已核对。
+- [指标与图表](../../../tests/loader/test_loader_analysis.py)和[正式记录核对](../../../tests/loader/test_loader_analysis_records.py)在 Windows 和 Linux 各 10 项通过。首轮验收修正了面包行漏列和将抽样上限当作实抽数的测试断言。两端基准、延迟对照及抽样预览的 HTML 统一换行后文本相同，基准 SVG 逐字节一致。手册示例和本地浏览器显示已核对。
 - 共享工作区另跑完整门禁，Rust 121 项通过、1 项忽略，Python 1227 项通过、2 项失败。并行修改期间 `driver/test_c4.py::test_admission_experiment` 的两组用例（分别覆盖两种内核模式）把 `regulate` 源码传给了 `admit` 替换入口。文件更新后按用例名复跑两组通过，M7 的 10 项也全部复跑通过。M7 验收以固定副本完整门禁为准。
 - `small@1`，种子 42，精度 2/6，统计期 [1, 31)。正式初始现金 270，计划用工峰值 6 人。小麦产出与中间消耗各 72 份，面包产出与最终使用各 36 份，按初始价计全期总产值、中间投入、最终使用依次为 540、180、360。首批小麦第 7 轮到货时，第 6 轮缺 12 份，期末差额仍为零。自建世界另核对联产候选、期内未完工和在途、缺项与零值、样本量和区间、稀疏 ID、预览前后正式文件一致。上述流量均来自排程。
 
