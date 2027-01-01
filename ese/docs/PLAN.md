@@ -187,6 +187,16 @@
 
 **实测与遗留**　原 `-s tools` 在无归档临时副本实跑 40 项，通过 34，跳过 6。`test_r6_single` 的 3 项、`test_r6_esey_target` 的 2 项和 `test_r6_watch` 的手动停止项依赖原环境或构建，单列为有条件待验。不能用这次结果宣称历史场可重放。
 
+#### R8.4 三平台内存监护
+
+- [ ] **统一开发工具入口。** [现有启动器](../../tools/limited_run.py)仅支持 Windows。保留 `python tools/limited_run.py <命令及参数>`，使 Windows、macOS、Linux 上的构建、测试和验收遵守同一[资源限额](../../AISTART.md#3-构建与验证)。双语首页只展示通用 uv 命令。ESE 和 esey 保持现有资源预警，日常运行不强制接入开发监护。
+
+1. **范围与步骤**　`tools/limited_run.py` 原位保留。共用采样时序、停止条件和退出状态处理，按平台实现全机可用物理内存读取和本次进程树的隔离、终止与回收。保留 Windows Job，分别记录 macOS、Linux 的统计口径和权限要求。同步开发入口、[工具手册](../../tools/README.md#进程树限额)及门禁调用说明。R6 历史压测的独立规则不变。
+2. **监护边界**　启动前、运行中每 50 ms 及退出时采样。可用量 ≤ 500,000,000 B、采样失败或无法建立进程树隔离时，拒绝启动或停止本次任务，非零退出，未覆盖项待验。正常结束透传子进程退出码，记录最低可用量和可取得的峰值，标明单位与缺测原因。
+3. **验收**　按上表将 `tools/test_limited_run.py` 迁至 `tools/tests/test_limited_run.py`，保留原用例，新增项另计。在三个系统分别执行 `python -B tools/limited_run.py python -B -m unittest discover -s tools/tests -p "test_limited_run.py" -v`。模拟可用量高于和低于保留线各 1 B、恰好触线，以及启动前、运行中、退出时的采样失败。用真实短时子孙进程验证正常退出、异常退出、触线后无遗留且不影响并行任务。各平台再用同一入口运行 `python -B tools/check_docs.py --links`，逐平台记录版本、结果与资源数据。禁止靠耗尽系统内存制造测试条件。
+
+**状态**　仅列入计划，三平台统一实现及验收均待办。实施前继续按现行规定监护。
+
 ### R8.5 开发文档归档
 
 - [ ] **缩短当前入口，保留可复核的规格与证据。** 依赖 R8.2、R8.4 的路径表，与 [P13.3](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)同步。使用手册仍由[使用文档](README.md)索引，愿景留在 [PRODUCT](PRODUCT.md)，规格与验收由[设计索引](design/README.md)和 [esey 设计总纲](../../esey/docs/esey.md)承接。

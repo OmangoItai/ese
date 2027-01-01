@@ -63,7 +63,7 @@ def make_bread(shop, orders, price, cost):
 
 下面的伪代码借鉴[保罗·科克肖特的经济计划方法](https://www.dcs.gla.ac.uk/~wpc/reports/plan_with_AIT.pdf)，先算需要多少面包，再看面粉够烤多少。
 
-```text
+```py
 def allocate(orders, plan, ctx):
     gi = ctx.gi  # 全局统计，含人口和库存
     need = gi.total("population")  # 每人需要 1 个面包
@@ -132,23 +132,35 @@ def bakery(shop, ctx):
 
 <a id="run-bakery-zh"></a>
 
-### 3.2 运行示例
+### 3.2 安装与运行
 
-[准备环境](ese/docs/quickstart.md#准备环境)需要 Python 3.12+、uv、Rust 和链接器。首次安装会构建引擎，之后改 Python 策略无需重新编译。在仓库根目录按系统选一条命令。
-
-**Windows**（含[内存保护](tools/README.md#进程树限额)）
-
-```powershell
-python tools/limited_run.py uv run --locked --extra esey python esey/examples/bakery.py
-```
-
-**macOS / Linux**
+先[安装 uv](https://docs.astral.sh/uv/getting-started/installation/)，已装可跳过。[备好 Python 3.12+ 和 Rust 工具链](ese/docs/quickstart.md#准备环境)后，在仓库根目录安装一次，内核会自动编译。
 
 ```bash
-uv run --locked --extra esey python esey/examples/bakery.py
+uv sync --locked --extra esey
 ```
 
-输出最后一行是 `最佳售价 7`。把 [bakery.py](esey/examples/bakery.py) 里的 `FLOUR_COST = 3` 改为 `FLOUR_COST = 1` 再跑。顾客的预算没变，**最佳售价降到 5 元，利润从 24 元升到 40 元**。
+在根目录新建 `example.py`，导入两个包。
+
+```python esey
+import ese
+import esey
+```
+
+[创建实验](esey/docs/quickstart.md#改一条规则) `exp` 后，任选一种方式运行 100 轮。
+
+| 运行方式 | 代码 | 适用场景 |
+|---|---|---|
+| 直接运行（Python） | `exp.run(100, runtime="hot")` | 修改和调试策略 |
+| 编译运行（Rust） | `exp.run(100, runtime="compiled")` | 自动编译策略，适合大规模实验 |
+
+两种方式的启动命令相同。`--no-sync` 复用已安装的环境。
+
+```bash
+uv run --no-sync example.py
+```
+
+把[面包店示例](esey/examples/bakery.py)另存为 `example.py`，将 `FLOUR_COST` 从 3 改为 1 再跑，**最佳售价从 7 元降到 5 元，利润从 24 元升到 40 元**。
 
 <a id="自己改一次农场的反应"></a>
 
@@ -318,7 +330,7 @@ Modeling a planned economy that distributes goods according to need takes more e
 
 This pseudocode borrows an idea from [Paul Cockshott’s work on economic planning](https://www.dcs.gla.ac.uk/~wpc/reports/plan_with_AIT.pdf). First work out how much bread people need, then check how much the available flour can make.
 
-```text
+```py
 def allocate(orders, plan, ctx):
     gi = ctx.gi  # Global statistics on population and stocks
     need = gi.total("population")  # One loaf per person
@@ -387,23 +399,35 @@ In the [complete example](esey/examples/bakery.py), the mill supplies flour and 
 
 <a id="run-bakery-en"></a>
 
-### 3.2 Running the example
+### 3.2 Install and run
 
-Install Python 3.12+, uv, Rust and a linker. Windows needs the MSVC C++ build tools and Windows SDK. The first run builds ese. Changes to this Python policy need no rebuild. Run the command for your platform from the repository root. [Setup guide](ese/docs/quickstart.md#准备环境)
-
-**Windows** (with the [memory guard](tools/README.md#进程树限额))
-
-```powershell
-python tools/limited_run.py uv run --locked --extra esey python esey/examples/bakery.py --en
-```
-
-**macOS / Linux**
+[Install uv](https://docs.astral.sh/uv/getting-started/installation/) if needed. [Set up Python 3.12+ and Rust](ese/docs/quickstart.md#准备环境), then run this once from the repository root. The kernel builds automatically.
 
 ```bash
-uv run --locked --extra esey python esey/examples/bakery.py --en
+uv sync --locked --extra esey
 ```
 
-`--en` selects the English names shown above. The last line reads `Best price: 7`. Change `FLOUR_COST = 3` to `FLOUR_COST = 1` in [bakery.py](esey/examples/bakery.py) and rerun. Customers have the same budgets. **The best price falls to 5 and profit rises from 24 to 40.**
+Create `example.py` in the repository root and import both packages.
+
+```python esey
+import ese
+import esey
+```
+
+After [setting up your experiment](esey/docs/quickstart.md#改一条规则) `exp`, choose a mode to run 100 ticks.
+
+| Mode | Code | When to use it |
+|---|---|---|
+| Direct (Python) | `exp.run(100, runtime="hot")` | Develop and debug policies |
+| Compiled (Rust) | `exp.run(100, runtime="compiled")` | Automatically compile policies to native code for large experiments |
+
+Both modes use the same command. `--no-sync` reuses the installed environment.
+
+```bash
+uv run --no-sync example.py
+```
+
+Save the [bakery example](esey/examples/bakery.py) as `example.py`. Add `--en` for English output. Change `FLOUR_COST` from 3 to 1 and rerun. **The best price falls from 7 to 5 and profit rises from 24 to 40.**
 
 <a id="change-the-farms-response"></a>
 
