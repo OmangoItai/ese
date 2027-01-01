@@ -1,6 +1,7 @@
 [project]
 name = "ese-workspace"
 version = "0.0.0"
+license = "MIT"
 description = "ESE 与 esey 的共享开发工作区"
 requires-python = ">=3.12"
 dependencies = [

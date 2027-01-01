@@ -5,6 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "ese"
 version = "0.0.0"
+license = "MIT"
 description = "ESE — 经济模拟引擎"
 requires-python = ">=3.12"
 dependencies = ["ese-kernel"]

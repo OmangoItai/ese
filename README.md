@@ -315,6 +315,8 @@ Windows 11 · Core i5-12600KF · 16 GiB 内存
 
 [面包店运行命令](#run-bakery-zh) · [完整压测报告](PERFORMANCE.md) · [研究实验开销](research/EVALUATION.md) · [开发文档](AISTART.md)
 
+项目原创代码采用 [MIT 许可证](LICENSE)。第三方材料遵循各自的许可条款。
+
 </details>
 
 <details name="ese-language" open>
@@ -613,5 +615,7 @@ The process peaked at **9.63 GB**. After **39.2 seconds**, available system memo
 **Testing all three prices took about half a second.** Over seven launches of [bakery.py](esey/examples/bakery.py) on Windows with dependencies installed, the median time from Python startup to exit was 0.50 seconds. Initial setup and compilation are separate.
 
 [Run the bakery](#run-bakery-en) · [Full benchmark report](PERFORMANCE.md) · [Research runtimes](research/EVALUATION.md) · [Developer guide](AISTART.md)
+
+The project’s original code is licensed under the [MIT License](LICENSE). Third-party materials retain their own terms.
 
 </details>

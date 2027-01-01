@@ -5,6 +5,7 @@ build-backend = "maturin"
 [project]
 name = "ese-kernel"
 version = "0.2.0"
+license = "MIT"
 requires-python = ">=3.8"
 description = "ESE kernel for economic simulation"
 

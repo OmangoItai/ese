@@ -5,6 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "esey"
 version = "0.0.0"
+license = "MIT"
 description = "ESE 经济实验框架"
 requires-python = ">=3.12"
 dependencies = ["ese==0.0.0"]
