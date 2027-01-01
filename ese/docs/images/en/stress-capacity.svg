@@ -1,0 +1,17 @@
+<svg xml:lang="en" xmlns="http://www.w3.org/2000/svg" width="1120" height="184" viewBox="0 0 1120 184" role="img" aria-labelledby="title description" font-family="Inter, Segoe UI, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" style="font-variant-numeric:tabular-nums">
+<title id="title">Process memory for 5 million participants with a native Rust policy</title>
+<desc id="description">The process working set grew from 1.57 GB after loading to 3.67 GB before the first step, then peaked at 9.63 GB. The run stopped after 39.2 seconds, before the first step finished.</desc>
+<rect width="1120" height="184" fill="#FFFFFF"/>
+<text x="30" y="47" text-anchor="start" fill="#132E38" font-size="23" font-weight="500">After load</text>
+<rect x="198" y="27" width="740" height="24" rx="4" fill="#EFF3F6"/>
+<rect x="198" y="27" width="116.32" height="24" rx="4" fill="#91B7F9"/>
+<text x="1090" y="48" text-anchor="end" fill="#132E38" font-size="25" font-weight="700">1.57 GB</text>
+<text x="30" y="100" text-anchor="start" fill="#132E38" font-size="23" font-weight="500">Before step 1</text>
+<rect x="198" y="80" width="740" height="24" rx="4" fill="#EFF3F6"/>
+<rect x="198" y="80" width="271.4" height="24" rx="4" fill="#5286E9"/>
+<text x="1090" y="101" text-anchor="end" fill="#132E38" font-size="25" font-weight="700">3.67 GB</text>
+<text x="30" y="153" text-anchor="start" fill="#132E38" font-size="23" font-weight="600">Peak</text>
+<rect x="198" y="133" width="740" height="24" rx="4" fill="#EFF3F6"/>
+<rect x="198" y="133" width="712.63" height="24" rx="4" fill="#2655CE"/>
+<text x="1090" y="154" text-anchor="end" fill="#2655CE" font-size="25" font-weight="700">9.63 GB</text>
+</svg>

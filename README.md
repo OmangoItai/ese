@@ -1,371 +1,527 @@
-# ESE · Economic Simulation Engine · 经济模拟引擎
+# ese · Economic Simulation Engine · 经济模拟引擎
 
-<img align="right" width="98" src="headup.png" alt="大家好才是真的好">
+<p align="center">
+  <img src="headup.png" width="640" alt="Marx and Hayek shaking hands · 马克思和哈耶克握手">
+</p>
 
-**ESE is an engine for simulating economies.** Give households, firms, banks and governments rules to follow. ESE tracks each payment, shipment and production run.
+<h3 align="center">《<code>Decide</code> Is All You Need》</h3>
 
-[简体中文](README.zh-CN.md) · Detailed guides and research reports are in Chinese.
+<p align="center">
+  <strong>太伟大了！哈耶克和马克思胜利会师！</strong><br>
+  将革命进行到底，剩下的由市场自动调节——你只需要编写策略函数！
+</p>
+
+<p align="center">
+  <em>What a triumph! Hayek and Marx join forces!<br>
+  Carry the revolution through to the end and let the market sort out the rest. All you need to write are the decision rules!</em>
+</p>
 
 <details name="ese-language">
 <summary><kbd>简体中文</kbd></summary>
 
-**ESE 是专为经济模拟打造的引擎。** 你给家庭、企业、银行和政府写规则，ESE 追踪每笔钱、每批货和每次生产。
+**ese 是专为经济模拟打造的 Rust 引擎，支持市场经济和计划经济。** 你为家庭、企业、银行和政府编写策略函数，ese 执行交易和生产，逐笔记账。
 
-**钢厂今天订矿，后天能开工吗？** 用 Python 实验框架 **esey** [跑一次模拟](#esey-zh)。一轮代表一天，下面是实验 `x` 中的钢厂策略。
+ese 原生支持 Python 直接运行（可热替换）和 Rust 编译运行。[50 万主体压测](#speed-zh)中，手写 Rust 的速度约为 Python 直接运行的 **43 倍**。
 
-```python esey
-@x.decide(entity="钢厂")
-def plan(mill, ctx):
-    if ctx.tick == 1:
-        mill.borrow(2000, rate=0.01, duration=30)
-        mill.buy("铁矿石", 100, price=20)
-        mill.hire(5)
-        mill.produce("炼钢", 10).at(3)
+**esey 是一款基于 ese 的 Python 经济实验框架。** 用普通的 Python 函数写出顾客怎么买、企业怎么定价，就能模拟交易，比较不同定价下的销量和利润。
+
+## 一、策略函数
+
+> 资本只有一种生活本能，这就是增殖自身，获取剩余价值……<br>
+> ——卡尔·马克思，[《资本论》第一卷，第八章《工作日》](https://www.marxists.org/chinese/marx/capital/08.htm)
+
+### 1.1 资本主义：最大利润
+
+一家面包店每烤一个面包要用 3 元的面粉。只算面粉成本，卖 5 元、7 元还是 9 元最赚钱？
+
+没订单或卖了不赚钱，就不开工。面粉不够就补货，够了就按订单生产。
+
+```python
+def make_bread(shop, orders, price, cost):
+    if not orders or price <= cost:
+        return
+    missing = orders - shop.stock["面粉"]
+    if missing > 0:
+        shop.buy("面粉", missing, price=cost)
+    else:
+        shop.produce("烤面包", orders)
 ```
 
-钢厂借钱买矿，招了 5 人，计划第 3 天炼 10 批钢。每人每天能炼 1 批。矿石第 3 天到，第 4 天就有 **5 份钢**。晚到一天，错过唯一一次开工，产量就是 **0**。
+10 位顾客各想买一个面包。4 人预算 5 元，4 人预算 7 元，2 人预算 9 元。只要买得起就下单。
 
-**[research · 看研究结果](#research-zh)**　·　**[esey · 试跑这家钢厂](#esey-zh)**　·　**[ESE · 看引擎架构](#ese-zh)**
+| 单价 | 售出 | 收入 | 面粉成本 | 利润 |
+|---:|---:|---:|---:|---:|
+| 5 元 | 10 个 | 50 元 | 30 元 | 20 元 |
+| **7 元** | **6 个** | **42 元** | **18 元** | **24 元** |
+| 9 元 | 2 个 | 18 元 | 6 元 | 12 元 |
+
+**从 5 元涨到 7 元，少卖 4 个，反而多赚 4 元。** [第三章](#esey-zh)把面粉成本降到 1 元，再算一次。
+
+### 1.2 共产主义：按需分配
+
+编写按需分配的计划经济模型，比写上面的市场定价策略更考验经济学和数学功底。
+
+下面的伪代码借鉴[保罗·科克肖特的经济计划方法](https://www.dcs.gla.ac.uk/~wpc/reports/plan_with_AIT.pdf)，先算需要多少面包，再看面粉够烤多少。
+
+```text
+def allocate(orders, plan, ctx):
+    gi = ctx.gi  # 全局统计，含人口和库存
+    need = gi.total("population")  # 每人需要 1 个面包
+    flour = gi.total("inventory", good_id=FLOUR)
+    loaves = min(need, flour)  # 一份面粉烤一个面包
+    plan.bake(loaves)
+    plan.distribute(loaves, per_person=1)
+```
+
+10 人需要 10 个面包。即使有 12 份面粉，也只烤 10 个，每人分 1 个，剩下 2 份面粉。
+
+| 本例 | 市场经济 | 计划经济 |
+|---|---|---|
+| 目标 | 利润最大化 | 每人一个 |
+| 生产 | 按订单烤 6 个 | 按计划烤 10 个 |
+| 单价 | 店主定价 7 元 | 计划定价 5 元 |
+| 得到面包的人 | 6 人 | **10 人** |
+| 面包店利润 | **24 元** | 20 元 |
+
+在 ese 里，你也可以[统一安排生产、分配、用工和信贷](esey/docs/syntax.md#自定义分配)。
+
+**哈耶克和马克思终于可以在同一个世界里做实验了。**
 
 <a id="三个经典模型的检验结果"></a>
 <a id="四个经典模型的检验结果"></a>
-
 <a id="research-zh"></a>
 
-## research 经济学实验
+## 二、ese 经济学可信度
 
-[四项研究](research/README.md)都给出假设、数据和原论文出处。无需安装引擎就能看图表，或[只用 Python 复核结果](research/README.md#用标准库独立复算)。
+ese 只是玩具吗？来看以下实验：
 
-| 问题 | 模拟结果 |
-|---|---|
-| [蛛网模型 · 丰收后，粮价会稳定吗？](research/cobweb/SUMMARY.md) | 农场看上期粮价决定种多少。反应从弱到强，价格波动分别缩小、持平、放大。30 笔成交的价格和数量都符合预测。 |
-| [列昂惕夫 · 只算家庭消费会漏掉多少排放？](research/leontief/SUMMARY.md) | 农场和工厂生产小麦和布，也要用掉一部分小麦和布。只算家庭买走的部分，60 克排放就会漏算 **26.5 克**。 |
-| [零智能拍卖 · 随机报价时，禁止亏本会怎样？](research/zi/SUMMARY.md) | 24 对拍卖中，成交量从 720 件降至 541 件。按四个市场平均，买卖双方的合计收益却从理论上限的 76.39% 升至 99.46%。 |
-| [Scarf · 价格会走向供需平衡吗？](research/scarf/SUMMARY.md) | 只报意向时，9 条价格路径都符合预测。改用自设规则拍卖，理论上应趋于平衡的 10 场中，只有 1 场的末五期比首五期更接近平衡。 |
+| 实验 | 模拟结果 | 验证的 ese 能力 |
+|---|---|---|
+| [蛛网定理](research/cobweb/SUMMARY.md)<br>Ezekiel（1938） | 复现价格波动缩小、持平和放大三种情形。**30 笔交易**的成交价和成交量与理论值的最大误差均为 **0**。 | 模拟价格波动 |
+| [投入产出与污染排放](research/leontief/SUMMARY.md)<br>Leontief（1970） | 按原表数据和独立解核对小麦、布和排放量等 **15 项**，差额均为 **0**。 | 核算投入产出与排放 |
+| [零智能双向拍卖](research/zi/SUMMARY.md)<br>Gode 与 Sunder（1993、1994） | 用 1994 年参数对照 1993 年表 2。允许亏本报价时，**4 个市场**的平均配置效率与原表一致（保留一位小数）。禁止时，最大偏差为 **1.36 个百分点**。 | 衡量市场配置效率 |
+| [Scarf 交换经济](research/scarf/SUMMARY.md)<br>Scarf（1960）<br>Anderson 等（2004） | **9 条**试探价格路径均符合预测。改用自设规则竞价，预期收敛的 10 场中，只有 **1 场**的末五期比首五期更接近均衡。 | 追踪价格偏离均衡的幅度 |
 
-[哪些结论与原论文一致，哪些条件变了？](research/README.md#四项经典实验复现到了哪一步) · [重跑实验](research/README.md#在本地运行)
+以上误差只适用于表中的模型和参数。[研究目录](research/README.md) · [复现条件与差异](research/README.md#四项经典实验复现到了哪一步) · [用 Python 核对数据](research/README.md#用标准库独立复算)
 
 <a id="esey-zh"></a>
 
-## esey 用 Python 做对照
+## 三、esey——快捷的ese框架
 
-[钢厂示例](esey/examples/steel.py)从同一起点跑两次，**只把矿石运输时间从 2 天改为 3 天**。看两行输出末尾，产量分别是 **5 和 0**。
+不想用一条条经济指令编写 ese 程序？试试 **esey**——*easy for ese*。当然，你也可以跳过 esey，直接手写 ese 的经济指令。
 
-[准备好 Python 3.12+、uv、Rust 和链接器](ese/docs/quickstart.md#准备环境)，在仓库根目录选一条运行。首次安装会构建引擎，之后改这个例子的 Python 策略无需重新编译。
+### 3.1 把策略交给面包店
 
-**Windows**（带[内存保护](tools/README.md#进程树限额)）
+每个售价各跑一场实验。`world` 里已经有面包店、面粉厂和 10 位顾客。用 `Experiment(world)` 创建一场实验，命名为 `exp`，再用 `@exp.decide` 指定面包店的决策函数。
+
+```python esey
+from esey import Experiment
+
+exp = Experiment(world)
+
+@exp.decide(entity="面包店")
+def bakery(shop, ctx):
+    bread = shop.stock["面包"]
+    if bread:
+        shop.sell("面包", bread, price=price)
+    else:
+        make_bread(shop, orders, price, cost)
+```
+
+[完整示例](esey/examples/bakery.py)里，面粉厂供货，顾客按预算下单。esey 读取实际交货量，用面包收入减去面粉支出，算出每个售价下的利润。
+
+<a id="run-bakery-zh"></a>
+
+### 3.2 运行示例
+
+[准备环境](ese/docs/quickstart.md#准备环境)需要 Python 3.12+、uv、Rust 和链接器。首次安装会构建引擎，之后改 Python 策略无需重新编译。在仓库根目录按系统选一条命令。
+
+**Windows**（含[内存保护](tools/README.md#进程树限额)）
 
 ```powershell
-python tools/limited_run.py uv run --locked --extra esey python esey/examples/steel.py
+python tools/limited_run.py uv run --locked --extra esey python esey/examples/bakery.py
 ```
 
 **macOS / Linux**
 
 ```bash
-uv run --locked --extra esey python esey/examples/steel.py
+uv run --locked --extra esey python esey/examples/bakery.py
 ```
 
-**试改一行。** 把 `steel.py` 里的 `mill.hire(5)` 改成 `mill.hire(10)` 再跑。产量变为 **10 和 0**。人手翻倍，只有按时到货的钢厂能多产。
+输出最后一行是 `最佳售价 7`。把 [bakery.py](esey/examples/bakery.py) 里的 `FLOUR_COST = 3` 改为 `FLOUR_COST = 1` 再跑。顾客的预算没变，**最佳售价降到 5 元，利润从 24 元升到 40 元**。
 
 <a id="自己改一次农场的反应"></a>
 
-<details>
-<summary>再试一次 · 粮价涨 2，农场下期多交多少粮？</summary>
-
-把上方命令里的 `steel.py` 换成 [cobweb.py](esey/examples/cobweb.py)。第一轮卖粮，第二轮看成交价决定种多少，第三轮交货。看「第三轮交货」的三行，差值依次是 **+1、+2、+3**。
-
-![首笔单价提高 2 后，三种生产规则让下一期交货分别增加 1、2、3 件，单价分别下降 1、2、3](research/cobweb/figures/intervention.svg)
-
-把脚本复制到仓库根目录，命名为 `farm.py`。在 `compare` 末尾将 `[(1, 2), (1, 1), (3, 2)]` 换成 `[(2, 1)]`，表示单价每涨 1 就多生产 2 件。把命令里的脚本路径换成 `farm.py` 再跑。
-
-第三轮交货从 **31,744 变成 31,748**。首行「第十期价格」来自另一组固定对照，保持不变。[逐笔查开工与交货](research/cobweb/SUMMARY.md#生产者真的看了成交价吗)
-
-</details>
-
-[写第一个实验](esey/docs/quickstart.md) · [策略语法](esey/docs/syntax.md) · [让 AI 帮你写](esey/skills/esey/SKILL.md)
+[esey 入门](esey/docs/quickstart.md) · [策略语法](esey/docs/syntax.md) · [农场生产策略](esey/docs/quickstart.md#自己改一次农场的反应) · [AI 编写实验指南](esey/skills/esey/SKILL.md)
 
 <a id="总体架构"></a>
-
 <a id="ese-zh"></a>
 
-## ESE 引擎架构
+## 四、ese 架构
 
-**只用引擎可以跳过 esey。** [从两轮面包交易开始](ese/docs/quickstart.md) · [使用手册](ese/docs/README.md) · [API 速查](ese/docs/api.md) · [设计规格](ese/docs/design/README.md)
+ese 可以独立使用，无需安装 esey。[快速开始](ese/docs/quickstart.md) · [使用手册](ese/docs/README.md) · [API](ese/docs/api.md) · [设计规格](ese/docs/design/README.md)
 
-Loader 按你的设置生成家庭和企业。策略决定谁想做什么，可以用 Python 直接运行，也能把支持的写法编译成原生程序。两种方式共用一个 [Rust 内核](ese/docs/design/kernel/kernel.md)，负责调度、校验和记账。
+| 核心机制 | ese 如何运行模拟 |
+|---|---|
+| 主体决策 | 每个家庭和企业根据自己的账本、库存和可见行情做决定。 |
+| 经济指令 | 策略发出买卖、借贷、雇佣、裁员或生产指令，内核检查资金、库存和人手是否足够。 |
+| 资源分配 | 可以让市场撮合订单，也可以按你写的规则直接分配。 |
+| 逐笔记账 | 分开记录在手和在途的钱与货，可逐笔核对收支和余额。 |
+| 时间调度 | 按约定时间处理生产完工、交货、发薪和还款。 |
+| 存档与分支 | 保存当前经济状态，从同一份存档换用不同策略继续模拟。 |
+| 策略运行 | 调试时直接运行 Python，在两轮之间更换策略。支持编译的策略也能转成 Rust 原生程序。 |
 
-![从世界和策略到对照实验。Loader 建立初始世界，Python 驱动和编译后的程序共用同一内核](ese/docs/images/zh-CN/architecture.svg)
+### 4.1 总体架构
 
-<details>
-<summary>内核模块 · 一笔买卖怎样记账？</summary>
+建模时，你定义经济中有哪些人、他们拥有什么、怎样行动。Loader 建立初始世界，策略决定各方的行动，Rust 内核执行并记账。每次实验可以从相同的初始世界出发。
 
-家庭花 20 买两份面包。第一轮政府收税 2，余款 18 和面包都在途中。第二轮面包店收到 18，家庭收到面包。[逐轮核账](ese/docs/quickstart.md#读账本)
+![ese 总体架构，世界声明经 Loader 装载，两种策略运行方式共用同一内核](ese/docs/images/zh-CN/architecture.svg)
 
-![付款、收税、交货与净货款到账](ese/docs/images/zh-CN/economy.svg)
+### 4.2 世界生成
 
-[内核](ese/docs/design/kernel/kernel.md)把挂单和实际执行分开。它检查交易条件，按交付日期登记钱和货，轮末发布行情和全局信息。
+[Loader](ese/docs/loader.md) 可以批量生成家庭和企业。一次声明 100 户，每户 3 人、存款 500 元，就得到 300 人、合计 5 万元存款。也可以从[四套社会模板](research/loader/README.md)开始。
 
-![内核中的策略接口、挂单、五类执行队列、账本、清算表、信息发布和存档](ese/docs/images/zh-CN/kernel.svg)
+![Loader 按批量声明生成家庭，核对人口和存款](ese/docs/images/zh-CN/loader.svg)
 
-</details>
+### 4.3 策略运行与编译
 
-<details>
-<summary>单轮调度与队列依赖 · 当天到的矿石能当天用吗？</summary>
+调试时，Python 驱动可以在两轮之间更换策略。需要原生程序时，[编译器](ese/docs/compiler.md)把支持的 Python 策略翻译为 Rust。两条路径使用同一套交易、生产和记账规则。
 
-能。[每轮](ese/docs/design/kernel/kernel-tick.md)先处理到期事项，再让各方决策。可以让市场撮合订单（`market`），也可以自行指定谁分到什么（`allocate`）。
+![Python 直接运行策略或将策略编译为原生程序，两条路径都调用 Rust 内核](ese/docs/images/zh-CN/compiler.svg)
 
-![单轮从到期处理、决策到市场撮合或指定分配，再到执行、交付和信息发布](ese/docs/images/zh-CN/tick.svg)
+### 4.4 Rust 内核
 
-借贷先于商品交易，交付和雇佣都先于开工。钢厂能用上当天到的矿石和新招的工人。[实际开工量](ese/docs/design/kernel/kernel-business.md#47-裁员生产与完工)取决于计划、原料和可用人手中最紧的一项。
+[内核](ese/docs/design/kernel/kernel.md)把挂单和执行分开。比如顾客想买 10 个面包，实际能买到多少，还取决于双方报价、库存和余额。内核校验交易，把成交、待交付的货物和款项分别登记。
 
-![借贷后执行商品交易和交付，借贷与裁员后可雇佣，交付与雇佣后才能开工](ese/docs/images/zh-CN/queues.svg)
+![内核的策略接口、调度、校验、挂单、五类执行队列、账本、清算表、信息和存档](ese/docs/images/zh-CN/kernel.svg)
 
-</details>
+### 4.5 单轮调度
 
-<details>
-<summary>世界生成与策略编译 · 怎样给同一个社会换一套规则？</summary>
+[每一轮](ese/docs/design/kernel/kernel-tick.md)，ese 先处理到期事项，再让各方决策。资源怎么分，由你选择。
 
-[Loader](ese/docs/loader.md) 可以一次生成 100 户家庭。每户 3 人、存款 500，合计 300 人、存款 5 万。也可以直接选用[四套社会模板](research/loader/README.md)。
+| 分配机制 | 市场经济 `market` | 计划经济 `allocate` |
+|---|---|---|
+| 主体 | 自主报价 | 申报供需 |
+| 分配 | 市场撮合订单 | 按计划调配 |
+| 生产 | 企业决定产量 | 计划指定产量 |
+| 价格 | 根据双方报价确定 | 计划指定单价 |
 
-![Loader 将家庭批量声明展开并核对总人口与存款](ese/docs/images/zh-CN/loader.svg)
+你可以在模拟途中[切换两种机制](ese/docs/design/kernel/kernel-tick.md#32-allocate-调度)，研究经济体制转型。
 
-Python 策略可以在两轮之间更换。对[支持编译的策略](ese/docs/compiler.md)，编译器生成 Rust 程序。还可以从[同一份存档](ese/docs/SPEC.md#中断另存与分支续跑)分别运行两套规则，比较后果。
+![单轮从处理到期事项、决策、市场撮合或指定分配，到执行、交付和信息发布](ese/docs/images/zh-CN/tick.svg)
 
-![Python 直接驱动内核，或经编译器生成 Rust 并构建原生程序](ese/docs/images/zh-CN/compiler.svg)
+### 4.6 执行队列
 
-</details>
+借贷先于商品交易，交货和招工都先于开工。因此，面包店可以用当天借到的钱买面粉，用当天送到的面粉开工。[实际生产量](ese/docs/design/kernel/kernel-business.md#47-裁员生产与完工)受计划、原料和人手共同限制。
 
-<a id="投入产出平衡工厂为什么还会缺钢"></a>
-<a id="运行钢材实验"></a>
+![借贷、裁员、商品交易、雇佣和生产开工五类指令的先后依赖](ese/docs/images/zh-CN/queues.svg)
 
-<details>
-<summary>只用 ESE · 期末库存够，为什么开工时还会缺钢？</summary>
+### 4.7 交易与交付
 
-换到[工业社会模板](research/loader/README.md#首批补货和开工数)，检查 100 家企业的生产计划。钢材第 6 轮到，刚好够用。第 7 轮到，第 6 轮就缺 750 份。两种计划的期末库存却都是 750 份。
+在[两轮记账示例](ese/docs/quickstart.md#读账本)里，家庭花 20 元买两份面包，税率 10%，运输耗时一轮。第一轮政府收税 2 元，剩余 18 元和面包都在途中。第二轮面包店收到 18 元，家庭收到面包。
 
-在已安装 ESE 的环境中运行 `python tools/check_docs.py --examples README.zh-CN.md`。Windows 加[内存保护](tools/README.md#进程树限额)前缀。输出依次是到货轮次、第 6 轮缺口、期末在手量。
+![家庭付款、政府收税、商家收款与家庭收货的逐笔记录](ese/docs/images/zh-CN/economy.svg)
 
-```python
-from fractions import Fraction
-from ese.loader import World
+## 五、性能测试
 
-def steel(arrival):
-    draft = World.preset("industrial", version=1, seed=42, precision=2,
-                         rate_precision=6, first_steel_arrival=arrival)
-    world = draft.build()
-    a = draft.analyze()
-    assert a.source == "generated" and a.fingerprint == world.fingerprint
-    good = next(i for i, row in a.input_output.items() if row.name == "钢材")
-    low = min(q for t, i, q in a.industry.inventory if t == 6 and i == good)
-    gap = Fraction(max(0, -low), 10**a.precision)
-    row = a.input_output[good]
-    assert row.balance_error == 0
-    return gap, row.on_hand
+这场 50 万主体的压测，就像[美国亚特兰大市近 50 万居民](https://www.census.gov/quickfacts/fact/table/atlantacitygeorgia/PST045218)和全市企业每天都发了疯似的生产、采购、借贷、还款——整套决策按每天一轮算，频率约为每月一轮的 **30 倍**。（理论上，你有多少内存条，就能模拟多大的经济世界）
 
-for arrival in (6, 7):
-    gap, closing = steel(arrival)
-    print(arrival, gap, closing)
-    assert (gap, closing) == ((0, 750) if arrival == 6 else (750, 750))
-```
+**416,667 户家庭和 83,333 家企业，每轮共挂 250 万单。** 用手写 Rust 策略连续跑 100 轮，平均每轮 8.29 秒，峰值内存 2.04 GB。
 
-```text
-6 0 750
-7 750 750
-```
+### 5.1 满载测试条件
 
-</details>
+Windows 11 · Core i5-12600KF · 16 GiB 内存
 
-## Performance 满载时要多久、占多少内存？
+[压测方案](ese/docs/PLAN.md#r61-压测方案与验收标准)设 5 万、50 万、500 万主体三档，本次实测后两档。每个主体每轮挂 **5 单**，商品买卖、资金借贷各两单，再加一单求职或招聘。企业每轮还要生产。
 
-Windows 11、i5-12600KF、16 GiB 内存。每户家庭、每家企业每轮各挂 5 单，企业还要生产。**50 万个参与者，每轮共挂 250 万单。**
+- **编译运行**　将[手写的 Rust 策略](ese/kernel/examples/r6/strategy.rs)编译成原生程序，直接调用 ese 内核。
+- **直接运行**　通过 esey 执行 [Python 策略](tools/r6_esey_policy.py)，无需预先编译策略。
 
-| 50 万参与者，同一版内核 | 前 5 轮总耗时 | 平均每轮结束时占用内存 |
-|---|---:|---:|
-| 手写 Rust 策略，直接调用 ESE | 40.5 秒 | 1.40 GB |
-| 用 esey 直接运行 Python 策略 | 28 分 53 秒 | 2.44 GB |
+### 5.2 50 万主体 · 编译运行（手写 Rust）
 
-[两场测试](ese/docs/PLAN.md#r61-定轮三场启动记录)有部分时间重叠。esey 运行时内存峰值为 **6.63 GB**。用 Rust 测 **500 万**参与者时，内存峰值达 **9.63 GB**，首轮因系统可用内存不足而中止。
+实测 100 轮，平均 **8.29 秒/轮**，峰值内存 **2.04 GB**。按此速度，3,650 轮约需 **8 小时 25 分钟**。
 
-优化内核后，[单独重测 50 万参与者](ese/docs/PLAN.md#r61-当前工作区-rust-单场)。手写 Rust 策略连续运行 **100 轮**，平均 **8.29 秒/轮**，内存峰值 **2.04 GB**。
+![前 100 轮实测与 3,650 轮估算，平均每轮 8.29 秒，稳定后轮末内存约 1.74 GB](ese/docs/images/zh-CN/stress-endurance.svg)
 
-[完整压测与内存曲线](PERFORMANCE.md) · [研究实验的实际开销](research/EVALUATION.md) · [参与开发](AISTART.md)
+另一次长期测试使用旧版内核，实际跑了 3,469 轮。对比最初和最后各 500 轮，平均物理内存增加 4 MB，平均私有提交量增加 91 MB。图中的虚线是估算值。
+
+![旧版编译运行 3,469 轮，首尾各 500 轮的平均物理内存增加 4 MB，平均私有提交量增加 91 MB。虚线估算至第 3,650 轮](ese/docs/images/zh-CN/stress-memory.svg)
+
+<a id="speed-zh"></a>
+
+### 5.3 50 万主体 · 手写 Rust 与 esey 直接运行 Python
+
+前 5 轮合计，手写 Rust 策略耗时 **40.5 秒**，esey 直接运行 Python 策略耗时 **28 分 53 秒**。两场使用同版内核，部分时段并行。
+
+平均每轮耗时分别为 8.10 秒和 346.68 秒，相差约 **43 倍**。这组压测没有测量同一份 Python 策略经 ese 编译后的加速比。
+
+![前 5 轮平均耗时，编译运行 8.10 秒，直接运行 346.68 秒。平均轮末内存分别为 1.40 GB 和 2.44 GB](ese/docs/images/zh-CN/stress-runtime.svg)
+
+### 5.4 500 万主体 · 编译运行（手写 Rust）
+
+进程峰值内存 **9.63 GB**。运行 **39.2 秒**后，系统可用内存低于 [500 MiB 保护线](ese/docs/PLAN.md#r61-定轮三场启动记录)，监护程序在首轮挂单时中止测试。
+
+![进程内存从载入世界后的 1.57 GB 增至首轮前的 3.67 GB，全程峰值 9.63 GB](ese/docs/images/zh-CN/stress-capacity.svg)
+
+### 5.5 面包店示例 · 10 位顾客
+
+**试完三个售价约需半秒。** 在已装好依赖的 Windows 环境中启动 [bakery.py](esey/examples/bakery.py) 7 次，从 Python 启动到进程退出，耗时中位数为 0.50 秒。首次安装和构建另计。
+
+[面包店运行命令](#run-bakery-zh) · [完整压测报告](PERFORMANCE.md) · [研究实验开销](research/EVALUATION.md) · [开发文档](AISTART.md)
 
 </details>
 
 <details name="ese-language" open>
 <summary><kbd>English</kbd></summary>
 
-**Can a steel mill start production two days after ordering ore?** [Run the experiment](#try-esey) with **esey**, the Python framework for ESE. Each step takes one simulated day. Here’s the mill’s policy in experiment `x`.
+**ese is a Rust engine for simulating market and planned economies.** You write decision functions for households, firms, banks and governments. ese executes trades, runs production and records every transaction.
 
-```python esey
-@x.decide(entity="钢厂")                       # Steel mill
-def plan(mill, ctx):
-    if ctx.tick == 1:
-        mill.borrow(2000, rate=0.01, duration=30)
-        mill.buy("铁矿石", 100, price=20)      # Iron ore
-        mill.hire(5)
-        mill.produce("炼钢", 10).at(3)         # Smelt 10 batches on day 3
+ese can run Python policies directly with hot swapping or compile them to Rust. In the [500,000-participant benchmark](#speed-en), handwritten Rust ran about **43× as fast** as direct Python.
+
+**esey is a Python framework for running economic experiments on ese.** Write ordinary Python functions to describe how customers buy and how firms set prices, then compare sales and profits at different prices.
+
+## 1. Decision functions
+
+> Capital has one single life impulse, the tendency to create value and surplus-value…<br>
+> — Karl Marx, [*Capital*, Volume I, Chapter 10, “The Working Day”](https://www.marxists.org/archive/marx/works/1867-c1/ch10.htm)
+
+### 1.1 Capitalism: Maximizing profit
+
+A bakery spends 3 on flour per loaf. Assume flour is the only cost. Which price earns the most profit — 5, 7 or 9?
+
+Skip production if there are no orders or no profit. Buy any missing flour, then bake to order.
+
+```python
+def make_bread(shop, orders, price, cost):
+    if not orders or price <= cost:
+        return
+    missing = orders - shop.stock["Flour"]
+    if missing > 0:
+        shop.buy("Flour", missing, price=cost)
+    else:
+        shop.produce("Bake bread", orders)
 ```
 
-The mill borrows money, orders ore and hires five workers to make ten batches. Each worker can produce one batch a day. If the ore arrives on day 3, the mill produces **5 units of steel** by day 4. A one-day delay means it misses its only scheduled start and produces **zero**.
+Ten customers each want one loaf. Four can spend 5, four can spend 7 and two can spend 9. Each orders if the price fits their budget.
 
-**[research · Check the evidence](#research-results)**　·　**[esey · Run the steel mill](#try-esey)**　·　**[ESE · Explore the engine](#inside-ese)**
+| Price | Loaves sold | Revenue | Flour cost | Profit |
+|---:|---:|---:|---:|---:|
+| 5 | 10 | 50 | 30 | 20 |
+| **7** | **6** | **42** | **18** | **24** |
+| 9 | 2 | 18 | 6 | 12 |
+
+**Raising the price from 5 to 7 cuts sales by four loaves but increases profit by four.** [Section 3](#try-esey) repeats the experiment with the same customers and a flour cost of 1.
+
+### 1.2 Communism: Distribution according to need
+
+Modeling a planned economy that distributes goods according to need takes more economics and math than writing the market pricing rule above.
+
+This pseudocode borrows an idea from [Paul Cockshott’s work on economic planning](https://www.dcs.gla.ac.uk/~wpc/reports/plan_with_AIT.pdf). First work out how much bread people need, then check how much the available flour can make.
+
+```text
+def allocate(orders, plan, ctx):
+    gi = ctx.gi  # Global statistics on population and stocks
+    need = gi.total("population")  # One loaf per person
+    flour = gi.total("inventory", good_id=FLOUR)
+    loaves = min(need, flour)  # One unit of flour per loaf
+    plan.bake(loaves)
+    plan.distribute(loaves, per_person=1)
+```
+
+Ten people need ten loaves. Even with 12 units of flour, the bakery makes just ten loaves, one per person, leaving two units of flour.
+
+| In this example | Market economy | Planned economy |
+|---|---|---|
+| Goal | Maximize profit | One loaf per customer |
+| Production | 6 loaves to fill orders | 10 loaves to meet the plan |
+| Price | Owner sets 7 | Plan sets 5 |
+| Customers who get bread | 6 | **10** |
+| Bakery profit | **24** | 20 |
+
+With ese, you can [plan production, distribution, hiring and lending centrally](esey/docs/syntax.md#自定义分配).
+
+**Hayek and Marx can finally run experiments in the same world.**
 
 <a id="three-classic-models-tested-in-ese"></a>
 <a id="four-classic-models-tested-in-ese"></a>
+<a id="research-results"></a>
 
-## Research results
+## 2. How credible are ese’s economic simulations?
 
-[All four studies](research/README.md) include assumptions, data and references. Browse the charts or [check the results with Python's standard library](research/README.md#用标准库独立复算). Neither requires installing ESE.
+Is ese just a toy? See how it performs in four classic experiments.
 
-| Question | What happened in the model |
-|---|---|
-| [Cobweb · Do prices settle after a bumper harvest?](research/cobweb/SUMMARY.md) | Farmers plant in response to the last price. As that response gets stronger, swings shrink, persist or grow. All 30 trades match the predicted prices and quantities. |
-| [Leontief · How much pollution does counting only final purchases miss?](research/leontief/SUMMARY.md) | Farms and factories also supply each other. Counting only household purchases misses **26.5 g** of the 60 g emitted in making wheat and cloth. |
-| [Zero-intelligence auctions · What if random traders cannot quote at a loss?](research/zi/SUMMARY.md) | Across 24 matched pairs, banning loss-making offers cut sales from 720 to 541 units. Across four markets, buyers and sellers captured 99.46% of possible gains on average, up from 76.39%. |
-| [Scarf · Will prices move toward equilibrium?](research/scarf/SUMMARY.md) | All nine price paths matched theory when no trades took place. In our auctions, only one of ten runs in the group predicted to converge was closer to equilibrium in the last five periods than in the first five. |
+| Experiment | Simulation results | ese capability tested |
+|---|---|---|
+| [Cobweb theorem](research/cobweb/SUMMARY.md)<br>Ezekiel (1938) | Price swings shrank, held steady or grew. Across **30 trades**, the maximum error against theory was **zero** for both prices and quantities. | Model price cycles |
+| [Input–output analysis and emissions](research/leontief/SUMMARY.md)<br>Leontief (1970) | All **15 checks** on wheat, cloth and emissions matched the published data and an independent solution with **zero** discrepancy. | Track inputs, outputs and emissions |
+| [Zero-intelligence auctions](research/zi/SUMMARY.md)<br>Gode and Sunder (1993, 1994) | Using the 1994 parameters, average efficiency matched the 1993 paper’s Table 2 to one decimal place in **all four markets** allowing loss-making offers. Banning those offers gave a maximum gap of **1.36 percentage points**. | Measure market efficiency |
+| [Scarf exchange economy](research/scarf/SUMMARY.md)<br>Scarf (1960)<br>Anderson et al. (2004) | All **nine** price paths without trades followed theory. Under our bidding rules, only **1 of 10** auctions expected to converge was closer to equilibrium in the last five periods than in the first five. | Track deviations from equilibrium |
 
-[What changed from the original papers?](research/README.md#四项经典实验复现到了哪一步) · [Rerun the studies](research/README.md#在本地运行)
+These comparisons apply to the specified models and parameters. [Research reports in Chinese](research/README.md) · [Scope and differences from the papers](research/README.md#四项经典实验复现到了哪一步) · [Check the tables with Python](research/README.md#用标准库独立复算)
 
-## Try esey
+<a id="try-esey"></a>
 
-The [steel mill example](esey/examples/steel.py) runs twice, **changing only shipping time from two days to three**. Look for **5 and 0** at the ends of the two output lines.
+## 3. esey — A quick-start framework for ese
 
-Install Python 3.12+, uv, Rust and a linker. On Windows, install the MSVC C++ build tools and Windows SDK. Run one command from the repository root. The first run builds the engine. Editing this Python policy needs no rebuild. [Setup guide (Chinese)](ese/docs/quickstart.md#准备环境)
+Don’t want to write an ese program one economic instruction at a time? Try **esey** — *easy for ese*. You can also skip esey and write ese’s economic instructions by hand.
 
-**Windows** (with a [memory limit](tools/README.md#进程树限额))
+### 3.1 Assigning the bakery’s policy
+
+Run a separate experiment for each price. First define the bakery, flour mill and ten customers in `world`. Then create an experiment named `exp` and use `@exp.decide` to assign the following policy to the bakery.
+
+```python esey
+from esey import Experiment
+
+exp = Experiment(world)
+
+@exp.decide(entity="Bakery")
+def bakery(shop, ctx):
+    bread = shop.stock["Bread"]
+    if bread:
+        shop.sell("Bread", bread, price=price)
+    else:
+        make_bread(shop, orders, price, cost)
+```
+
+In the [complete example](esey/examples/bakery.py), the mill supplies flour and customers bid within their budgets. The script reads the quantities delivered from ese’s records and compares **bread revenue minus flour spending** at each price.
+
+<a id="run-bakery-en"></a>
+
+### 3.2 Running the example
+
+Install Python 3.12+, uv, Rust and a linker. Windows needs the MSVC C++ build tools and Windows SDK. The first run builds ese. Changes to this Python policy need no rebuild. Run the command for your platform from the repository root. [Setup guide](ese/docs/quickstart.md#准备环境)
+
+**Windows** (with the [memory guard](tools/README.md#进程树限额))
 
 ```powershell
-python tools/limited_run.py uv run --locked --extra esey python esey/examples/steel.py
+python tools/limited_run.py uv run --locked --extra esey python esey/examples/bakery.py --en
 ```
 
 **macOS / Linux**
 
 ```bash
-uv run --locked --extra esey python esey/examples/steel.py
+uv run --locked --extra esey python esey/examples/bakery.py --en
 ```
 
-**Change one line.** Replace `mill.hire(5)` with `mill.hire(10)` in `steel.py` and rerun. You’ll see **10 and 0**. Extra workers help only if the ore arrives on time.
+`--en` selects the English names shown above. The last line reads `Best price: 7`. Change `FLOUR_COST = 3` to `FLOUR_COST = 1` in [bakery.py](esey/examples/bakery.py) and rerun. Customers have the same budgets. **The best price falls to 5 and profit rises from 24 to 40.**
 
 <a id="change-the-farms-response"></a>
 
-<details>
-<summary>Another experiment · If the grain price rises by 2, how much more grain arrives next season?</summary>
-
-Replace `steel.py` in the command with [cobweb.py](esey/examples/cobweb.py). The farm sells on step 1, uses that price to decide how much to plant on step 2 and delivers on step 3. The three delivery lines end in **+1, +2 and +3**.
-
-![A two-unit increase in the first price raises deliveries by 1, 2 or 3 units and lowers the next price by the same amount](ese/docs/images/en/cobweb-intervention.svg)
-
-Copy the script to `farm.py` in the repository root. Near the end of `compare`, replace `[(1, 2), (1, 1), (3, 2)]` with `[(2, 1)]`. The farm now grows two extra units for each one-unit rise in price. Change the script path in the command to `farm.py` and rerun.
-
-Deliveries rise from **31,744 to 31,748**. The first line reports prices from a separate, unchanged comparison. [Trace the production order and delivery](research/cobweb/SUMMARY.md#生产者真的看了成交价吗)
-
-</details>
-
-[Write your first experiment](esey/docs/quickstart.md) · [Policy syntax](esey/docs/syntax.md) · [Guide for AI assistants](esey/skills/esey/SKILL.md)
+[esey quick start](esey/docs/quickstart.md) · [Policy syntax](esey/docs/syntax.md) · [Farm production policy](esey/docs/quickstart.md#自己改一次农场的反应) · [Guide for AI assistants](esey/skills/esey/SKILL.md)
 
 <a id="architecture"></a>
+<a id="inside-ese"></a>
 
-## Inside ESE
+## 4. ese architecture
 
-**ESE runs without esey.** [Follow a bread sale over two steps](ese/docs/quickstart.md) · [Manual](ese/docs/README.md) · [API](ese/docs/api.md) · [Design](ese/docs/design/README.md)
+ese also runs independently of esey. [Quick start](ese/docs/quickstart.md) · [Manual](ese/docs/README.md) · [API](ese/docs/api.md) · [Design](ese/docs/design/README.md)
 
-The loader builds the initial economy. Policies decide what each participant wants to do. Run them directly in Python or compile supported policies into a native program. Both use one [Rust kernel](ese/docs/design/kernel/kernel.md) for scheduling, validation and accounting.
+| Core mechanism | What ese does |
+|---|---|
+| Individual decisions | Households and firms act on their own accounts, inventories and available market information. |
+| Economic instructions | The kernel checks cash, inventory and staffing as it processes trades, loans, hiring, layoffs and production orders. |
+| Resource allocation | Match orders in a market or assign resources with your own rules. |
+| Accounting | Track cash and goods on hand and in transit separately. Reconcile each transaction with account balances. |
+| Scheduling | Process production completions, deliveries, payroll and repayments when due. |
+| Saved states | Save the economy and test alternative policies from the same starting point. |
+| Policy execution | Swap Python policies between steps or compile supported policies into native Rust programs. |
 
-![The loader sets up the economy. The Python driver and compiled programs use the same kernel.](ese/docs/images/en/architecture.svg)
+### 4.1 System overview
 
-<details>
-<summary>Inside the kernel · Where do the money and goods go?</summary>
+Define who participates, what they own and how they act. The loader creates the initial economy. Policies tell participants what to do, and the Rust kernel carries out their decisions and updates the accounts. Experiments can start from the same initial state.
 
-A household pays 20 for two loaves. The government collects 2 in tax immediately. The remaining 18 and the bread are in transit. On the next step, the baker receives 18 and the household gets the bread. [Check both steps in the ledger](ese/docs/quickstart.md#读账本)
+![The loader builds the initial economy. Two policy runtimes share a single kernel.](ese/docs/images/en/architecture.svg)
 
-![The household pays 20, the government receives 2 and the baker receives 18 on delivery](ese/docs/images/en/economy.svg)
+### 4.2 Building the economy
 
-The [kernel](ese/docs/design/kernel/kernel.md) separates orders from execution. It checks trades, schedules payments and deliveries by due date, then publishes market and economy-wide information at the end of each step.
+The [loader](ese/docs/loader.md) creates households and firms in batches. A single declaration of 100 households with three people and 500 in savings each gives a population of 300 with 50,000 in total savings. ese also includes [four model economies](research/loader/README.md).
 
-![Policy inputs, orders, five execution queues, ledger, settlement schedule, published information and snapshots](ese/docs/images/en/kernel.svg)
+![The loader expands the household declaration and checks population and savings totals](ese/docs/images/en/loader.svg)
 
-</details>
+### 4.3 Running and compiling policies
 
-<details>
-<summary>Timing and queues · Can the mill use ore the day it arrives?</summary>
+The Python driver lets you swap policies between steps. For native runs, the [compiler](ese/docs/compiler.md) translates supported Python policies into Rust. Both paths use the same trading, production and accounting rules.
 
-Yes. [Each step](ese/docs/design/kernel/kernel-tick.md) processes due events before participants make decisions. You can match orders in a market (`market`) or specify who receives what (`allocate`).
+![Policies run through the Python driver or a native program built from generated Rust](ese/docs/images/en/compiler.svg)
 
-![One step covers due events, decisions, matching or allocation, execution, deliveries and publication](ese/docs/images/en/tick.svg)
+### 4.4 Rust kernel
 
-Lending precedes goods trades. Both deliveries and hiring precede production, so the mill can use today's ore and new hires. [Actual output](ese/docs/design/kernel/kernel-business.md#47-裁员生产与完工) is limited by the plan, available materials and workers.
+The [kernel](ese/docs/design/kernel/kernel.md) separates orders from execution. A bid for ten loaves may fill only partially, depending on prices, stock and the buyer’s balance. The kernel checks each trade and records the goods and payments due.
 
-![Loans precede trades and delivery. Loans and layoffs precede hiring. Production waits for deliveries and hiring.](ese/docs/images/en/queues.svg)
+![Policy interfaces, scheduling, validation, orders, five execution queues, the ledger, settlement, published information and snapshots](ese/docs/images/en/kernel.svg)
 
-</details>
+### 4.5 A simulation step
 
-<details>
-<summary>Loader and compiler · How do I build an economy and change the rules?</summary>
+[Each step](ese/docs/design/kernel/kernel-tick.md) starts with ese processing due events. Participants then make decisions. You choose how to allocate resources.
 
-The [loader](ese/docs/loader.md) can generate 100 households with three people and 500 in savings each. That gives 300 people and 50,000 in savings. You can also start from [four example economies](research/loader/README.md).
+| Mechanism | Market economy `market` | Planned economy `allocate` |
+|---|---|---|
+| Participants | Submit bids and offers | Report supply and demand |
+| Allocation | The market matches orders | The plan assigns resources |
+| Production | Firms choose output | The plan sets output |
+| Prices | Set by matching bids and offers | Set by the plan |
 
-![The loader expands the household definition and checks totals](ese/docs/images/en/loader.svg)
+You can [switch modes during a simulation](ese/docs/design/kernel/kernel-tick.md#32-allocate-调度) to study how an economy transitions between the two systems.
 
-Swap Python policies between steps. The [compiler](ese/docs/compiler.md) translates supported policies into Rust. To compare policies from the same starting point, [branch from a saved state](ese/docs/SPEC.md#中断另存与分支续跑).
+![A step from due events and decisions through allocation, execution, delivery and publication](ese/docs/images/en/tick.svg)
 
-![Python drives the kernel directly or the compiler builds a native program from generated Rust](ese/docs/images/en/compiler.svg)
+### 4.6 Execution queues
 
-</details>
+Loans precede purchases. Deliveries and hiring precede production. The bakery can borrow money, buy flour and use it on the same day if it arrives in time. [Actual production](ese/docs/design/kernel/kernel-business.md#47-裁员生产与完工) depends on the plan, available inputs and workers.
 
-<a id="can-a-factory-run-out-of-steel-when-the-accounts-balance"></a>
-<a id="run-the-steel-experiment"></a>
+![How loans, layoffs, goods trades, hiring and production depend on one another](ese/docs/images/en/queues.svg)
 
-<details>
-<summary>ESE alone · Can a factory run short of steel if closing stocks look fine?</summary>
+### 4.7 Payments and deliveries
 
-The [industrial template](research/loader/README.md#首批补货和开工数) checks a production plan for 100 firms. Steel arriving on step 6 meets demand. If it arrives on step 7, the plan falls short by 750 units on step 6. Both plans close with 750 units on hand.
+In a [two-step accounting example](ese/docs/quickstart.md#读账本), a household pays 20 for two loaves. The government collects a 10% tax immediately. On the first step, 18 and the bread are in transit. On the second step, the bakery receives 18 and the household receives the bread.
 
-With ESE installed, run `python tools/check_docs.py --examples README.md`. On Windows, prefix the command with [`python tools/limited_run.py`](tools/README.md#进程树限额). The columns show arrival step, shortage on step 6 and closing stock. The template calls steel `钢材`.
+![The household pays, the government collects tax, and the bakery and household receive their deliveries](ese/docs/images/en/economy.svg)
 
-```python
-from fractions import Fraction
-from ese.loader import World
+## 5. Performance tests
 
-def steel(arrival):
-    draft = World.preset("industrial", version=1, seed=42, precision=2,
-                         rate_precision=6, first_steel_arrival=arrival)
-    world = draft.build()
-    a = draft.analyze()
-    assert a.source == "generated" and a.fingerprint == world.fingerprint
-    good = next(i for i, row in a.input_output.items() if row.name == "钢材")
-    low = min(q for t, i, q in a.industry.inventory if t == 6 and i == good)
-    gap = Fraction(max(0, -low), 10**a.precision)
-    row = a.input_output[good]
-    assert row.balance_error == 0
-    return gap, row.on_hand
+Picture [Atlanta’s nearly 500,000 residents](https://www.census.gov/quickfacts/fact/table/atlantacitygeorgia/PST045218) and every business in town producing goods, buying supplies, borrowing, lending and repaying loans like mad, repeating the whole cycle every simulated day — **about 30 times as often** as on a monthly schedule. (In theory, the more RAM you have, the larger the economy you can simulate.)
 
-for arrival in (6, 7):
-    gap, closing = steel(arrival)
-    print(arrival, gap, closing)
-    assert (gap, closing) == ((0, 750) if arrival == 6 else (750, 750))
-```
+**416,667 households and 83,333 firms placed 2.5 million orders per step.** A handwritten Rust policy averaged 8.29 seconds per step across 100 steps, with peak memory of 2.04 GB.
 
-```text
-6 0 750
-7 750 750
-```
+### 5.1 Test conditions
 
-</details>
+Windows 11 · Core i5-12600KF · 16 GiB RAM
 
-## Performance under load
+The [benchmark plan](ese/docs/PLAN.md#r61-压测方案与验收标准) specifies 50,000, 500,000 and 5 million participants. The tests below cover the two larger sizes. Every participant places **five orders per step** to buy and sell goods, borrow and lend money, and offer labor or hire workers. Firms also produce goods.
 
-Windows 11, Core i5-12600KF, 16 GiB RAM. Each household and firm places five orders per step. Firms also produce goods. **500,000 participants place 2.5 million orders per step.**
+- **Native Rust** uses a [handwritten Rust policy](ese/kernel/examples/r6/strategy.rs) compiled into a program that calls the ese kernel directly.
+- **Python** runs a [Python policy](tools/r6_esey_policy.py) through esey without compiling the policy first.
 
-| 500,000 participants, same kernel version | First 5 steps, total | Mean memory at step end |
-|---|---:|---:|
-| Handwritten Rust calling ESE directly | 40.5 s | 1.40 GB |
-| Python policies run directly through esey | 28 min 53 s | 2.44 GB |
+### 5.2 500,000 participants · Native Rust
 
-[These runs](ese/docs/PLAN.md#r61-定轮三场启动记录) overlapped in time. The esey run peaked at **6.63 GB**. With **5 million** participants, the Rust run peaked at **9.63 GB** and hit the system's low-memory cutoff before completing the first step.
+Across 100 measured steps, the mean was **8.29 seconds per step** and peak memory was **2.04 GB**. At this rate, 3,650 steps would take about **8 hours 25 minutes**.
 
-After kernel optimizations, [a separate run with 500,000 participants](ese/docs/PLAN.md#r61-当前工作区-rust-单场) using handwritten Rust averaged **8.29 s per step** over **100 steps**, with a peak of **2.04 GB**.
+![100 measured steps and a projection to step 3,650. Memory at the end of a step settled near 1.74 GB.](ese/docs/images/en/stress-endurance.svg)
 
-[Full benchmarks and memory charts](PERFORMANCE.md) · [Cost of running the studies](research/EVALUATION.md) · [Developer guide](AISTART.md)
+An earlier build ran for 3,469 steps. From the first 500 steps to the last 500, mean working set rose 4 MB and mean private committed memory rose 91 MB. Dashed lines show projections.
+
+![Long-run process memory over 3,469 measured steps, with the last 181 steps projected](ese/docs/images/en/stress-memory.svg)
+
+<a id="speed-en"></a>
+
+### 5.3 500,000 participants · Handwritten Rust and Python through esey
+
+The first five steps took **40.5 seconds** in Rust and **28 minutes 53 seconds** in Python. Both runs used the same kernel version and overlapped for part of the test.
+
+The two policies averaged 8.10 and 346.68 seconds per step, a **43×** difference. This benchmark did not measure the speedup from compiling the same Python policy with ese.
+
+![The average step took 8.10 seconds in Rust and 346.68 seconds in Python, with mean end-of-step memory of 1.40 GB and 2.44 GB](ese/docs/images/en/stress-runtime.svg)
+
+### 5.4 5 million participants · Native Rust
+
+The process peaked at **9.63 GB**. After **39.2 seconds**, available system memory dropped below the [500 MiB guard threshold](ese/docs/PLAN.md#r61-定轮三场启动记录). The guard stopped the test during order placement in the first step.
+
+![Memory grew from 1.57 GB after loading to 3.67 GB before step one and peaked at 9.63 GB](ese/docs/images/en/stress-capacity.svg)
+
+### 5.5 Bakery example · Ten customers
+
+**Testing all three prices took about half a second.** Over seven launches of [bakery.py](esey/examples/bakery.py) on Windows with dependencies installed, the median time from Python startup to exit was 0.50 seconds. Initial setup and compilation are separate.
+
+[Run the bakery](#run-bakery-en) · [Full benchmark report](PERFORMANCE.md) · [Research runtimes](research/EVALUATION.md) · [Developer guide](AISTART.md)
 
 </details>

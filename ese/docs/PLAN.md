@@ -4,6 +4,8 @@
 
 ## 当前待办
 
+**[R8 发布前仓库整理](#r8-发布前仓库整理)已完成改前审查，整改待授权。** 先处理[索引缺项与基线](#r81-仓库清点与基线)，与 [esey P13](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)协作。
+
 **平级目录迁移 M0–M4 已通过。** 详见[迁移验收记录](#迁移验收记录)。esey 后续工作按[框架任务单](../../esey/docs/PLAN.md#当前待办)和明确委托单独安排。
 
 **[U1 实际值与存储整数](#u1-实际值与存储整数) U1.1–U1.4 已通过[独立验收](#u1-验收记录)。** 热替换与原生策略可选 `units="actual"`。世界精度由内核取得，原整数接口与持久化格式保持不变。
@@ -26,7 +28,213 @@
 
 **[R6.2 源码性能审计与按需优化](#r62-源码性能审计与按需优化)已结项。** [专项复验](#r62d-市场校验与入队)中，5,000 主体 Rust 场的 P3.2 平均耗时降低 21.2%，整轮降低 3.3%。200 主体 esey 场未见稳定提速。
 
-**[R7.1 四项研究改用 esey 和 R7.2 运行成本](#r7-正式研究迁移摘要与双语首页)已通过联合验收。** 蛛网、零智能拍卖和 Scarf 只运行 Rust Release 编译策略，列昂惕夫经 [esey P9](../../esey/docs/PLAN.md#p9-静态产业求解) 验证 Loader。10 张表的业务字段和 14 张图均与历史结果一致。[R7.3 至 R7.5](#r73-至-r75-试读与验收记录) 已完成独立试读、四篇摘要、研究目录及双语首页验证。当前无未结任务。
+**[R7.1 四项研究改用 esey 和 R7.2 运行成本](#r7-正式研究迁移摘要与双语首页)已通过联合验收。** 蛛网、零智能拍卖和 Scarf 只运行 Rust Release 编译策略，列昂惕夫经 [esey P9](../../esey/docs/PLAN.md#p9-静态产业求解) 验证 Loader。10 张表的业务字段和 14 张图均与历史结果一致。[R7.3 至 R7.5](#r73-至-r75-试读与验收记录) 已完成独立试读、四篇摘要、研究目录及双语首页验证。
+
+## R8 发布前仓库整理
+
+**状态**　2027-01-01 完成独立清点和计划编制。仅记录改前证据，未批准迁移或发布。ESE 负责联合验收，esey 按 [P13](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)交付本方结果。按 [联合开发](../../AISTART.md#联合开发)逐批授权，接口、锁、快照或环境变化时重验受影响项。保留经济规则、业务逻辑、公开导入和实验结果，不重开 [R6 整体压力测试](#r6-整体压力测试与最终验收)正式场。R8 沿用从 [R0 仓库整理](design/history/PLAN-R0-R3.md#r0-仓库整理与项目交付规范化)开始的任务编号。
+
+[清点](#r81-仓库清点与基线) · [测试](#r82-驱动与测试分离) · [发行包](#r83-发布包精简) · [工具](#r84-工具目录整理) · [归档](#r85-开发文档归档) · [首页和示例](#r86-首页及资源整理) · [发布](#r87-正式发布准备)
+
+### 独立复核与优先级
+
+| 编号 | 优先级 | 结论、影响和处理批次 |
+|---|---|---|
+| 01 | 高 | 成立。[驱动](../driver/)的 104 个文件含 13 个运行模块、88 个测试和 3 个辅助文件。测试还覆盖 Loader、编译器、宿主和交付工具。R8.2 |
+| 02 | 高 | 成立。ESE 两种发行物均带入上述 91 个非运行文件及 6 个 R6 Rust 示例。源码树与发行物分开验。R8.3 |
+| 03 | 高 | 复现 5 个收集错误。仅两对模块同名，另三处错导入。仅改文件名仍有跨测试依赖。R8.2 |
+| 04 | 高 | 成立。35 项中 R6 占 12 个程序和 6 个测试文件。部分复验还校验旧目录名、旧锁和构建指纹。区分可移植检查与历史重放。R8.4 |
+| 05 | 高 | 由中上调。两项工具共 3 处直接导入测试，若先移测试就会中断。另有两产品内部共 101 条 `from test_*` 语句。先抽公用代码。R8.2、R8.4 |
+| 06 | 中 | 成立。两份 PLAN 原有 730、414 行，混合当前入口、验收规格、已结任务与日志。保留验收依据及跨产品锚点。R8.5 |
+| 07 | 中 | 部分重叠。[性能报告](../../PERFORMANCE.md)与双语首页第 5 节复用数据和四张中文图，报告另有负载估算依据。保留独有材料，从报告侧去重。R8.6 |
+| 08 | 中 | 插图大多已分语言。封面有引用，当前工作树仅一张旧英文插图无文档入链。教学程序已集中在 `esey/examples/`，查找入口分散。R8.6 |
+| 09 | 中 | 成立。框架验收清单仅 6 项，索引有 7 个样例，工作树有 8 个。链接检查漏扫 Skill，示例执行还受代码围栏和安装模式限制。R8.6 |
+| 10 | 发布前确认 | 缺 `LICENSE`、`CHANGELOG.md`，ESE、esey 和根工作区为 `0.0.0`。内核版本不同。用户确认后才能定稿。R8.7 |
+| 11 | 阻断交付 | 新发现。4 张英文图和面包店程序尚未跟踪，现有索引检查能通过旧首页。直接交付索引会遗漏工作树新版，只纳入首页会断链。R8.1、R8.7 |
+| 12 | 高 | 新发现。默认 pytest 只指向驱动。[交付工具](../../tools/verify_delivery.py)的 200 项必备清单未逐列压测图、Skill 和教学程序。基础门禁不含 esey、研究 pytest、工具测试及四项实验重跑。R8.2、R8.6、R8.7 |
+| 13 | 高 | 新发现。工作区可编辑安装可掩盖 wheel 缺资源。`ese` 未限定 `ese-kernel` 版本，esey 却精确依赖 ESE。根选装项只属工作区。R8.3、R8.7 |
+
+### 建议目录及保留范围
+
+下图展开职责边界，花括号表示并列项。各批路径表合起来覆盖全部拟迁项，未列为移动的文件保持原位。`LICENSE` 和 `CHANGELOG.md` 为拟新增项。
+
+```text
+./
+├── .gitattributes  .gitignore  pyproject.toml  uv.lock  AISTART.md
+├── README.md  README.zh-CN.md  headup.png  PERFORMANCE.md  LICENSE  CHANGELOG.md
+├── ese/
+│   ├── pyproject.toml  driver/
+│   ├── ese/{loader/,compiler/,native/{Cargo.toml,Cargo.lock,bridge.rs,src/}}
+│   ├── kernel/{pyproject.toml,Cargo.toml,Cargo.lock,src/,examples/r6/}
+│   ├── tests/{conftest.py,driver/,loader/,compiler/,native/,ese_fixtures/}
+│   └── docs/
+│       ├── PLAN.md  PRODUCT.md  README.md  quickstart.md  api.md  examples.md
+│       ├── SPEC.md  compiler.md  loader.md  images/{en/,zh-CN/}
+│       └── design/{README.md,ACCEPTANCE.md,interfaces.md,python-policy.md,units.md,
+│                   kernel/,loader/,compiler/,vectors/,history/}
+├── esey/
+│   ├── pyproject.toml  verify.py  src/esey/  tests/{test_*.py,bench_*.py,esey_fixtures/}  examples/
+│   ├── skills/esey/SKILL.md
+│   └── docs/{PLAN.md,esey.md,syntax.md,quickstart.md,prototypes.md,history/}
+├── research/
+│   ├── README.md  EVALUATION.md  loader/{README.md,reproduce.py,figures/}
+│   ├── leontief/{SPEC.md,SUMMARY.md,data/,figures/}
+│   └── {cobweb,zi,scarf}/{SPEC.md,SUMMARY.md,data/,figures/,native/}
+└── tools/
+    ├── README.md  limited_run.py  check_docs.py  run_gates.py
+    ├── verify_delivery.py  verify_research.py
+    └── checks/  benchmarks/{bench_*.py,r6/}  tests/  fixtures/
+```
+
+- **原位保留**　`ese/driver/` 的 `control、declarations、edits、ese_driver、information、move_log、native_control、plan、policies、run_control、scopes、snapshot_reader、tick_runner` 共 13 个 `.py`。保留 `ese/ese/` 全部 56 项、`ese/kernel/` 全部 92 项在仓库中的布局，含两份 Cargo 锁、MPFR、R6 源码。保留 `docs/design/vectors/` 两份 v9 向量及既有历史。`research/` 全部 82 项含各实验原位程序、测试、15 份数据和 19 幅图，路径引用随调用方更新，数据、图表和经济断言不变。
+- **候选交付**　按 R8.1 核实已有修改及未跟踪材料。原始流水、构建归档、旧环境和历史运行目录一律原位保留在本机，不清理、不打包。未经明确授权不暂存、不提交、不推送、不改写历史。
+
+### 各批共用验收
+
+1. **监护与隔离**　以下命令从仓库根或对应副本根执行。Windows 每条构建、测试、检查命令前统一加 `python -B tools/limited_run.py`，含 uv、Cargo 及独立脚本。按[进程树限额](../../tools/README.md#进程树限额)在启动前、运行中每 50 ms 和退出时采样。可用物理内存 ≤ 500,000,000 B 或采样失败即停，余项待验。独立任务按预估峰值和余量逐组调度，写目录、缓存、环境隔离，共享环境与先后依赖串行。
+2. **每次迁移前后**　冻结索引及含既有未提交修改的候选副本，分别记录路径、大小、SHA-256、忽略原因、版本和锁。按本批映射逐件消账，纯移动逐字节相同，拆分、合并、改引用和新增项逐一说明。复查大小写、空文件、重名、未跟踪与误忽略。出现无去向文件、非预期改写或覆盖他人修改即停。
+3. **逐项比对**　目录、构建或跨层变更均先验关键路径，再重收 R8.1 各组及忽略项。对旧 nodeid 只映射文件路径，按多重集比对函数、参数、实跑和跳过原因，新增项另列。核对基础与选装导入来源、R8.3 包内清单及本地链接。按[独立验收](../../AISTART.md#3-构建与验证)在对应交付快照完成 R8.7 的适用全套，副本已覆盖的项目不重复跑。纯文档修改只查链接、双语同步及受影响示例，保留既有代码结论。
+4. **全仓文档与首页保护**　逐批扫描根目录、AISTART、两个产品全部手册、设计、PLAN、历史、Skill、研究和工具说明，涵盖路径、命令、代码块、图片、大小写、锚点及反向链接。运行 `python -B tools/check_docs.py --links` 和 `git diff --check`。以用户现有工作树为准，`README.md` 英文及内嵌中文、`README.zh-CN.md` 的正文、措辞、代码、数据和顺序原样保留。后续只允许必要的链接目标、图片引用、锚点及导航入口调整，对照差异逐处确认，禁止同步脚本覆盖原文。本轮两文件零改动。
+5. **交接**　各批下列“实测”限改前审查。实施后在对应条目追加快照、命令、平台版本、最低可用量、进程树峰值、实跑/失败/跳过、原因与遗留，核对 [P13 交接](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)后只在此记录联合结论。所有应验项通过方可勾选。
+
+### R8.1 仓库清点与基线
+
+- [x] **独立审查。** 分开核对实际索引、工作树、忽略范围和现有门禁，建立下表。此次路径全部原位，只有本 PLAN 与 [esey PLAN](../../esey/docs/PLAN.md)补充计划。
+- [ ] **迁移前冻结。** 获准实施后重新核对差异，按下列命令保存可恢复的候选副本、文件哈希、完整 nodeid、Rust 用例和跳过清单、示例与包清单，作为 R8.2–R8.7 共同输入。按[基线复用条件](../../AISTART.md#3-构建与验证)补齐受影响的改前实跑。所有交付文件有来源和去向，未决项明确列出，清单差异可解释才开始迁移。
+
+**Git 与目录实测**　2027-01-01，`main`，HEAD `109b4b3b6e4c`，无暂存差异，`git ls-files --stage -z` 的 SHA-256 前 16 位为 `8984d21281b9908f`。用 `git status --short --branch --untracked-files=all`、`git diff --stat`、`git diff --cached --stat`、`git ls-tree -lr HEAD`、`git ls-files -co --exclude-standard -z` 核对。
+
+| 改前范围 | 文件与去向 |
+|---|---|
+| 索引 | 482 项，Git 对象合计 15,702,729 B。根 9，`ese/` 318（配置 1、驱动 104、包 56、内核 92、文档 65），`esey/` 38，`research/` 82，`tools/` 35。索引无同内容 blob 重复 |
+| 工作树 | 跟踪文件实际 15,744,082 B，加 5 项为 487 项、15,774,554 B。按文件 SHA-256 未见完全相同副本。最大的三项为 Scarf 的 `trades.csv`、`probe.csv` 和封面，均保留。含本机换行的字节数与 Git 对象分别记账 |
+| 既有未暂存 9 项 | `README.md`、`README.zh-CN.md`、`ese/docs/images/{en,zh-CN}/architecture.svg`、`esey/docs/{PLAN,quickstart}.md`、`esey/skills/esey/SKILL.md`、`research/README.md`、`research/cobweb/SUMMARY.md`。保留现状，尤其是索引尚无的 P12 |
+| 未跟踪 5 项 | `ese/docs/images/en/stress-{capacity,endurance,memory,runtime}.svg`、`esey/examples/bakery.py` 均被现行首页引用。列为原位必交候选，连同使用它们的版本一起核对，当前未纳入索引 |
+| 忽略 | `git ls-files -ci --exclude-standard` 为空。`git ls-files -oi --exclude-standard --directory` 见 20 个目录，含 10 处 `__pycache__/`、两处 Rust `target/` 和根 `.pytest_cache/、.uv-cache/、.venv/、.workbuddy/、build/、reports/、tmp/、worlds/`。`git check-ignore -v --no-index <路径>` 核实上述规则，5 个候选、抽查的正式数据、向量与三份锁均未命中。迁移时再逐项查目标路径，防止通配规则误吞 |
+
+**隔离实测**　Windows 11 x64，监护及工具单测用 Python 3.13.2，工作区用 CPython 3.12.11、uv 0.8.22、pytest 9.2.0、maturin 1.16.0、Rust 1.87.0。索引用 `python -I -B tools/verify_delivery.py --inventory-only` 导出。工作树按 487 个文件逐字节复制到仓外临时目录，独立离线缓存和环境。首次 `uv sync --locked` 在含 `#!sandbox` 的临时路径报本地 URL 冲突，改用无 `#` 的独立路径后通过。先基础同步，再 `uv sync --locked --extra esey`。用副本解释器 `python -I -B` 核对 Loader、编译器、`driver.tick_runner` 来自副本，扩展来自新环境，基础无 esey，选装后框架来自 `esey/src`。同步、收集与内核包构建进程树峰值 1,053,429,760 B，工具与 Rust 列表组峰值 1,839,112,192 B，两组最低可用量均为 3,062,370,304 B。
+
+| 清单命令与口径 | 改前结果 |
+|---|---|
+| 选装副本 `python -B -m pytest --collect-only -q -p no:cacheprovider <目录>`，四次独立进程 | `ese/driver` 88 文件 1,688 项，`esey/tests` 11 文件 190 项，`research` 6 文件 77 项，`tools` 8 文件 40 项。合计 113 文件、1,995 个不同 ID。各组按 ID 排序以 LF 连接、无末尾换行的 UTF-8 SHA-256 前 16 位依次为 `e42ae32b61fe4c2b`、`983be61ee86c93d2`、`96f3422e3756c427`、`57857dd6313a2553` |
+| 同命令依次传 `ese/driver esey/tests`，再追加 `research tools` | 分别只收 1,807、1,924 项，均报 5 错，退出码 2。两次均比各自分收少 71 项。不可将失败时的数目用作迁移基准 |
+| `cargo test --lib --locked --manifest-path <清单> -- --list`，另加 `--ignored` 重列 | `ese/kernel/Cargo.toml` 共 156 项含忽略 9，`ese/ese/native/Cargo.toml` 共 151 项含忽略 10。两套 Debug 分开比对。Python 与 Rust 收集只证明发现范围，未执行全量回归 |
+| `python -B tools/check_docs.py --links` | 索引副本 65 篇、2,364 个本地链接、38 幅 SVG，482 项复核未改。工作树副本 65 篇、2,388 个链接、42 幅 SVG。另仅在检查进程中将 `esey/skills` 加到 `SECTIONS` 后 66 篇、2,437 个链接、42 幅 SVG，均通过。仅旧索引通过不能证明新版齐备 |
+
+### R8.2 驱动与测试分离
+
+- [ ] **解除扁平导入与路径耦合。** 依赖 R8.1，联合 [P13.1](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)。覆盖[全局场景](design/ACCEPTANCE.md)、[Loader 验收](design/loader/loader-acceptance.md)、[编译验收](design/compiler/compiler-acceptance.md)及[存档互操作](design/kernel/encoding.md#4-两轮互操作算例)。运行模块及原有兼容入口保留。
+
+| 原路径（相对 `ese/driver/`） | 拟到（相对 `ese/tests/`，保留文件名） | 数量 |
+|---|---|---:|
+| `test_loader*.py` | `loader/` | 20 |
+| `test_compiler*.py`、`test_{c6_direct,extensions,numeric}.py` | `compiler/` | 7 |
+| `test_native*.py`、`test_c4*.py`、`test_{interactive,interchange}.py` | `native/` | 16 |
+| 扣除以上三组的所有 `test_*.py`，含 `test_documentation.py`、`test_market.py` 和 `test_execution.py` | `driver/`，文档与交付回归仍由基础门禁执行 | 45 |
+| `conftest.py` | `conftest.py`，控制夹具作用域 | 1 |
+| `failure_fixture.py`、`market_fixture.py` | `ese_fixtures/`，与新增 `esey/tests/esey_fixtures/` 区分 | 2 |
+
+1. 先从 `test_business.world`、`test_interchange` 的市场向量和策略、`test_units_runtime` 的 `actual_schedule/hot` 抽出不依赖 pytest 的最小共用部分到 `tools/fixtures/`。`check_c4_parallel.py`、`bench_units.py` 与测试共同使用。其余测试内部复用的构造器、原生执行器与断言放各产品夹具包，禁止工具或测试从 `test_*` 导入。夹具不进发行包。
+2. 按表移动，用 `driver.*` 统一常规导入，保留 `test_tick_compatibility` 真正从顶层模块写档到包导入读档的独立场景。处理 `goods、matching、orders、pricing、sorting` 五个测试的 `sys.path`、互操作向量和诊断文件名。根 `pyproject.toml` 将默认 `testpaths` 改为 `ese/tests`，去掉 `ese/driver` 路径注入。采用独立夹具包和 pytest `importlib` 模式，显式配置测试搜索根，避免 `driver/` 测试目录遮蔽驱动。先验证工具、研究与独立 `-I` 入口，避免把全局导入模式强加给尚未适配的目录。
+3. 同改 `run_gates.py` 串行与并行收集路径、分组权重、`verify_delivery.REQUIRED` 及两项直跑入口，保留 `-p tools.run_gates` 和用例核对。直跑专项须能在无 pytest 路径注入下使用夹具。同步 `AISTART.md`、工具手册、研究 Loader 说明、测试内命令和全部反向链接。
+
+**验收**　按 R8.1 分收并以 `ese/tests esey/tests` 正反两序联合收集，再联收 `research tools`。原两产品 1,878、全仓 1,995 项映射后一一相等，零导入错误、重收或漏收。用 `uv run --locked --extra esey python -m pytest -q ese/tests esey/tests research tools` 验运行期导入。分别设置 `ESE_PYTEST_WORKERS=1`、`2` 执行 `uv run --locked python tools/run_gates.py`，比对原 1,688 项和新增项，先留足双进程余量。单独运行 `uv run --locked python ese/tests/driver/test_market.py` 和同目录 `test_execution.py`，核对报价、审批与原向量。检查 `rg -n 'from test_|import test_' ese/tests esey/tests tools` 无残留并复核动态导入。工具归档项按 R8.4 单列。
+
+**实测与遗留**　AST 复核 ESE 52 个文件 90 条、esey 6 个文件 11 条跨测试 `from` 导入，工具 2 个文件 3 条。`test_experiment` 和 `test_market` 各有两份，`test_branches`、`test_extensions_native`、`test_native_control` 又取错 `world/blank`。`test_compiled` 另有 3 处延迟导入 `offers`。联合收集失败待修，未迁移。
+
+### R8.3 发布包精简
+
+- [ ] **让安装内容与运行依赖一致。** 依赖 R8.2 与 [P13.2](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)。分别检查 [ESE 的 uv_build 配置](../pyproject.toml)、[内核 maturin 配置](../kernel/pyproject.toml)、[框架配置](../../esey/pyproject.toml)及根工作区。
+
+| 仓内来源 | 当前包内位置 → 目标 |
+|---|---|
+| `ese/driver/` 中 88+3 项、迁出后的 `ese/tests/`、工具夹具 | 原 `driver/test_*.py`、`driver/conftest.py`、`driver/*_fixture.py` → wheel 及 sdist 均不收。`driver/` 仅保留 13 个运行模块 |
+| `ese/kernel/examples/r6/*.rs` | ESE 的 `kernel/examples/r6/` 及内核 sdist 的 `examples/r6/` → 排除 6 文件，仓内 Cargo 示例不动 |
+| `ese/ese/{compiler,native}/`、`ese/kernel/src/` | 保持 `ese/compiler/`、`ese/native/` 与 `kernel/src/` 相对位置。保留编译器 `runtime.rs、numeric.rs、extensions.rs`、宿主 `bridge.rs`、依赖清单、锁与实际引用的源码和资源 |
+| `esey/src/esey/` | 仍映射到 wheel 的 `esey/` 和源码包的 `src/esey/`。框架测试、示例与 Skill 留仓 |
+
+1. 按 `compiler/adapter.py` 复制桥接源码及写入 Cargo 依赖的路径，逐项追踪 `native/src/lib.rs` 的 `../../../kernel/src`、`generated.rs` 对编译器源码的引用及 `include_*`。对 `cfg(test)` 模块逐个判定，仅排除证实无构建依赖的测试专用文件，禁止按 `*test*` 粗删 Rust 文件。仓内 MPFR 夹具与 v9 向量照旧。
+2. 分别在两个后端限定范围，核对直接 wheel、sdist 和由 sdist 重建的 wheel。用 `uv build --package <包名> --out-dir <新目录>` 和另目录 `uv build --wheel --package <包名> --out-dir <新目录>`，包名依次为 `ese`、`esey`、`ese-kernel`。用 `python -m zipfile -l <wheel>`、`python -m tarfile -l <sdist>` 比较常规文件、尺寸、依赖元数据和资源，排除缓存、临时工程、旧编译产物。内核 wheel 保留本次编译的扩展。
+3. 按 R8.1 验基础与选装，两者再各从仓外空目录执行 `uv run --no-project --isolated --no-index --find-links <同组轮子目录> --with <ese或esey> python -I -B <检查脚本>`。脚本在临时目录核对分发版本、模块来自隔离分发目录且与 wheel 对应文件逐字节相同，基础不装 esey，选装能用同版 ESE。按 [C1](compiler.md#c1-原生模拟)运行原生工厂和读档，再验热替换与 [C0、C4、C5](design/compiler/compiler-acceptance.md)。禁止从检出树借源码或手工放入扩展。
+
+**通过标准**　逐件说明差异，无 91 项测试辅助内容和 6 项压测示例，无缺失运行资源。两条构建路径安装、热替换及原生运行均成功，C1 续跑后实际产量 2、配额 8，存档与诊断契约不变。
+
+**实测与遗留**　隔离 `uv build --package` 生成三组 sdist 并从各自源码包建轮，按 ZIP/TAR 常规文件统计，含元数据。ESE 两包均有 88 测试、3 辅助、6 示例，共 884,019 B 未压缩。内核源码包另含同组 6 示例，内核 wheel 只含扩展包和元数据。精简后待复验。
+
+| 发行名 | wheel 项数 / 压缩字节 | sdist 项数 / 压缩字节 |
+|---|---:|---:|
+| `ese 0.0.0` | 255 / 768,154 | 254 / 616,572 |
+| `esey 0.0.0` | 12 / 47,724 | 11 / 42,199 |
+| `ese-kernel 0.2.0` | 6 / 1,575,551 | 93 / 209,381 |
+
+另用 `uv build --wheel --package` 直接建三份轮子，在仓外按上方命令离线安装。首次按 `sys.prefix` 判断来源失败，`uv run --with` 把依赖装在独立的 `site-packages`。改用 `importlib.metadata.distribution(...).locate_file('')` 核实分发根，逐字节比对轮内相应文件。基础仅 ESE 和内核，选装多出同版 esey，五个模块来源核对通过。基础轮子执行 [C1](compiler.md#c1-原生模拟) 原文，Release 构建、运行、存档与续跑断言通过。构建及示例组最低可用 4,748,320,768 B、峰值 1,048,666,112 B，来源复核组最低可用 5,195,264,000 B、峰值 155,320,320 B。未对两条构建路径的产物逐一完成同等运行验证。
+
+### R8.4 工具目录整理
+
+- [ ] **稳定日常入口，分开离线历史依赖。** 依赖 R8.2 已解除工具对测试文件的导入。以下均相对 `tools/`，保留文件名。新增 `fixtures/` 不计入原 35 项。
+
+| 原根目录文件 | 目标 | 项数 |
+|---|---|---:|
+| `README.md`、`limited_run.py`、`check_docs.py`、`run_gates.py`、`verify_delivery.py`、`verify_research.py` | 原位。保留监护前缀、文档检查、pytest 插件和研究验收自查路径 | 6 |
+| `check_{c4_parallel,compiler_numeric,loader_math,output_modes}.py`、`gen_world.py` | `checks/` | 5 |
+| `bench_{compiler,control,loader,units}.py` | `benchmarks/` | 4 |
+| `r6_{batch,build,build_bounded,compare,esey,esey_policy,hot,policy,report,single,watch}.py`、`parallel_r6.py` | `benchmarks/r6/` | 12 |
+| `test_{limited_run,verify_research}.py`、`test_r6_{compare,esey_policy,esey_target,report,single,watch}.py` | `tests/`，其中 6 个 R6 测试仍由统一发现入口收集 | 8 |
+
+1. 先改脚本根目录推导、包导入与子进程命令，检查 `bench_units→bench_loader`、`r6_watch→limited_run`、R6 测试内嵌脚本、旧路径字符串、策略位置及 `verify_delivery` 必备清单。同步工具手册、AISTART、两份 PLAN、设计与历史说明、`kernel/src/loader/reference.rs` 路径注释和性能报告。两份首页仅必要时修链接目标。
+2. 将报表、对照、监护单测与需本机归档的构建、运行分列。`r6_build_bounded.py` 依赖 `build/r6-p32/before.zip`、`reports/r6-1/rust/500000/start.json`。`r6_single.py`、批处理及并行入口还涉及 `build/r6/{venv,reference/ese}`、定轮构建、旧扩展及原 `uv.lock`。更新 `tools/r6_*.py` 的指纹枚举与硬编码键，旧记录使用原快照、原键与原锁只读验证。缺档明示前提，不修改历史证据、不放宽指纹、不恢复停用入口。
+3. **验收**　按 `python -B -m unittest discover -s tools/tests -p "test_*.py" -v`、`uv run --locked python -m pytest --collect-only -q tools/tests` 比对 40 项。干净 Windows 副本应覆盖原 34 个可运行项并逐一说明条件项。用 `uv run --locked python -m tools.benchmarks.bench_units integer`、`uv run --locked python -m tools.checks.check_c4_parallel`、`uv run --locked python -m tools.benchmarks.bench_loader --case small` 验路径、并发等价与小样例。按[工具手册](../../tools/README.md)复核输出模式、数值、MPFR 只读、生成世界及其余基准的入口和输入，核对原 35 项无遗漏。历史场次只验前置检查、历史报表样本和错误路径，不重跑正式压测。
+
+**实测与遗留**　原 `-s tools` 在无归档临时副本实跑 40 项，通过 34，跳过 6。`test_r6_single` 的 3 项、`test_r6_esey_target` 的 2 项和 `test_r6_watch` 的手动停止项依赖原环境或构建，单列为有条件待验。不能用这次结果宣称历史场可重放。
+
+### R8.5 开发文档归档
+
+- [ ] **缩短当前入口，保留可复核的规格与证据。** 依赖 R8.2、R8.4 的路径表，与 [P13.3](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)同步。使用手册仍由[使用文档](README.md)索引，愿景留在 [PRODUCT](PRODUCT.md)，规格与验收由[设计索引](design/README.md)和 [esey 设计总纲](../../esey/docs/esey.md)承接。
+
+| 现位置 | 拟归档位置（相对各自 `docs/`） |
+|---|---|
+| ESE `PLAN.md` 中只读诊断、存档模式、M0–M4、U1、CP1、D1/D2、RC1、C5、MQ1、C6 的执行与量测记录 | `design/history/PLAN-M0-C6.md` |
+| ESE `PLAN.md` 中 R6 三场、优化复验及 R7 分项记录 | `design/history/PLAN-R6-R7.md`，链接既有 `PLAN-R6.2.md`，不覆盖已有 9 份历史 |
+| esey `PLAN.md` 的 P1–P7、P8–P12 详细执行、试读、交接及只读诊断记录 | `history/PLAN-P1-P7.md`、`history/PLAN-P8-P12.md`，以含 P12 的工作树为源 |
+
+1. 先导出两份 PLAN 的标题、显式锚点、入链、出链及任务到验收行的对应表，标注承载规范的段落。当前 PLAN 保留待办、进度摘要、结论、限制、协作链接、仍被依赖的验收条款及历史索引。保留 Y01–Y33、Y07、蛛网对照、P12 盲测输入及 ESE 各专项断言，未决项原样保留。
+2. 按表归档日志，重算相对路径和重复标题后缀。保留外部入口原锚点和去向说明，尤其 `#当前待办`、`#历史记录`、`#验收用例`、`#r61-压测方案与验收标准`、`#r61-定轮三场启动记录`。历史命令保留当时路径、版本和结果，另链当前等价入口。保留 R6 三场未达标和结项决定。
+
+**验收与实测**　`rg -l 'PLAN\.md#' -g '*.md' -g '!**/PLAN.md'` 在改前找到 28 份其他文档，含 8 份历史。归档后对照原链接逐项解析，并跑共用链接检查和 `git diff --check`。旧入口均可追到原批次、规格、证据和失败结论，新增档案有往返索引，无孤立验收行。本轮未拆文档，归档后结果待验。
+
+### R8.6 首页及资源整理
+
+- [ ] **补齐入口与检查遗漏，避免重复维护性能数据。** 依赖 R8.4–R8.5 链接去向及 [P13.4](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)样例清单。遵守[首页保护](#各批共用验收)。
+
+| 当前路径 | 目标与调用方 |
+|---|---|
+| 根 `headup.png`、`ese/docs/images/{zh-CN,en}/` | 封面为共享例外原位保留，已被两份首页与交付脚本使用。每种语言保留 7 张架构系列图及 4 张压测图。新图按语言同名配对，正式研究图仍在对应 `research/*/figures/` |
+| `ese/docs/images/en/cobweb-intervention.svg` | 旧索引首页有引用，当前工作树无入链。先原位保留，R8.5 历史索引附旧用途与版本，不替换 `research/cobweb/figures/intervention.svg`。若拟移除，先确认外部用途和处置授权 |
+| `PERFORMANCE.md`、两份根首页 | 路径不变。首页正文冻结。报告侧改为方法、负载依据、测试条件、历史证据与局限，复用首页展示，保留报告独有外部出处。区分旧版 3,469 轮、优化后实测 100 轮、3,650 轮估算、前 5 轮部分并行和 500 万首轮中止 |
+| `esey/examples/*.py`、`esey/docs/quickstart.md`、`esey/skills/esey/SKILL.md`、`research/README.md` | 原位。由框架入门索引全部 8 项。同步 `esey/verify.py`、`tools/check_docs.py`、`tools/verify_delivery.py` 和 `test_documentation.py`，清单与实际文件双向比较 |
+
+1. 用 `git grep --cached -n cobweb-intervention.svg -- '*.md'` 与工作树引用图对照。链接扫描纳入 Skill 及新归档，区分图形结构、文档入链和代码引用。比对全部交付 Markdown 与扫描集合，增补漏页、坏锚点、缺图、缺例、错误大小写及中文不同步的失败测试。链接只验证本地目标。
+2. 保持基础 `--examples` 无须 esey。新增选装示例入口（拟 `--examples-esey`），覆盖 Skill 的 3 个 Python 块、书店实验和双语首页策略片段。入门 3 段继续由框架同一上下文执行。首页 `make_bread` 和 `python esey` 片段须置于对应语言的面包店完整上下文核对，不把函数定义成功当作结果验证。中文折叠正文只计一次，伪代码不执行。
+3. **验收**　运行 `python -B tools/check_docs.py --links`、`uv run --locked python tools/check_docs.py --examples`、`uv run --locked --extra esey python tools/check_docs.py --examples-esey`（实现后）及 `python -B esey/verify.py`。逐页核对清单、断言和双语引用，书店两组成交 5/4、暂停库存均 0、恢复实收 5/4。核对首页新增导航与必要路径之外零正文变化，图片有去向，新增页面、代码块和样例不静默漏检。
+
+**实测与遗留**　按现有解析器去除内嵌中文重复后，基础识别 10 页 50 块，漏扫 Skill 3 块，另有 6 个 `python esey` 块（入门 3、书店 1、首页两语言各 1）。现有框架自动清单未含 `steel.py` 与 `bakery.py`。工作树 42 幅 SVG 与 1 张 PNG 仅上述旧英文插图无文档入链。仓外选装 wheel 补跑书店原文，输出 `5 0 5` 与 `4 0 4`。教学程序与 Skill 补验见 [P13](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)。未全跑基础文档示例，覆盖缺口仍在。
+
+### R8.7 正式发布准备
+
+- [ ] **锁定交付内容并从最终索引独立验收。** 等待 R8.2–R8.6、[P13.5](../../esey/docs/PLAN.md#p13-发布前仓库整理协作)与用户发布决定。当前无发布授权。
+
+| 需确认 | 路径映射与处理 |
+|---|---|
+| 许可证类型、权利人、年份及适用范围 | 缺失 → 根 `LICENSE` 和对应分发元数据。分别核对代码、图、数据与第三方材料的授权和署名，未确认前不填许可证 |
+| 正式版本号及发布范围 | 根及两个产品 `pyproject.toml` 原位核对。`ese-workspace` 不打包，`esey` 现依赖 `ese==0.0.0`，`ese` 依赖 `ese-kernel`。确认内核是否随发及兼容范围，核对内核 Python/Cargo `0.2.0` 与内部宿主 `0.1.0`，不自动统一版本。按实际依赖更新 `uv.lock` 和必要的 Cargo 锁，保留锁文件 |
+| 首发说明和交付集合 | 缺失 → 根 `CHANGELOG.md`，列经验证能力、安装方式、存档兼容、限制与历史索引。原位复核 R8.1 的 9+5 项及后续增改。确认分发包、仓库材料与本机归档各自边界 |
+
+1. 对照 R8.1 及各表核实新旧集合、哈希和忽略规则，扩充交付清单。用 `git status --short --untracked-files=all`、`git diff --cached --stat`、`git diff --check`、`git diff --cached --check` 核对最终索引。未收录候选或其他未明差异不得计入发布验收。待有权者准备好一致索引，按[独立流程](../../tools/README.md#从-git-索引独立验收)执行。
+2. **基础与框架**　依次运行 `python -B tools/verify_delivery.py --inventory-only`、`python -B tools/verify_delivery.py`、`python -B esey/verify.py`。覆盖新环境导入、Rust、驱动、原生专项、示例和 Loader 四模板与离线 HTML。框架用自己导出的产品副本验 Y15、双端、样例和资源专项。全仓链接由完整副本验。
+3. **补齐未覆盖项**　在同一索引的全量干净导出中补 R8.2 联收、R8.3 两种装包、R8.4 工具及 R8.6 选装文档专项，运行 `uv run --locked --extra esey python -m pytest -q research`。已在同快照覆盖的实跑不重复。运行 `python -B tools/verify_research.py` 和 `python -B tools/verify_research.py --run --workers 1`，后者需可读历史提交 `91e8e78de4b6`，只在新输出目录写结果。按 [R7 研究验收](#r7-研究验收)逐项核对历史及随附 10 张表、14 幅图、场次和流水，禁止覆盖参考材料。
+4. **通过标准**　许可、版本、分发依赖与变更日志相符，全部应交文件在索引中，导出集合与索引一致且验前验后哈希不变。全部必验项通过，历史条件项单列，失败、漏跑、资源触线及待确认项不作通过。只在本节登记联合结论与交付清单，不自动发布。
+
+**实测与遗留**　改前索引清点与 `python -B tools/verify_research.py` 随附指标检查通过，本机可读历史提交。框架独立验收的产品一致性前提尚未满足。未运行完整独立验收、正式实验或压测，未选许可证、改版本或写入索引。
 
 ## 任务进度
 

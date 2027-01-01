@@ -1,0 +1,36 @@
+<svg xml:lang="en" xmlns="http://www.w3.org/2000/svg" width="1120" height="287" viewBox="0 0 1120 287" role="img" aria-labelledby="title description" font-family="Inter, Segoe UI, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" style="font-variant-numeric:tabular-nums">
+<title id="title">Step time and memory for 500,000 participants with a native Rust policy</title>
+<desc id="description">Solid lines show the first 100 steps. Dashed lines project to step 3,650 using the mean. Shading covers the 5th to 95th percentiles. Timing uses steps 1–100 and memory uses steps 21–100. The projected duration is 8 hours 25 minutes.</desc>
+<rect width="1120" height="287" fill="#FFFFFF"/>
+<line x1="560" y1="25" x2="560" y2="265" stroke="#DCE5E8" stroke-width="1.5"/>
+<text x="30" y="48" text-anchor="start" fill="#132E38" font-size="25" font-weight="650">Time per step</text>
+<text x="528" y="48" text-anchor="end" fill="#2655CE" font-size="27" font-weight="700">≈ 8.29 s</text>
+<line x1="80" y1="214.38" x2="528" y2="214.38" stroke="#DCE5E8" stroke-width="1.5"/>
+<text x="66" y="220.38" text-anchor="end" fill="#47616B" font-size="19" font-weight="400">7</text>
+<line x1="80" y1="151.94" x2="528" y2="151.94" stroke="#DCE5E8" stroke-width="1.5"/>
+<text x="66" y="157.94" text-anchor="end" fill="#47616B" font-size="19" font-weight="400">8</text>
+<line x1="80" y1="89.5" x2="528" y2="89.5" stroke="#DCE5E8" stroke-width="1.5"/>
+<text x="66" y="95.5" text-anchor="end" fill="#47616B" font-size="19" font-weight="400">9</text>
+<rect x="377" y="113.96" width="151" height="45.13" rx="0" fill="#DCEAFF"/>
+<line x1="377" y1="133.6" x2="528" y2="133.6" stroke="#2655CE" stroke-width="3" stroke-dasharray="9 5"/>
+<line x1="368" y1="81" x2="368" y2="225" stroke="#ABBDCB" stroke-width="1.5" stroke-dasharray="4 5"/>
+<path d="M80 213.63 L82.84 160.18 L85.68 159.08 L88.52 140.31 L91.35 151.97 L94.19 149.5 L97.03 156.9 L99.87 164.59 L102.71 157.65 L105.55 152.74 L108.38 157.83 L111.22 160.06 L114.06 138.52 L116.9 150.2 L119.74 154.27 L122.58 141.9 L125.41 139.09 L128.25 140.29 L131.09 143.03 L133.93 118.85 L136.77 144.17 L139.61 137.53 L142.44 149.76 L145.28 148.67 L148.12 140.83 L150.96 141.14 L153.8 135.19 L156.64 143.55 L159.47 138.56 L162.31 137.91 L165.15 141.59 L167.99 136.97 L170.83 134.6 L173.67 118.9 L176.51 126.11 L179.34 129.58 L182.18 135.49 L185.02 96.73 L187.86 134.91 L190.7 143.38 L193.54 130.82 L196.37 137.04 L199.21 130.39 L202.05 131.67 L204.89 123.05 L207.73 131.75 L210.57 113.96 L213.4 129.11 L216.24 119.84 L219.08 121.84 L221.92 129.5 L224.76 132.66 L227.6 130.75 L230.43 131.39 L233.27 133.65 L236.11 130.58 L238.95 130.73 L241.79 123.83 L244.63 130.23 L247.46 127.91 L250.3 123.38 L253.14 126.8 L255.98 131.53 L258.82 122.4 L261.66 127.48 L264.49 135.51 L267.33 136.39 L270.17 137.17 L273.01 133.35 L275.85 144.81 L278.69 137.16 L281.53 127.78 L284.36 126.93 L287.2 127.26 L290.04 112.78 L292.88 111.28 L295.72 121.56 L298.56 126.47 L301.39 131.64 L304.23 120.21 L307.07 117.28 L309.91 109.92 L312.75 114.9 L315.59 119.57 L318.42 118.15 L321.26 123.84 L324.1 122.9 L326.94 128.7 L329.78 112.47 L332.62 119.82 L335.45 115.03 L338.29 119.97 L341.13 130.58 L343.97 135.69 L346.81 124.8 L349.65 128.13 L352.48 131.21 L355.32 128.12 L358.16 131.63 L361 128.53" fill="none" stroke="#2655CE" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="528" cy="133.6" r="4.5" fill="#2655CE"/>
+<text x="220.5" y="262" text-anchor="middle" fill="#47616B" font-size="20" font-weight="500">100 measured steps</text>
+<text x="452.5" y="262" text-anchor="middle" fill="#2655CE" font-size="20" font-weight="600">3,650 projected</text>
+<text x="592" y="48" text-anchor="start" fill="#132E38" font-size="25" font-weight="650">Memory at step end</text>
+<text x="1090" y="48" text-anchor="end" fill="#2655CE" font-size="27" font-weight="700">≈ 1.74 GB</text>
+<line x1="642" y1="213.95" x2="1090" y2="213.95" stroke="#DCE5E8" stroke-width="1.5"/>
+<text x="628" y="219.95" text-anchor="end" fill="#47616B" font-size="19" font-weight="400">1.2</text>
+<line x1="642" y1="153.5" x2="1090" y2="153.5" stroke="#DCE5E8" stroke-width="1.5"/>
+<text x="628" y="159.5" text-anchor="end" fill="#47616B" font-size="19" font-weight="400">1.5</text>
+<line x1="642" y1="93.05" x2="1090" y2="93.05" stroke="#DCE5E8" stroke-width="1.5"/>
+<text x="628" y="99.05" text-anchor="end" fill="#47616B" font-size="19" font-weight="400">1.8</text>
+<rect x="939" y="97.73" width="151" height="22.68" rx="0" fill="#DCEAFF"/>
+<line x1="939" y1="104.28" x2="1090" y2="104.28" stroke="#2655CE" stroke-width="3" stroke-dasharray="9 5"/>
+<line x1="930" y1="81" x2="930" y2="225" stroke="#ABBDCB" stroke-width="1.5" stroke-dasharray="4 5"/>
+<path d="M642 202.79 L644.84 167.75 L647.68 167.84 L650.52 167.68 L653.35 168.01 L656.19 157.08 L659.03 136.65 L661.87 135.86 L664.71 136.14 L667.55 122.09 L670.38 109.99 L673.22 107.12 L676.06 121.1 L678.9 110.25 L681.74 105.64 L684.58 105.54 L687.41 104.88 L690.25 103.63 L693.09 103.82 L695.93 120.81 L698.77 108.9 L701.61 107.2 L704.44 104.53 L707.28 103.53 L710.12 104.26 L712.96 103.33 L715.8 103.03 L718.64 103.18 L721.47 104.1 L724.31 102.25 L727.15 102.03 L729.99 103.07 L732.83 102.1 L735.67 120.6 L738.51 110.45 L741.34 107 L744.18 105.88 L747.02 103.23 L749.86 103.59 L752.7 104.47 L755.54 103.5 L758.37 101.67 L761.21 104.35 L764.05 101.92 L766.89 101.64 L769.73 103.11 L772.57 120.02 L775.4 108.99 L778.24 106.37 L781.08 104.7 L783.92 103.21 L786.76 101.86 L789.6 103.12 L792.43 103.23 L795.27 102.7 L798.11 102.6 L800.95 101.6 L803.79 102.26 L806.63 101.16 L809.46 101.8 L812.3 120.41 L815.14 108.65 L817.98 106.31 L820.82 105.37 L823.66 104.6 L826.49 103.82 L829.33 103.7 L832.17 102.51 L835.01 102.24 L837.85 102.51 L840.69 103.08 L843.53 102.78 L846.36 102.51 L849.2 102.02 L852.04 120.59 L854.88 120.67 L857.72 109.1 L860.56 105.6 L863.39 104.12 L866.23 103.24 L869.07 102.31 L871.91 101.96 L874.75 101.21 L877.59 101.17 L880.42 101.14 L883.26 100.66 L886.1 99.66 L888.94 100.21 L891.78 120.1 L894.62 106.79 L897.45 102.42 L900.29 101.15 L903.13 100.32 L905.97 98.56 L908.81 98.44 L911.65 97.73 L914.48 97.24 L917.32 96.93 L920.16 97.21 L923 96.74" fill="none" stroke="#2655CE" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1090" cy="104.28" r="4.5" fill="#2655CE"/>
+<text x="782.5" y="262" text-anchor="middle" fill="#47616B" font-size="20" font-weight="500">100 measured steps</text>
+<text x="1014.5" y="262" text-anchor="middle" fill="#2655CE" font-size="20" font-weight="600">3,650 projected</text>
+</svg>

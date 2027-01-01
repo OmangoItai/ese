@@ -130,10 +130,20 @@ python tools/limited_run.py uv run --locked --extra esey python esey/examples/co
 python tools/limited_run.py uv run --locked --extra esey python esey/examples/cobweb.py compiled
 ```
 
+### 自己改一次农场的反应
+
+只运行上面的 `cobweb.py` 就能试改 Python 策略。带 `compiled` 的命令另做原生编译对照。
+
 两次蛛网运行都应得到下列结果。
 
 1. 在 `compare` 中固定 `bump=0`，把 `(a, b)` 从 `(1, 1)` 换成 `(1, 2)`。奇数轮卖粮，偶数轮按上次成交均价开工。第十期是第 19 轮，价格从 33,280 变为 32,769，偏离均衡价 32,768 的幅度从 512 降到 1。
 2. 每个系数各跑两场 3 轮实验，仅把 `bump` 从 0 改为 2。第 1 轮成交价从 32,256 升到 32,258，成交量仍为 33,280。系数为 1/2、1、3/2 时，第 3 轮分别多交 1、2、3 件。
+
+![首笔粮价提高 2 后，三种生产规则让下一期交货分别增加 1、2、3 件](../../research/cobweb/figures/intervention.svg)
+
+把 [cobweb.py](../examples/cobweb.py) 复制到仓库根目录，命名为 `farm.py`。在 `compare` 末尾将 `[(1, 2), (1, 1), (3, 2)]` 换成 `[(2, 1)]`，表示单价每涨 1 就多生产 2 件。在已选装 esey 的环境中运行 `python farm.py`，Windows 下加 `python tools/limited_run.py` 前缀。
+
+看「第三轮交货」，交货量从 **31,744 变成 31,748**。首行「第十期价格」来自另一组固定对照，保持不变。[逐笔核对开工与交货](../../research/cobweb/SUMMARY.md#生产者真的看了成交价吗)
 
 这个配方开工不耗料，流水里查不到开工扣料。第 3 轮业务前先查 `ctx.gi.production[3]` 的批数和到期轮，再查 `production` 中 `src` 为空的完工入库，最后用 `deliveries` 核对交货。三者数量应相同，详见[蛛网对照](PLAN.md#蛛网对照)。
 
