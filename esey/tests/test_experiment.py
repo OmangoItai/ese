@@ -6,7 +6,35 @@ from threading import Event, Thread
 import pytest
 from ese.loader import World
 
-from esey import Experiment
+from esey import Experiment, solve_industry
+
+
+def test_y22_industry_reads_world_without_running_it(monkeypatch):
+    w = world()
+    w.recipe({}, {"钢": 1}, workers=1, duration=1)
+    monkeypatch.setattr(World, "build", lambda *_: pytest.fail("静态求解不应构建运行世界"))
+    demand = {2: 3}
+    result = solve_industry(w, period=(1, 2), opening={2: 1}, closing_on_hand={2: 2},
+                            final_demand=demand)
+    demand[2] = 99
+    assert result.status == "solved" and result.output == {2: 400}
+    assert result.actual.output == {2: 4} and result.actual.final_demand == {2: 3}
+    assert result == solve_industry(w, period=(1, 2), opening={2: 100}, closing_on_hand={2: 200},
+                                    final_demand={2: 300}, paths={2: 0}, units="storage")
+
+
+def test_y22_industry_preserves_missing_inputs_and_errors():
+    w = world()
+    w.recipe({}, {"钢": 1}, workers=1, duration=1)
+    options = dict(period=(1, 2), opening={2: 1}, closing_on_hand={2: 0})
+    missing = solve_industry(w, **options)
+    assert missing.status == "missing" and missing.missing == ("final_demand",)
+    infeasible = solve_industry(w, **options, final_demand={2: 0})
+    assert infeasible.status == "infeasible" and infeasible.actual.signed_output == {2: -1}
+    with pytest.raises(ValueError, match="units"):
+        solve_industry(w, **options, units="invalid")
+    with pytest.raises(ValueError, match="REFERENCE"):
+        solve_industry(w, **options, paths={2: 99})
 
 
 def world(*, delivery=0, overlap=False):
@@ -194,7 +222,7 @@ def test_y12_units_and_segments(tmp_path, destination, runtime):
             fill, = first.accepted
             assert fill.quantity == 1 and fill.price == Fraction(5, 2)
             assert not last.accepted
-            with pytest.raises((AttributeError, TypeError)):
+            with pytest.raises(AttributeError, match="quantity.*只读"):
                 fill.quantity = 5
         else:
             assert not list(result.reports)
@@ -456,3 +484,79 @@ def test_y10_saved_cursor_and_branches(tmp_path):
     path.write_text(json.dumps(doc))
     with pytest.raises(ValueError):
         Experiment.from_snapshot(path)
+
+
+def test_readonly_context_subject_and_results():
+    def check(obj, *fields):
+        for name in fields:
+            for change, args in ((setattr, (100,)), (delattr, ())):
+                with pytest.raises(AttributeError, match=rf"\b{name} 是只读属性"):
+                    change(obj, name, *args)
+
+    x = Experiment(world())
+    check(x, "market", "world")
+
+    @x.ese
+    def inspect(ese, ctx):
+        with pytest.raises(AttributeError, match=r"ctx\.tick 是只读属性"):
+            ctx.tick = 100
+        check(ctx, "tick", "mode", "mi", "gi", "gov", "goods")
+        check(ctx.mi, "loans", "labor")
+        check(ctx.mi["钢"], "price_avg")
+        check(ctx.gi, "tick", "entities")
+        assert ctx.tick == 1 and ctx.mode == "market"
+
+    @x.decide(entity="卖方")
+    def seller(self, ctx):
+        check(self, "id", "money", "wage", "stock", "orders", "employees", "available")
+        check(ctx, "gi")  # 拒绝赋值不应先尝试读取受限数据。
+        with pytest.raises(PermissionError):
+            _ = ctx.gi
+        with pytest.raises(TypeError, match="stock.*只读"):
+            self.stock["钢"] = 0
+        with pytest.raises(TypeError, match="stock.*只读"):
+            del self.stock["钢"]
+        assert self.stock["钢"] == 100 and self.money == 0
+
+    x.market(blank)
+    result = x.run(1, seed=42, reports=True)
+    check(result, "status", "tick", "ticks", "mode", "reports", "build_seconds")
+    report, = result.reports
+    check(report, "tick", "accepted", "defaults")
+    assert result.status == "completed" and report.tick == 1 and not report.accepted
+
+
+def test_readonly_source_diagnostics_before_build():
+    from ese.compiler import CompileError
+    from esey.compiled import _Program
+
+    def change(ese, ctx):
+        ctx.tick = 100
+
+    def remove(ese, ctx):
+        del ctx.mi
+
+    def quote(ese, ctx):
+        ctx.mi[2].price_avg = 0
+
+    for fn, field in ((change, "tick"), (remove, "mi"), (quote, "mi[2].price_avg")):
+        with pytest.raises(CompileError) as error:
+            _Program({}, None).source([], {}, [fn], {})
+        assert f"ctx.{field} 是只读属性" in error.value.reason
+        assert error.value.function == fn.__name__
+
+    def cash(self, ctx):
+        self.money += 1
+
+    def stock(self, ctx):
+        self.stock[2] = 0
+
+    for fn, field in ((cash, "money"), (stock, "stock")):
+        with pytest.raises(CompileError) as error:
+            _Program({}, None).source([(3, None, False, fn, 1)], {}, [], {})
+        assert f"self.{field}" in error.value.reason and "只读" in error.value.reason
+
+    def tax(gov, ctx):
+        gov.tax = 0.1
+
+    _Program({}, None).source([], {"regulate": tax}, [], {})

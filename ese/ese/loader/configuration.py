@@ -9,6 +9,7 @@ from fractions import Fraction
 from math import ceil, floor
 from typing import TYPE_CHECKING, Literal
 
+from ..readonly import readonly_attributes
 from .cashflow import CashReport, Payroll, Trade, cash_flow
 from .errors import Report, ValidationError, fail
 from .industry_checks import Capacity, FinalUse, IndustryReport, Start, _validate
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from . import World
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class FirmPlan:
     """Capacity per firm, wage per worker per tick, assets and events per batch."""
@@ -33,6 +35,7 @@ class FirmPlan:
     events: tuple[Trade | Payroll, ...]
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Configuration:
     status: Literal["missing", "infeasible", "solved", "resource_gap"]

@@ -10,6 +10,7 @@ from heapq import heappop, heappush
 from typing import NamedTuple
 
 from driver.declarations import Fill
+from ese.readonly import readonly_attributes, readonly_property
 from ese_kernel import kernel
 
 
@@ -38,6 +39,7 @@ def _check(key):
         raise PermissionError("只能在所属世界的本次回调中使用挂单")
 
 
+@readonly_attributes(name="order")
 class _Order:
     __slots__ = ("_key", "_row", "_queue")
 
@@ -45,12 +47,6 @@ class _Order:
         object.__setattr__(self, "_key", key)
         object.__setattr__(self, "_row", row)
         object.__setattr__(self, "_queue", queue)
-
-    def __setattr__(self, name, value):
-        raise AttributeError("挂单及匹配剩余量只读")
-
-    def __delattr__(self, name):
-        raise AttributeError("挂单及匹配剩余量只读")
 
     def __getattr__(self, name):
         _check(self._key)
@@ -91,15 +87,16 @@ class _View(Sequence):
         _check(self._key)
         return self._select("good_id", self._resolve("good", good))
 
-    @property
+    @readonly_property
     def buys(self):
         return self._select("buyer_id")
 
-    @property
+    @readonly_property
     def sells(self):
         return self._select("seller_id")
 
 
+@readonly_attributes(name="orders")
 @dataclass(frozen=True, slots=True)
 class _Orders:
     goods: _View
@@ -107,6 +104,7 @@ class _Orders:
     labor: _View
 
 
+@readonly_attributes(name="orders")
 @dataclass(frozen=True, slots=True)
 class _Declarations(_Orders):
     _source: object
@@ -139,6 +137,7 @@ def lending(buyer, seller, buy, sell):
     return _quote(buyer, seller, buy, sell)
 
 
+@readonly_attributes(name="good")
 class _Good(NamedTuple):
     id: int
     name: str | None

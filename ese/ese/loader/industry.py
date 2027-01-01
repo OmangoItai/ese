@@ -7,6 +7,7 @@ from fractions import Fraction
 
 from ese_kernel import loader as _native
 
+from ..readonly import readonly_attributes
 from .errors import fail
 from .industry_checks import IndustryInputs, Recipe, check_industry
 from .plan import Batch, _text, _uint, literal
@@ -62,6 +63,7 @@ def allocate_industries(*, counts=None, total=None, weights=None):
     return result
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Composition:
     key: str
@@ -71,6 +73,7 @@ class Composition:
     deviation: int | None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class IndustryBatch(Batch):
     _view: bool = False

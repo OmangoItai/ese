@@ -6,6 +6,7 @@ import decimal
 from heapq import heapify, heappop, heappush
 import re
 
+from ..readonly import readonly_attributes
 from .errors import fail
 
 U32 = (1 << 32) - 1
@@ -15,6 +16,7 @@ _LIMIT = 4096
 _NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Decimal:
     negative: bool
@@ -113,11 +115,13 @@ class _Expression:
         return _binary("Sub", 0, self)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Ref(_Expression):
     ref: str
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Binary(_Expression):
     op: str
@@ -130,12 +134,14 @@ class _Distribution(_Expression):
     __slots__ = ()
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Uniform(_Distribution):
     low: Decimal
     high: Decimal
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Normal(_Distribution):
     mu: Decimal
@@ -143,6 +149,7 @@ class Normal(_Distribution):
     log: bool
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Choice(_Distribution):
     values: tuple[Decimal, ...]
@@ -152,30 +159,35 @@ class Choice(_Distribution):
 NumericRule = Decimal | Ref | Binary | Uniform | Normal | Choice
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Sample:
     k: int
     candidates: tuple | None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class CandidateGood:
     good_id: int
     good_key: str
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class SamplePlan:
     k: int
     candidates: tuple[CandidateGood, ...]
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Bounds:
     low: Decimal | None
     high: Decimal | None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class VariableDecl:
     key: str

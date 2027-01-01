@@ -37,7 +37,7 @@ def test_symbol_resolution_and_stable_id_order():
     assert firm.labels.base == (0,)
     assert firm.products.base == (4,)
     assert [(s.good_id, s.good_key) for s in firm.stock] == [(2, "good:0"), (3, "good:1")]
-    with pytest.raises(FrozenInstanceError):
+    with pytest.raises(FrozenInstanceError, match=r"\.base.*只读"):
         firm.products.base = ()
     car.rename("车")
     assert w._plan().initial_mi == p.initial_mi

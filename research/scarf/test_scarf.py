@@ -1,11 +1,15 @@
 """Scarf 规格 §4–7 的手算例、引擎实验和独立重演。"""
 import csv
 import json
+import shutil
+import subprocess
+from contextlib import contextmanager
+from pathlib import Path
 from fractions import Fraction as F
 
 import pytest
 
-from research.scarf import analysis, audit, scarf, theory
+from research.scarf import analysis, audit, recording, scarf, theory
 from research.scarf.cases import Case, PRICES, matrix
 
 
@@ -76,37 +80,20 @@ def test_public_probe(tmp_path, monkeypatch, group, start):
         scarf.run(root, [case])
 
 
-def test_lagged_cash_and_joint_budget():
-    prices = (320000, 240000)
-    draws = ((7, 0), (2, 0))
-    ask, bid = scarf.auction_orders(0, (100000, 0, 0), prices, draws, (0, 0))
-    assert (ask.target, bid.target) == (40000, 80000)
-    assert (ask.signed, bid.signed, bid.reason) == (-60000, 0, "budget")
-    a, b = scarf.auction_orders(0, (40000, 0, 1920000), prices, draws, (0, 0))
-    assert (a.signed, b.signed) == (0, 80000)
-    factor = scarf.buy_factor([10000, 10000], [300000, 200000], 250000)
-    assert factor == F(1, 2)
-    assert scarf.grid(150) == scarf.grid(250) == (200, 0)
-    assert scarf.grid(49) == (100, 1) and scarf.grid(2000100) == (2000000, 1)
+@pytest.fixture(scope="module")
+def policy_suite(tmp_path_factory):
+    source = Path(__file__).parent / "native/src/lib.rs"
+    binary = tmp_path_factory.mktemp("scarf") / "policy-tests.exe"
+    subprocess.run(["rustc", "--edition=2021", "--test", source, "-o", binary], check=True)
+    return binary
 
 
-def order(i, good, qty, price):
-    return dict(order_id=i, good_id=good, buyer_id=i+3 if qty > 0 else 0,
-                seller_id=i+3 if qty < 0 else 0, quantity=abs(qty),
-                min_price=price if qty < 0 else 1, max_price=price if qty > 0 else 200)
-
-
-def test_priority_across_two_books():
-    ask, bid = order(0, 2, -2, 31), order(1, 2, 3, 33)
-    keys = {(3, 2): 2, (4, 2): 3}
-    assert scarf.match_orders([bid, ask], keys) == [
-        dict(seller_id=3, buyer_id=4, good_id=2, qty=2, price=31, ask_order=0, bid_order=1)]
-    assert scarf.match_orders([bid, ask], {**keys, (4, 2): 1})[0]["price"] == 33
-    assert not scarf.match_orders([ask, order(1, 2, 3, 30)], keys)
-    orders = [ask, bid, order(2, 2, -2, 31), order(3, 3, -1, 2), order(4, 2, -1, 30)]
-    arrivals = {**keys, (5, 2): 2, (6, 3): 1, (7, 2): 2}
-    fills = scarf.match_orders(list(reversed(orders)), arrivals)
-    assert [(o["ask_order"], o["qty"], o["price"]) for o in fills] == [(4, 1, 30), (0, 2, 31)]
+@pytest.mark.parametrize("rule", ["lagged_cash_and_joint_budget", "price_time_priority_and_separate_books",
+                                  "probe_midpoint"])
+def test_rust_rules(policy_suite, rule):
+    result = subprocess.run([policy_suite, "--exact", f"model::tests::{rule}"], check=True,
+                            capture_output=True)
+    assert b"1 passed" in result.stdout
 
 
 def test_reset_and_inputs(tmp_path):
@@ -130,7 +117,7 @@ def test_reset_and_inputs(tmp_path):
                 assert q["price"] == before["next_a" if q["good_id"] == "2" else "next_b"]
         for n in (1, 2):
             path = root / case.directory(n)
-            state = json.loads((path / "final.json").read_bytes())
+            state = json.loads((path / "final.json").read_bytes())["state"]
             assert not state["pending"] and not state["clearing"]["entries"]
             assert state["ledger"]["move_count"] == len((path / "moves.jsonl").read_bytes().splitlines())
             for tick in map(json.loads, (path / "ticks.jsonl").read_bytes().splitlines()):
@@ -172,13 +159,19 @@ def test_angle_boundaries_and_gaps():
     assert analysis.motion([a, b, a, b, a, b, a, b, a], False)["direction"] == "zero"
 
 
-@pytest.fixture
-def tiny_run(tmp_path):
+@pytest.fixture(scope="module")
+def sample(tmp_path_factory):
     cases = [Case("CCW", "P1", 6, h="0.08"), Case("CCW", "3", 4, 2), Case("CW", "3", 4, 2)]
-    root = tmp_path / "first"
+    root = tmp_path_factory.mktemp("experiments") / "first"
     scarf.run(root, cases)
     audit.verify(root, cases=cases, derive=True)
     return root, cases
+
+
+@pytest.fixture
+def tiny_run(sample, tmp_path):
+    root, cases = sample
+    return shutil.copytree(root, tmp_path / "copy"), cases
 
 
 def test_independent_and_repeat(tiny_run, tmp_path):
@@ -188,7 +181,7 @@ def test_independent_and_repeat(tiny_run, tmp_path):
     expected = audit.verify(root, cases=cases)
     assert audit.verify(root, raw=False, cases=cases) == expected
     assert audit.verify(other, cases=cases, derive=True) == expected
-    assert audit.compare(root, other, logs=True) == 25
+    assert audit.compare(root, other, logs=True) == 30
     (other / "reads.csv").write_text("wrong\n")
     with pytest.raises(ValueError, match="reads.csv"):
         audit.compare(root, other, logs=True)
@@ -230,7 +223,7 @@ def test_detect_broken_settlement(tiny_run, problem):
     elif problem == "wrong_ledger":
         final = path / "final.json"
         state = json.loads(final.read_bytes())
-        state["ledger"]["rows"][3][0]["bal"][0] += 1
+        state["state"]["ledger"]["rows"][3][0]["bal"][0] += 1
         final.write_text(json.dumps(state))
     else:
         with log.open("a") as file:
@@ -239,18 +232,74 @@ def test_detect_broken_settlement(tiny_run, problem):
         audit.verify(root, cases=cases)
 
 
-def test_preserve_failed_tick(tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind,field", [("t2_fill", "good_id"), ("t3_settle", "dst")])
+def test_reject_wrong_move_before_carry(tmp_path, monkeypatch, kind, field):
+    root = tmp_path / "failure"
+    case = Case("CCW", "3", 4, 2)
+    run_period = scarf.play
+
+    def corrupt(case, initial, roster, path):
+        result = run_period(case, initial, roster, path)
+        # 保持行长、量价、批准单和交收编号原样，只替换商品或收货人。
+        log = path / "moves.jsonl"
+        lines = log.read_bytes().splitlines(keepends=True)
+        for i, raw in enumerate(lines):
+            row = json.loads(raw)
+            if row["kind"] == kind and row["good_id"] == 2:
+                if field == "good_id":
+                    row[field] = 3
+                else:
+                    row[field][0] += 1 if row[field][0] < 17 else -1
+                lines[i] = json.dumps(row, separators=(",", ":")).encode() + b"\n"
+                assert len(lines[i]) == len(raw) and row["tick"] == 1
+                break
+        else:
+            pytest.fail("首轮没有 A 的交收流水")
+        log.write_bytes(b"".join(lines))
+        return result
+
+    monkeypatch.setattr(scarf, "play", corrupt)
+    with pytest.raises(ValueError, match="交收流水不符"):
+        scarf.run(root, [case])
+    failure = json.loads((root / case.directory(1) / "failure.json").read_bytes())
+    assert failure["key"] == [case.key, 1, 1]
+    assert not rows(root, "holdings") and not (root / case.directory(2)).exists()
+
+
+@pytest.mark.parametrize("line,bad,reason,tick,reports", [
+    (16, "0 5", "shock outside", 1, 0),
+    (16 + 2*30, "0 5", "shock outside", 3, 2),
+    (1, "10 0", "invalid expected price", 1, 1),
+])
+def test_preserve_failed_tick(tmp_path, monkeypatch, line, bad, reason, tick, reports):
     root = tmp_path / "failure"
     case = Case("CCW", "0", 8, 2)
-    def fail(self):
-        raise ValueError("模拟撮合异常")
-    monkeypatch.setattr(scarf.Auction, "match", fail)
-    with pytest.raises(ValueError, match="模拟撮合异常"):
+    raw = recording.period_inputs
+
+    @contextmanager
+    def corrupt(case, folder, rng, memory):
+        with raw(case, folder, rng, memory):
+            path = folder / "inputs"
+            rows = path.read_text().splitlines()
+            rows[line] = bad
+            path.write_text("\n".join(rows))
+            yield
+
+    monkeypatch.setattr(recording, "period_inputs", corrupt)
+    with pytest.raises(ValueError, match=f"执行轮数不符|{reason}"):
         scarf.run(root, [case])
     entry = json.loads((root / "manifest.json").read_bytes())["cases"][0]
-    assert (entry["status"], entry["period"], entry["tick"]) == ("failed", 1, 1)
-    assert "模拟撮合异常" in entry["error"]
-    failure = json.loads((root / case.directory(1) / "failure.json").read_bytes())
-    assert failure["key"] == [case.key, 1, 1] and failure["report"] is None
-    assert len(failure["draws"]) == len(failure["quotes"]) == 15
-    assert not rows(root, "trades")
+    assert (entry["status"], entry["period"], entry["tick"]) == ("failed", 1, tick)
+    path = root / case.directory(1)
+    failure = json.loads((path / "failure.json").read_bytes())
+    assert failure["key"] == [case.key, 1, tick] and reason in failure["native"]
+    diag = path / "diagnostic"
+    assert (diag / "inputs").exists() and not rows(root, "trades")
+    completed = (path / "ticks.jsonl").read_bytes().splitlines()
+    assert len(completed) == reports
+    assert len((diag / "quotes").read_bytes().splitlines()) == (tick-1)*30
+    assert len((diag / "reads").read_bytes().splitlines()) == (tick-1)*2
+    actual = sum(json.loads(row)["proposed"] for row in completed)
+    assert len((diag / "proposals").read_bytes().splitlines()) == actual
+    if tick > 1:
+        assert actual > 0

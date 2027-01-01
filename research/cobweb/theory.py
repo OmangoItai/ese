@@ -118,30 +118,25 @@ def _balance(state, accounts, output, tick):
            ({}, {}, []), label + "生产投入、在途单或挂单")
 
 
-def check_case(root: Path, case: Case, modes):
-    """按流水还原交易。双端运行时也逐轮比较业务报告和存档。"""
-    def read(mode, name):
-        return (root / mode / case.key / name).read_bytes()
+def check_case(root: Path, case: Case):
+    """按原生流水还原交易，核对策略记录、逐轮报告和轮前存档。"""
+    folder = root / "compiled" / case.key
 
     def snapshot(tick):
-        name = f"state-{tick:02}.json"
-        state = json.loads(read(modes[0], name))
-        for mode in modes[1:]:
-            _equal(json.loads(read(mode, name)), state, f"第 {tick} 轮两端存档")
-        return state
+        data = json.loads((folder / f"state-{tick:02}.json").read_bytes())
+        _equal((data["completed_tick"], data["control_tick"], data["next_macro"]),
+               (tick, tick + 1, 1), f"第 {tick} 轮存档位置")
+        return data["state"]
 
-    def lines(mode, name):
-        return [json.loads(line) for line in read(mode, name).splitlines()]
+    def lines(name):
+        return [json.loads(line) for line in (folder / name).read_bytes().splitlines()]
 
-    mode = modes[0]
-    ticks = lines(mode, "ticks.jsonl")
-    moves = lines(mode, "moves.jsonl")
+    ticks = lines("ticks.jsonl")
+    moves = lines("moves.jsonl")
+    traces = lines("trace.jsonl")
     _equal(len(ticks), case.ticks, "业务报告轮数")
+    _equal(len(traces), case.ticks, "策略记录轮数")
     _equal(len(moves), 5 * case.periods - 1, "流水行数")
-    for other in modes[1:]:
-        _equal(lines(other, "moves.jsonl"), moves, "两端流水")
-        reports = [row["report"] for row in lines(other, "ticks.jsonl")]
-        _equal(reports, [row["report"] for row in ticks], "两端业务报告")
 
     initial = snapshot(0)
     _equal((initial["seed"], initial["mi_period"], initial["mi_noise"], initial["gi_noise"]),
@@ -156,13 +151,13 @@ def check_case(root: Path, case: Case, modes):
     output = offset = 0
     batches = previous = None
     theory = theory_path(case)
-    for tick, record in enumerate(ticks, 1):
+    for tick, (report, trace) in enumerate(zip(ticks, traces, strict=True), 1):
         label = f"第 {tick} 轮"
         state = snapshot(tick)
         tasks, quote = state["business"]["tasks"], state["market"]["goods"]["2"]
-        report, trace = record["report"], record["trace"]
+        begin = offset
         expected = dict(tick=tick, expired=0, cleared_past=[], skipped=0, proposed=tick % 2,
-                        layoffs=[], accepted=[], cleared_now=[])
+                        layoffs=[], accepted=[], cleared_now=[], defaults=[])
         # 偶数轮开工的商品在下一个奇数轮上市，两轮对应同一个理论产量。
         theory_q, theory_p = theory[tick // 2]
         if tick % 2 == 0:
@@ -171,8 +166,7 @@ def check_case(root: Path, case: Case, modes):
             _equal(batches, theory_q, label + "实际开工批数")
             _equal(tasks[0], dict(enterprise=3, recipe=0, batches=batches, workers=0, due=tick + 1,
                                   started=dict(outputs={"2": 1}, workers=0, duration=1)), label + "开工记录")
-            if mode == "hot":
-                _equal(trace, dict(price_avg=previous, trades=1, batches=batches), label + "生产决策")
+            _equal(trace, [tick, 1, previous, batches], label + "生产决策")
             q, p, payment = 0, None, 0
         else:
             _equal(tasks, [], label + "完工后在制任务")
@@ -191,17 +185,9 @@ def check_case(root: Path, case: Case, modes):
             _equal(trade_id, 3 * period - 1, label + "成交单号")
             expected["accepted"] = [dict(order_id=trade_id, due_at=tick, tax=0, price=p, qty=q)]
             expected["cleared_now"] = [trade_id]
-            # 原生记录提供成交单号与供需量，挂单号仅在 Python 回调中可读。
-            ask_id = bid_id = None
-            if mode == "hot":
-                ask, bid = trace["orders"]
-                for order, number, seller, buyer in ((ask, trade_id - 2, 3, 0), (bid, trade_id - 1, 0, 4)):
-                    _equal(order, dict(order_id=number, seller_id=seller, buyer_id=buyer, good_id=2,
-                                       quantity=q, min_price=1, max_price=65535, created_at=tick,
-                                       deleted_at=tick + 1, status="挂单"), label + "原始挂单")
-                _equal(trace["fill"], dict(seller_id=3, buyer_id=4, good_id=2, qty=q, price=p,
-                                           ask_order=ask["order_id"], bid_order=bid["order_id"]), label + "撮合")
-                ask_id, bid_id = ask["order_id"], bid["order_id"]
+            _equal(trace, [tick, trade_id - 2, trade_id - 1, 3, 4, 2, 2, q, q, p,
+                           1, 65535, 1, 65535, tick, tick + 1, tick, tick + 1], label + "原始挂单与撮合")
+            ask_id, bid_id = trace[1:3]
             row = dict(case=case.name, premium=case.premium, period=period,
                        source="生产" if rows else "期初库存", previous_price=previous,
                        start_tick=tick - 1 if rows else None, batches=batches,
@@ -214,9 +200,11 @@ def check_case(root: Path, case: Case, modes):
                        theory_quantity=theory_q, theory_price=theory_p,
                        quantity_error=q - theory_q, price_error=p - theory_p)
             row.update(ask_order=ask_id, bid_order=bid_id,
-                       log_file=f"{mode}/{case.key}/moves.jsonl", first_line=offset + 1, last_line=end)
+                       log_file=f"compiled/{case.key}/moves.jsonl", first_line=offset + 1, last_line=end)
             rows.append(row)
             previous, offset = p, end
+        expected["moves"] = [[m["kind"], m["good_id"], m["src"], m["dst"], m["qty"]]
+                             for m in moves[begin:offset]]
         _equal(report, expected, label + "业务报告")
         _equal(quote, dict(volume=q, trades=tick % 2, demand=q, supply=q, unfilled_demand=0,
                            unfilled_supply=0, price_avg=p, price_high=p, price_low=p, turnover=payment),
@@ -226,28 +214,22 @@ def check_case(root: Path, case: Case, modes):
 
 
 def compare(rows, reference=REFERENCE):
-    """与随文的 36 笔成交逐列核对。单跑原生时区分未导出的字段。"""
+    """与随文的 36 笔成交逐列核对，包含实际卖单和买单编号。"""
     with reference.open(encoding="utf-8-sig", newline="") as stream:
         expected = list(csv.DictReader(stream))
     _equal(len(rows), len(expected), "成交笔数")
     for index, (row, saved) in enumerate(zip(rows, expected), 1):
-        if reference == REFERENCE and row["log_file"].startswith("compiled/"):
-            saved.update(ask_order="", bid_order="", log_file=saved["log_file"].replace("hot/", "compiled/"))
         _equal({k: "" if v is None else str(v) for k, v in row.items()}, saved, f"对照表第 {index} 笔成交")
 
 
 def check(root: Path):
     inputs = json.loads((root / "inputs.json").read_bytes())
-    runtime = inputs["runtime"]
-    if runtime not in {"hot", "compiled", "both"}:
-        raise ValueError("未知运行方式")
-    _equal(inputs, dict(runtime=runtime, seed=SEED, equilibrium=EQUILIBRIUM, initial_quantity=INITIAL_Q,
+    _equal(inputs, dict(runtime="compiled", seed=SEED, equilibrium=EQUILIBRIUM, initial_quantity=INITIAL_Q,
                         buyer_cash=BUYER_CASH, cases=[asdict(case) for case in CASES]), "实验参数")
-    modes = ("hot", "compiled") if runtime == "both" else (runtime,)
     rows = []
     for case in CASES:
         try:
-            rows.extend(check_case(root, case, modes))
+            rows.extend(check_case(root, case))
         except (KeyError, IndexError, TypeError, OSError, ValueError) as error:
             raise ValueError(f"{case.key} 记录核对失败，{error}") from error
     compare(rows)

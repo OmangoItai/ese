@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from ese.readonly import readonly_attributes
 
 _TRADE = {"seller_id", "buyer_id", "good_id", "qty", "price"}
 _ORDER = {"seller_id", "buyer_id", "good_id", "qty", "price_min", "price_max", "deleted_at"}
@@ -19,6 +20,7 @@ _FIELDS = {
 }
 
 
+@readonly_attributes(name="plan")
 @dataclass(frozen=True, slots=True)
 class Plan:
     """仅本次回调有效。decide 返回 (原 plan, 间隔)，allocate 只返回间隔。"""
@@ -31,6 +33,7 @@ class Plan:
         return _Queue(self._handle, name, self._units)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Queue:
     _handle: object
@@ -48,6 +51,7 @@ class _Queue:
         return _Batch(self._handle, self.name, tick, self._units)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Batch:
     _handle: object

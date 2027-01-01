@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 import ese_kernel as k
+from ese.readonly import readonly_property
 from ese.units import Units, _actual
 
 
@@ -159,7 +160,7 @@ class TickRunner(Control):
         self.state_hash.append(value.hex())
         self._digest.update(value)
 
-    @property
+    @readonly_property
     def fingerprint(self):
         return self._digest.hexdigest() if self.hashes else None
 
@@ -198,7 +199,7 @@ class TickRunner(Control):
         self.version = version
         self.policy = policy
 
-    @property
+    @readonly_property
     def tick(self):
         return self.engine.tick
 

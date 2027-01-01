@@ -2,66 +2,141 @@
 
 [English](README.md) · **简体中文**
 
-## 投入产出平衡，工厂为什么还会缺钢？
+**ESE 是专为经济模拟打造的引擎。** 你给家庭、企业、银行和政府写规则，ESE 追踪每笔钱、每批货和每次生产。
 
-两份生产计划从相同的库存起步，都排了六批生产，期末都剩下 750 份钢材。只把首批钢材的到货时间推迟一轮，第二批生产还能按时开工吗？
+**钢厂今天订矿，后天能开工吗？** 用 Python 实验框架 **esey** [跑一次模拟](#esey-zh)。一轮代表一天，下面是实验 `x` 中的钢厂策略。
 
-## 四套社会模板的研究结果
-
-**晚到一轮，第 6 轮就缺 750 份钢材。** 工业社会有 1,000 户家庭、100 家企业。第 6 轮到货时，机械厂和日用品厂先收货再领料，刚好够用。改到第 7 轮到货，第 6 轮领料时就会出现缺口。迟到的钢材能补平计划账，所以仅查期末库存会漏掉这次短缺。
-
-| 首批到货 | 第 6 轮缺口 | 期末在手 | 与期末目标的差额 |
-|---|---:|---:|---:|
-| 第 6 轮 | 0 | 750 | 0 |
-| 第 7 轮 | 750 | 750 | 0 |
-
-四套模板还回答了另一个问题。每户每五轮的最终使用都按初始价计为 30，为什么小型社会的户均总产值是 45，现代工业社会却有 83.5？芯片进入电路板，电路板又进入家电。逐道工序汇总时，每一层中间品都会计入总产值。
-
-![四套社会的户均总产值依次为 45、54.6、55.55、83.5，扣除中间投入后均为 30](research/loader/figures/per-household.svg)
-
-[研究报告](research/loader/README.md)核对四套构造的期初资源和第 1–30 轮的给定计划。各模板的消费篮子不同，参数也未经现实数据校准。结果不能用于比较生活水平，实际成交和短缺后的停工、补产还要另做策略实验。
-
-<a id="三个经典模型的检验结果"></a>
-
-## 四个经典模型的检验结果
-
-| 实验与复算 | 对照依据 | ESE 结果 |
-|---|---|---|
-| [列昂惕夫投入产出](research/leontief/SUMMARY.md) · [复算](research/leontief/SUMMARY.md#复算方法) | 两部门年度物量表与独立方程解 | 小麦 100 蒲式耳、布 50 码、未治理排放 60 克。[15 项指标](research/leontief/data/summary.csv)差额均为零 |
-| [蛛网定理](research/cobweb/SUMMARY.md) · [复算](research/cobweb/SUMMARY.md#复算方法) | 一期生产时滞，三组自设供给系数，理论递推十期 | [30 笔主实验成交](research/cobweb/data/trades.csv)的量价误差均为零。另将首价提高 2，次期交付分别增加 1、2、3 件 |
-| [零智能双向拍卖](research/zi/SUMMARY.md) · [复算](research/zi/SUMMARY.md#复算方法) | 四个市场、六个种子，逐笔重演 [48 场拍卖](research/zi/data/efficiency.csv) | 允许亏本和禁止亏本两组的平均配置效率分别为 **76.39%** 和 **99.46%** |
-| [Scarf 交换经济](research/scarf/SUMMARY.md) · [复算](research/scarf/SUMMARY.md#复算方法) | 各机制内只轮换初始禀赋，[9 场试探与 30 场拍卖](research/scarf/data/summary.csv) | 9 场试探均符合预测。拍卖中，两个循环组的 20 场净旋转方向全部相符，19 场绕满一圈。理论收敛组仅 1/10 场末五期比首五期更接近均衡 |
-
-零智能拍卖每轮重新抽价，直到没有可行交易。原论文采用固定时限，以上效率只适用于本次市场与停止条件。Scarf 拍卖使用自设的家庭报价规则，450 期共 38,580 笔成交，不能据此推断真人行为。[复现范围](research/README.md#四项经典实验复现到了哪一步) · [图表与独立复算](research/README.md#图表参数和复算材料)
-
-### 同一场拍卖的两种运行方式
-
-零智能拍卖市场 D、禁止亏本组、种子 1。两端共用初始世界和预先抽好的报价输入，各跑 224,429 轮，18 笔成交的 72 条交收流水逐条一致。
-
-| 策略 | 构建 | 运行 | 合计 |
-|---|---:|---:|---:|
-| Python 热替换 | 无需单独构建 | 153.200 秒 | 153.200 秒 |
-| Rust 原生 Release | 67.947 秒 | 55.476 秒 | 123.423 秒 |
-
-仅计运行，Python 用时为原生的 **2.76 倍**。在 Windows 11、i5-12600KF、Python 3.12.11、rustc 1.87.0 上各测一次。保留交收日志，关闭逐轮哈希和详细报告。该场成交稀疏，耗时比只代表这次测量。[原始计时](research/zi/data/benchmark.json) · [计时范围与复测方法](research/EVALUATION.md#同一场拍卖要跑多久)
-
-## 引擎能做什么
-
-- [构建世界](ese/docs/loader.md)，声明家庭、企业、银行与政府，设置生产配方、工资、库存和运输时间。
-- [编写策略](ese/docs/examples.md)，让主体分别或共同决策，选择 `market` 或 `allocate` 内核模式。[跟踪一笔买卖](ese/docs/quickstart.md)，看税款、货款和商品何时到账。
-- [对照实验](ese/docs/SPEC.md#4-对照实验)，用多组种子比较策略，从存档另开分支，用流水核对账本。可以在轮间热替换 Python 策略，也能把支持的策略[编译为原生程序](ese/docs/compiler.md)。
-- 在 Python 和原生程序中[暂停运行](ese/docs/examples.md#暂停编辑和原地继续)，批量查看或修改状态，校验通过后在同一实例继续。
-
-## 运行钢材实验
-
-准备 Python 3.12 及以上版本、uv、带 Cargo 的 Rust 工具链和平台链接器。在仓库根目录执行以下命令。第一条构建 Rust 扩展，第二条在临时目录直接运行下方示例。
-
-```bash
-uv sync --locked
-uv run --locked python tools/check_docs.py --examples README.zh-CN.md
+```python esey
+@x.decide(entity="钢厂")
+def plan(mill, ctx):
+    if ctx.tick == 1:
+        mill.borrow(2000, rate=0.01, duration=30)
+        mill.buy("铁矿石", 100, price=20)
+        mill.hire(5)
+        mill.produce("炼钢", 10).at(3)
 ```
 
-要修改参数，可把代码保存为仓库根目录的 `steel.py`，运行 `uv run --locked python steel.py`。库存事件使用定点存储整数，期末在手量已经换算为实物单位。
+钢厂借钱买矿，招了 5 人，计划第 3 天炼 10 批钢。每人每天能炼 1 批。矿石第 3 天到，第 4 天就有 **5 份钢**。晚到一天，错过唯一一次开工，产量就是 **0**。
+
+**[research · 看研究结果](#research-zh)**　·　**[esey · 试跑这家钢厂](#esey-zh)**　·　**[ESE · 看引擎架构](#ese-zh)**
+
+<a id="三个经典模型的检验结果"></a>
+<a id="四个经典模型的检验结果"></a>
+
+<a id="research-zh"></a>
+
+## research 经济学实验
+
+[四项研究](research/README.md)都给出假设、数据和原论文出处。无需安装引擎就能看图表，或[只用 Python 复核结果](research/README.md#用标准库独立复算)。
+
+| 问题 | 模拟结果 |
+|---|---|
+| [蛛网模型 · 丰收后，粮价会稳定吗？](research/cobweb/SUMMARY.md) | 农场看上期粮价决定种多少。反应从弱到强，价格波动分别缩小、持平、放大。30 笔成交的价格和数量都符合预测。 |
+| [列昂惕夫 · 只算家庭消费会漏掉多少排放？](research/leontief/SUMMARY.md) | 农场和工厂生产小麦和布，也要用掉一部分小麦和布。只算家庭买走的部分，60 克排放就会漏算 **26.5 克**。 |
+| [零智能拍卖 · 随机报价时，禁止亏本会怎样？](research/zi/SUMMARY.md) | 24 对拍卖中，成交量从 720 件降至 541 件。按四个市场平均，买卖双方的合计收益却从理论上限的 76.39% 升至 99.46%。 |
+| [Scarf · 价格会走向供需平衡吗？](research/scarf/SUMMARY.md) | 只报意向时，9 条价格路径都符合预测。改用自设规则拍卖，理论上应趋于平衡的 10 场中，只有 1 场的末五期比首五期更接近平衡。 |
+
+[哪些结论与原论文一致，哪些条件变了？](research/README.md#四项经典实验复现到了哪一步) · [重跑实验](research/README.md#在本地运行)
+
+<a id="esey-zh"></a>
+
+## esey 用 Python 做对照
+
+[钢厂示例](esey/examples/steel.py)从同一起点跑两次，**只把矿石运输时间从 2 天改为 3 天**。看两行输出末尾，产量分别是 **5 和 0**。
+
+[准备好 Python 3.12+、uv、Rust 和链接器](ese/docs/quickstart.md#准备环境)，在仓库根目录选一条运行。首次安装会构建引擎，之后改这个例子的 Python 策略无需重新编译。
+
+**Windows**（带[内存保护](tools/README.md#进程树限额)）
+
+```powershell
+python tools/limited_run.py uv run --locked --extra esey python esey/examples/steel.py
+```
+
+**macOS / Linux**
+
+```bash
+uv run --locked --extra esey python esey/examples/steel.py
+```
+
+**试改一行。** 把 `steel.py` 里的 `mill.hire(5)` 改成 `mill.hire(10)` 再跑。产量变为 **10 和 0**。人手翻倍，只有按时到货的钢厂能多产。
+
+<a id="自己改一次农场的反应"></a>
+
+<details>
+<summary>再试一次 · 粮价涨 2，农场下期多交多少粮？</summary>
+
+把上方命令里的 `steel.py` 换成 [cobweb.py](esey/examples/cobweb.py)。第一轮卖粮，第二轮看成交价决定种多少，第三轮交货。看「第三轮交货」的三行，差值依次是 **+1、+2、+3**。
+
+![首笔单价提高 2 后，三种生产规则让下一期交货分别增加 1、2、3 件，单价分别下降 1、2、3](research/cobweb/figures/intervention.svg)
+
+把脚本复制到仓库根目录，命名为 `farm.py`。在 `compare` 末尾将 `[(1, 2), (1, 1), (3, 2)]` 换成 `[(2, 1)]`，表示单价每涨 1 就多生产 2 件。把命令里的脚本路径换成 `farm.py` 再跑。
+
+第三轮交货从 **31,744 变成 31,748**。首行「第十期价格」来自另一组固定对照，保持不变。[逐笔查开工与交货](research/cobweb/SUMMARY.md#生产者真的看了成交价吗)
+
+</details>
+
+[写第一个实验](esey/docs/quickstart.md) · [策略语法](esey/docs/syntax.md) · [让 AI 帮你写](esey/skills/esey/SKILL.md)
+
+<a id="总体架构"></a>
+
+<a id="ese-zh"></a>
+
+## ESE 引擎架构
+
+**只用引擎可以跳过 esey。** [从两轮面包交易开始](ese/docs/quickstart.md) · [使用手册](ese/docs/README.md) · [API 速查](ese/docs/api.md) · [设计规格](ese/docs/design/README.md)
+
+Loader 按你的设置生成家庭和企业。策略决定谁想做什么，可以用 Python 直接运行，也能把支持的写法编译成原生程序。两种方式共用一个 [Rust 内核](ese/docs/design/kernel/kernel.md)，负责调度、校验和记账。
+
+![从世界和策略到对照实验。Loader 建立初始世界，Python 驱动和编译后的程序共用同一内核](ese/docs/images/zh-CN/architecture.svg)
+
+<details>
+<summary>内核模块 · 一笔买卖怎样记账？</summary>
+
+家庭花 20 买两份面包。第一轮政府收税 2，余款 18 和面包都在途中。第二轮面包店收到 18，家庭收到面包。[逐轮核账](ese/docs/quickstart.md#读账本)
+
+![付款、收税、交货与净货款到账](ese/docs/images/zh-CN/economy.svg)
+
+[内核](ese/docs/design/kernel/kernel.md)把挂单和实际执行分开。它检查交易条件，按交付日期登记钱和货，轮末发布行情和全局信息。
+
+![内核中的策略接口、挂单、五类执行队列、账本、清算表、信息发布和存档](ese/docs/images/zh-CN/kernel.svg)
+
+</details>
+
+<details>
+<summary>单轮调度与队列依赖 · 当天到的矿石能当天用吗？</summary>
+
+能。[每轮](ese/docs/design/kernel/kernel-tick.md)先处理到期事项，再让各方决策。可以让市场撮合订单（`market`），也可以自行指定谁分到什么（`allocate`）。
+
+![单轮从到期处理、决策到市场撮合或指定分配，再到执行、交付和信息发布](ese/docs/images/zh-CN/tick.svg)
+
+借贷先于商品交易，交付和雇佣都先于开工。钢厂能用上当天到的矿石和新招的工人。[实际开工量](ese/docs/design/kernel/kernel-business.md#47-裁员生产与完工)取决于计划、原料和可用人手中最紧的一项。
+
+![借贷后执行商品交易和交付，借贷与裁员后可雇佣，交付与雇佣后才能开工](ese/docs/images/zh-CN/queues.svg)
+
+</details>
+
+<details>
+<summary>世界生成与策略编译 · 怎样给同一个社会换一套规则？</summary>
+
+[Loader](ese/docs/loader.md) 可以一次生成 100 户家庭。每户 3 人、存款 500，合计 300 人、存款 5 万。也可以直接选用[四套社会模板](research/loader/README.md)。
+
+![Loader 将家庭批量声明展开并核对总人口与存款](ese/docs/images/zh-CN/loader.svg)
+
+Python 策略可以在两轮之间更换。对[支持编译的策略](ese/docs/compiler.md)，编译器生成 Rust 程序。还可以从[同一份存档](ese/docs/SPEC.md#中断另存与分支续跑)分别运行两套规则，比较后果。
+
+![Python 直接驱动内核，或经编译器生成 Rust 并构建原生程序](ese/docs/images/zh-CN/compiler.svg)
+
+</details>
+
+<a id="投入产出平衡工厂为什么还会缺钢"></a>
+<a id="运行钢材实验"></a>
+
+<details>
+<summary>只用 ESE · 期末库存够，为什么开工时还会缺钢？</summary>
+
+换到[工业社会模板](research/loader/README.md#首批补货和开工数)，检查 100 家企业的生产计划。钢材第 6 轮到，刚好够用。第 7 轮到，第 6 轮就缺 750 份。两种计划的期末库存却都是 750 份。
+
+在已安装 ESE 的环境中运行 `python tools/check_docs.py --examples README.zh-CN.md`。Windows 加[内存保护](tools/README.md#进程树限额)前缀。输出依次是到货轮次、第 6 轮缺口、期末在手量。
 
 ```python
 from fractions import Fraction
@@ -86,30 +161,24 @@ for arrival in (6, 7):
     assert (gap, closing) == ((0, 750) if arrival == 6 else (750, 750))
 ```
 
-每行依次为首批到货轮次、第 6 轮缺口和期末在手量。
-
 ```text
 6 0 750
 7 750 750
 ```
 
-运行 `uv run --locked python research/loader/reproduce.py` 可从四套正式模板复算[全部十张表和五张图](research/loader/README.md#6-数据来源与复算)。
+</details>
 
-## 总体架构
+## Performance 满载时要多久、占多少内存？
 
-[Loader](ese/docs/design/loader/loader.md) 把声明转换为初始世界。Python 驱动和[编译后的原生程序](ese/docs/design/compiler/compiler.md)共用同一套 [Rust 内核](ese/docs/design/kernel/kernel.md)。内核校验指令、调度任务、执行记账并发布下一轮可读的信息。
+Windows 11、i5-12600KF、16 GiB 内存。每户家庭、每家企业每轮各挂 5 单，企业还要生产。**50 万个参与者，每轮共挂 250 万单。**
 
-逐轮报告和状态哈希可分别开关，Debug 构建默认开启，Release 构建默认关闭。运行中出错时，引擎会报告轮次、阶段和原因并停止。可从[有效存档](ese/docs/SPEC.md#中断另存与分支续跑)新建实例续跑。
+| 50 万参与者，同一版内核 | 前 5 轮总耗时 | 平均每轮结束时占用内存 |
+|---|---:|---:|
+| 手写 Rust 策略，直接调用 ESE | 40.5 秒 | 1.40 GB |
+| 用 esey 直接运行 Python 策略 | 28 分 53 秒 | 2.44 GB |
 
-![世界声明与策略经装载、热替换或编译后进入 Rust 内核](ese/docs/images/zh-CN/architecture.svg)
+[两场测试](ese/docs/PLAN.md#r61-定轮三场启动记录)有部分时间重叠。esey 运行时内存峰值为 **6.63 GB**。用 Rust 测 **500 万**参与者时，内存峰值达 **9.63 GB**，首轮因系统可用内存不足而中止。
 
-[世界生成](ese/docs/images/zh-CN/loader.svg) · [商品买卖](ese/docs/images/zh-CN/economy.svg) · [编译过程](ese/docs/images/zh-CN/compiler.svg) · [内核模块](ese/docs/images/zh-CN/kernel.svg) · [单轮调度](ese/docs/images/zh-CN/tick.svg) · [队列依赖](ese/docs/images/zh-CN/queues.svg)
+优化内核后，[单独重测 50 万参与者](ese/docs/PLAN.md#r61-当前工作区-rust-单场)。手写 Rust 策略连续运行 **100 轮**，平均 **8.29 秒/轮**，内存峰值 **2.04 GB**。
 
-## 项目入口
-
-| 目的 | 入口 |
-|---|---|
-| 复算研究 | [经济学实验与运行方法](research/README.md) · [社会模板复算程序](research/loader/reproduce.py) |
-| 使用引擎 | [快速开始](ese/docs/quickstart.md) · [手册](ese/docs/README.md) · [API 速查](ese/docs/api.md) |
-| 理解规则 | [设计规格](ese/docs/design/README.md) · [验收算例](ese/docs/design/ACCEPTANCE.md) |
-| 参与开发 | [开发入口](AISTART.md) · [任务单](ese/docs/PLAN.md) · [验收工具](tools/README.md) |
+[完整压测与内存曲线](PERFORMANCE.md) · [研究实验的实际开销](research/EVALUATION.md) · [参与开发](AISTART.md)

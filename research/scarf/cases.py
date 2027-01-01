@@ -11,7 +11,7 @@ PILOTS = ("probe-08", "probe-04", "probe-02", "auction-100", "auction-200")
 SAMPLING = "Random(seed) per case, period/tick/id/A,B: getrandbits(64), randrange(-4,5)"
 PARAMETERS = {
     "entities": {"sink": 0, "bank": 1, "government": 2, "population_per_household": 1},
-    "decisions": {"label": "scarf", "label_id": 1, "priority": 1, "mode": "each",
+    "decisions": {"label": "scarf", "label_id": 1, "priority": None, "mode": "each",
                   "interval": 1, "lifetime": 1, "rounding": "nearest-even"},
     "probe": {"units_per_bundle": [10, 10, 10], "utility_factor": 1, "cash": 0,
               "ticks_per_step": 2, "rk4_steps": [16, 32], "decimal_precision": 40},

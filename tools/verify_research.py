@@ -1,18 +1,17 @@
-"""R6.3 准备检查。R6.1、R6.2 完成后才加 --run 在干净副本正式复验。
-
-Windows 从仓库根目录执行 python tools/limited_run.py python -B tools/verify_research.py。
-沿用当前 GIT_INDEX_FILE，仅读取索引。正式复验在 reports 下新建证据目录。
-"""
+"""从 Git 索引独立核验四项研究。默认只核随附表，--run 时运行新版并核对历史。"""
 import argparse
 import csv
 from fractions import Fraction
 from hashlib import sha256
+import io
+from itertools import zip_longest
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, mkdtemp
+from time import perf_counter
 
 if __package__:
     from . import verify_delivery as delivery
@@ -83,7 +82,83 @@ def check_metrics(root, *, reference):
            sum(int(r["closer"]) for r in conv), sum(int(r["inside7"]) for r in conv)), (20, 19, 1, 2))
 
 
-def reproduce(work, out):
+BASELINE = "91e8e78de4b6"
+TABLES = {
+    "leontief": ("summary",),
+    "cobweb": ("trades",),
+    "zi": ("efficiency", "trades"),
+    "scarf": ("summary", "probe", "trades", "holdings", "periods", "paired"),
+}
+
+
+def compare_table(path, saved, *, cobweb=False, source=BASELINE):
+    """按原实验的固定输出顺序比较所有字段。只允许蛛网日志目录名变化。"""
+    old = csv.reader(io.StringIO(saved.decode("utf-8-sig"), newline=""))
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        new = csv.reader(stream)
+        header = next(old)
+        if next(new, None) != header:
+            raise ValueError(f"{path} 表头不符")
+        if cobweb:
+            log = header.index("log_file")
+        count = 0
+        for count, (a, b) in enumerate(zip_longest(old, new), 1):
+            if a is None or b is None or len(a) != len(header) or len(b) != len(header):
+                raise ValueError(f"{path} 第 {count} 条记录缺少、多出或列数不符")
+            if cobweb and a[log].startswith("hot/"):
+                a[log] = "compiled/" + a[log][4:]
+            if a != b:
+                for key, before, after in zip(header, a, b, strict=True):
+                    if before != after:
+                        raise ValueError(f"{path} 第 {count} 条 {key} 旧值 {before!r} 新值 {after!r}")
+    print(f"{path.parent.name}/{path.name} 与 {source} 一致，共 {count} 条", flush=True)
+
+
+def compare_history(name, target, *, published=None):
+    for table in TABLES[name]:
+        relative = f"research/{name}/data/{table}.csv"
+        saved = subprocess.check_output(["git", "show", f"{BASELINE}:{relative}"], cwd=delivery.ROOT)
+        actual = target / f"{table}.csv"
+        compare_table(actual, saved, cobweb=name == "cobweb")
+        if published is not None:
+            # 验收副本在 Windows 上可能检出为 CRLF。发布表须保留新版的流水路径。
+            compare_table(published / relative, actual.read_bytes(), source="本次实验")
+
+
+def check_artifacts(work, out):
+    cobweb = json.loads((out / "cobweb/inputs.json").read_bytes())
+    scarf = json.loads((out / "scarf/manifest.json").read_bytes())
+    equal("蛛网和 Scarf 运行方式", (cobweb["runtime"], scarf["runtime"], scarf["profile"]),
+          ("compiled", "compiled", "release"))
+    for name, figures in delivery.STUDY_FIGURES.items():
+        target = out / name
+        compare_history(name, target, published=work)
+        for figure in figures:
+            svg = Path("figures") / f"{figure}.svg"
+            if (target / svg).read_bytes() != (work / "research" / name / svg).read_bytes():
+                raise ValueError(f"重绘不符 {name}/{svg}")
+        if name != "leontief":
+            seconds = float((target / "build_seconds.txt").read_text(encoding="ascii"))
+            if not 0 < seconds < float("inf"):
+                raise ValueError(f"{name} 缺少策略构建耗时")
+    check_metrics(out, reference=False)
+
+
+def independent_checks(work, out, python):
+    """只用标准库从新结果、原始流水和固定输入复核。"""
+    check_artifacts(work, out)
+    env = delivery.environment(delivery.ROOT)
+    for args in (
+        ("-m", "research.leontief.theory"),
+        ("-m", "research.cobweb.theory", out / "cobweb"),
+        ("-c", "import sys; from research.zi.theory import verify; verify(sys.argv[1])",
+         out / "zi/trades.csv"),
+        ("-m", "research.scarf.audit", out / "scarf"),
+    ):
+        subprocess.run([python, "-B", "-S", *args], cwd=work, env=env, check=True)
+
+
+def reproduce(work, out, workers):
     env = delivery.environment(delivery.ROOT)
     python = work / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
@@ -91,47 +166,38 @@ def reproduce(work, out):
         print("+", *args, flush=True)
         subprocess.run(args, cwd=work, env=env, check=True)
 
-    run("uv", "sync", "--locked")
+    run("uv", "sync", "--locked", "--extra", "esey")
     run(python, "-I", "-B", "-c", """
 from pathlib import Path
 from importlib.metadata import version
-import driver.tick_runner, ese.loader, ese_kernel.ese_kernel
-for module, folder in ((driver.tick_runner, "ese/driver"), (ese.loader, "ese/ese"),
+import driver.tick_runner, ese.loader, ese_kernel.ese_kernel, esey
+for module, folder in ((esey, "esey/src/esey"), (driver.tick_runner, "ese/driver"), (ese.loader, "ese/ese"),
                        (ese_kernel.ese_kernel, ".venv")):
     assert Path(module.__file__).resolve().is_relative_to(Path(folder).resolve()), module.__file__
-print(version("ese"), version("ese-kernel"))
+assert version("ese") == version("esey")
+print(version("ese"), version("esey"), version("ese-kernel"))
 """)
-    for name, figures in delivery.STUDY_FIGURES.items():
+    for name in TABLES:
         target = out / name
-        options = ("--workers", "1") if name == "zi" else ()
-        run(python, "-B", "-u", "-m", f"research.{name}.{name}", "--out", target, *options)
-        for figure in figures:
-            svg = Path("figures") / f"{figure}.svg"
-            if (target / svg).read_bytes() != (work / "research" / name / svg).read_bytes():
-                raise ValueError(f"重绘不符 {name}/{svg}")
-
-    check_metrics(out, reference=False)
-    independent = python, "-B", "-S"
-    run(*independent, "-m", "research.leontief.theory")
-    run(*independent, "-m", "research.cobweb.theory", out / "cobweb")
-    run(*independent, "-c", "import sys; from research.zi.theory import verify; verify(sys.argv[1])",
-        out / "zi/trades.csv")
-    run(*independent, "-m", "research.scarf.audit", out / "scarf")
-
-    # 单场计时另列，构建缓存留在临时副本中。历史秒数不作速度门槛。
-    bench = work / "reports/benchmark"
-    run(python, "-B", "-u", "tools/bench_zi.py", bench)
-    record = json.loads((bench / "benchmark.json").read_bytes())
-    equal("零智能单场 输入、轮数、成交、流水",
-          (record["case"], record["ticks"], record["trades"], record["moves"]), ("D-ZI-C-1", 224429, 18, 72))
-    for name in ("benchmark.json", "compiled.jsonl", "hot.jsonl"):
-        shutil.copyfile(bench / name, out / name)
+        options = ("--workers", str(workers)) if name == "zi" else ()
+        monitor = (python, "-B", "tools/limited_run.py") if os.name == "nt" else ()
+        start = perf_counter()
+        run(*monitor, python, "-B", "-u", "-m", f"research.{name}.{name}", "--out", target, *options)
+        elapsed = perf_counter() - start
+        build = float((target / "build_seconds.txt").read_text("ascii")) if name != "leontief" else 0
+        print(f"{name} 总耗时 {elapsed:.3f} 秒，策略构建累计 {build:.3f} 秒", flush=True)
+    independent_checks(work, out, python)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", action="store_true", help="R6.1、R6.2 通过后执行正式复验")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--run", action="store_true", help="用 esey 运行四项研究并核对指定历史版本")
+    mode.add_argument("--check-output", type=Path, help="只读核对已生成的四项实验输出目录")
+    parser.add_argument("--workers", type=int, default=2, help="零智能拍卖并行进程数")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers 必须为正整数")
     root = delivery.ROOT
     index = delivery.manifest(root)
     with TemporaryDirectory(prefix="ese-research-") as directory:
@@ -145,16 +211,18 @@ def main():
         if args.run:
             reports = root / "reports"
             reports.mkdir(exist_ok=True)
-            out = Path(mkdtemp(prefix="r6-3-", dir=reports))
+            out = Path(mkdtemp(prefix="r7-", dir=reports))
             print("独立复验输出", out, flush=True)
             (out / "index.sha256").write_text(sha256(index).hexdigest() + "\n", encoding="ascii")
-            reproduce(work, out)
+            reproduce(work, out, args.workers)
+        elif args.check_output:
+            independent_checks(work, args.check_output.resolve(), sys.executable)
         for name, digest in before.items():
             if delivery.fingerprint(work / name) != digest:
                 raise ValueError(f"验收期间文件被修改 {name}")
         if delivery.manifest(root) != index:
             raise ValueError("验收期间索引发生变化")
-    print("四项研究独立复验通过" if args.run else "准备检查通过，尚未运行研究")
+    print("四项研究独立复验通过" if args.run or args.check_output else "准备检查通过，尚未运行研究")
 
 
 if __name__ == "__main__":

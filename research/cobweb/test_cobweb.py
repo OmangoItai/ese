@@ -3,7 +3,8 @@ import json
 
 import pytest
 
-from research.cobweb.cobweb import initial_world, simulate
+from research.cobweb.cobweb import experiment, initial_world
+from research.cobweb.recording import simulate
 from research.cobweb.theory import BUYER_CASH, CASES, Case, check_case, theory_path
 
 
@@ -11,16 +12,10 @@ def lines(file):
     return [json.loads(line) for line in file.read_bytes().splitlines()]
 
 
-@pytest.fixture
-def world(tmp_path):
-    return initial_world(tmp_path / "world.ese")
-
-
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.key)
-def test_market_path(world, tmp_path, case):
-    folder = tmp_path / "hot" / case.key
-    simulate(case, world, folder)
-    rows = check_case(tmp_path, case, ("hot",))
+def test_market_path(cobweb_run, case):
+    folder = cobweb_run / "compiled" / case.key
+    rows = check_case(cobweb_run, case)
     assert [(r["quantity"], r["price"]) for r in rows] == theory_path(case)
     assert [r["sale_tick"] for r in rows] == list(range(1, case.ticks + 1, 2))
     assert rows[0]["batches"] is rows[-1]["next_start_tick"] is None
@@ -42,47 +37,35 @@ def test_market_path(world, tmp_path, case):
         assert rows[-1]["buyer_cash"] == BUYER_CASH - paid
 
 
-def test_fractional_batches_preserve_failure(world, tmp_path):
+def test_fractional_batches_preserve_failure(tmp_path):
     case = Case("odd", 1, 2, 1)
     folder = tmp_path / case.key
     with pytest.raises(ValueError, match="整数"):
         theory_path(case)
     with pytest.raises(ValueError, match="整除"):
-        simulate(case, world, folder)
+        simulate(experiment(initial_world(), case), case, folder)
     failure = json.loads((folder / "failure.json").read_bytes())
     first, second = lines(folder / "ticks.jsonl")
-    assert first["report"]["tick"] == 1 and first["trace"]["fill"]["price"] == 32257
-    assert failure["tick"] == second["report"]["tick"] == 2
-    assert failure["trace"] == second["trace"]
-    assert second["trace"]["price_avg"] == 32257 and second["trace"]["batches"] is None
-    assert not json.loads((folder / "state-02.json").read_bytes())["business"]["tasks"]
+    assert first["tick"] == 1 and first["accepted"][0]["price"] == 32257
+    assert failure["tick"] == second["tick"] == 2
+    assert lines(folder / "trace.jsonl")[1] == [2, 1, 32257, 0]
+    assert not json.loads((folder / "state-02.json").read_bytes())["state"]["business"]["tasks"]
     assert len(lines(folder / "moves.jsonl")) == 4
 
 
-def test_reused_directory(world, tmp_path):
-    folder = tmp_path / "result"
-    simulate(CASES[-1], world, folder)
+def test_reused_directory(cobweb_run):
+    folder = cobweb_run / "compiled" / CASES[-1].key
     reports = (folder / "ticks.jsonl").read_bytes()
     with pytest.raises(FileExistsError):
-        simulate(CASES[0], world, folder)
+        simulate(experiment(initial_world(), CASES[0]), CASES[0], folder)
     assert (folder / "ticks.jsonl").read_bytes() == reports
 
 
-def test_native_matches_hot(world, tmp_path):
-    case = CASES[-1]
-    hot = tmp_path / "hot" / case.key
-    native = tmp_path / "compiled" / case.key
-    simulate(case, world, hot)
-    simulate(case, world, native, build=tmp_path / "program")
-    both = check_case(tmp_path, case, ("hot", "compiled"))
-    assert both == check_case(tmp_path, case, ("hot",))
-    single = check_case(tmp_path, case, ("compiled",))
-    for row in single:
-        assert row["ask_order"] is row["bid_order"] is None
-        assert row["log_file"] == f"compiled/{case.key}/moves.jsonl"
-
-    ticks = lines(native / "ticks.jsonl")
-    ticks[0]["report"]["skipped"] += 1
-    (native / "ticks.jsonl").write_text("\n".join(map(json.dumps, ticks)))
-    with pytest.raises(ValueError, match="两端业务报告"):
-        check_case(tmp_path, case, ("hot", "compiled"))
+def test_compiled_output(cobweb_run):
+    assert float((cobweb_run / "build_seconds.txt").read_text()) > 0
+    assert json.loads((cobweb_run / "inputs.json").read_bytes())["runtime"] == "compiled"
+    folders = list((cobweb_run / "compiled").iterdir())
+    assert {p.name for p in folders} == {case.key for case in CASES}
+    assert sum(len(lines(p / "ticks.jsonl")) for p in folders) == 66
+    assert sum(len(lines(p / "moves.jsonl")) for p in folders) == 174
+    assert len(list(cobweb_run.glob("compiled/*/state-*.json"))) == 72

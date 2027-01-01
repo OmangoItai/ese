@@ -4,6 +4,7 @@ from types import MappingProxyType
 
 from ese_kernel import loader as _native
 
+from ..readonly import readonly_attributes
 from .errors import Report, fail
 from .plan import Draft, ObjectRef, _map_rules, _text, _uint
 from .roster import Roster, SourceGuard, export_roster
@@ -14,6 +15,7 @@ class _BoundKey(str):
     """An explicit reference must not be re-resolved via a display name."""
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Entity:
     _world: Draft
@@ -31,6 +33,7 @@ class Entity:
         self._world._touch()
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Label:
     _world: Draft

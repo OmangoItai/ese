@@ -7,6 +7,7 @@ import warnings
 
 from ese_kernel import InitialWorld, loader as _native
 
+from ..readonly import readonly_attributes
 from .cashflow import Payroll, Trade
 from .configuration import FirmPlan, configure_industry
 from .errors import Diagnostic, Report, ValidationError, fail
@@ -22,6 +23,7 @@ from .societies import register as _register_societies
 from .templates import Parameter, TemplateCatalog, TemplateMixin
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class ExecutionPolicy:
     batch_size: int
@@ -29,6 +31,7 @@ class ExecutionPolicy:
     confirmed: bool
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class LoadLimits:
     max_file_bytes: int = U64
@@ -37,6 +40,7 @@ class LoadLimits:
     max_holdings: int = U64
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class ResourceItem:
     kind: str
@@ -46,6 +50,7 @@ class ResourceItem:
     reason: str | None = None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class ResourceEstimate:
     generation_memory: int
@@ -71,6 +76,7 @@ def _estimate(raw):
     return ResourceEstimate(raw.generation_memory, raw.runtime_memory, raw.disk)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class BatchView:
     key: str
@@ -89,6 +95,7 @@ class BatchView:
         return self.count
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class BuildResult:
     world: InitialWorld

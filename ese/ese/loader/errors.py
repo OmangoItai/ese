@@ -2,7 +2,10 @@
 from dataclasses import KW_ONLY, dataclass
 from typing import NoReturn
 
+from ..readonly import readonly_attributes
 
+
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class SourceSpan:
     origin: str
@@ -10,6 +13,7 @@ class SourceSpan:
     column: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Diagnostic:
     severity: str
@@ -26,6 +30,7 @@ class Diagnostic:
     count: int = 1
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Report:
     diagnostics: tuple[Diagnostic, ...] = ()

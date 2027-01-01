@@ -137,7 +137,7 @@ Windows 11、Python 3.12.11、uv 0.8.22、maturin 1.16.0、Rust 1.87.0。沙箱�
 ## R3.3 交付记录
 
 - **独立复算**　沿用 R2.3 的 48 场记录和逐笔核对结果。按[分场结果](../../../../research/zi/data/efficiency.csv)统计中 ZI-U 的配置效率样本标准差均为零，ZI-C 为 0.25 至 2.35 个百分点。四市场等权均值分别为 76.39% 和 99.46%。与[论文表 2](https://faculty.sites.iastate.edu/tesfatsi/archive/tesfatsi/ZITraders.GodeSunder.JPE1993.pdf#page=14)方向一致。本次每轮全员重新报价，交易到无可行交易，采用四个市场、六个种子各一期，交易时长与论文的固定 30 秒不同。
-- **单场计时**　Windows，i5-12600KF，Python 3.12.11，rustc 1.87.0。按用户要求仅抽验市场 D、ZI-C、种子 1。运行 `uv --cache-dir .uv-cache run --locked --no-sync python -u -m research.zi.benchmark reports/zi/bench-01`。两端使用同一初始世界、同一份预生成候选价与挂单顺序，分别经 ESE 的 `run` 接口执行 224,429 轮。Python 热替换 355.389 秒，Rust Release 210.095 秒，构建另计 31.855 秒。两端各 18 笔成交的 72 条交收流水均与原场次一致，账本重放通过。原计时与流水已归档，现用[独立计时程序](../../../../tools/bench_zi.py)。
+- **单场计时**　Windows，i5-12600KF，Python 3.12.11，rustc 1.87.0。按用户要求仅抽验市场 D、ZI-C、种子 1。运行 `uv --cache-dir .uv-cache run --locked --no-sync python -u -m research.zi.benchmark reports/zi/bench-01`。两端使用同一初始世界、同一份预生成候选价与挂单顺序，分别经 ESE 的 `run` 接口执行 224,429 轮。Python 热替换 355.389 秒，Rust Release 210.095 秒，构建另计 31.855 秒。两端各 18 笔成交的 72 条交收流水均与原场次一致，账本重放通过。原计时与流水已归档。单场计时程序已在 [R7](../../PLAN.md#r7-研究验收) 移除。
 - **范围**　仅核对该场成交，未按 R1.3 原规格逐轮核对未成交报价、全量复跑或执行整批门禁。单次耗时包含日志、状态摘要和报告开销，原生端另含子进程启动和逐轮报告回传。
 
 ## 当时的范围

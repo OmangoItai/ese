@@ -7,12 +7,13 @@ from pathlib import Path
 from shutil import copy2
 from tempfile import TemporaryDirectory
 from threading import Lock, get_ident
-from time import sleep
+from time import perf_counter, sleep
 
 from driver.ese_driver import run as ese_run
 from driver.native_control import NativeControl
 from driver.scopes import DecisionTable
 from driver.tick_runner import ControlError, TickRunner, interrupt, kernel
+from ese.readonly import readonly_property
 
 from .decisions import Registration
 from .names import Names
@@ -113,12 +114,14 @@ class Control:
 
 
 class Run:
-    def __init__(self, exp, n, output, *, debug=False):
+    def __init__(self, exp, n, output, *, debug=False, extensions=None, reuse_build=False):
         self.exp = exp
         self.names = exp._names.for_run()
         self.output = output
         self.target = n
         self.debug = debug
+        self.extensions = extensions
+        self.reuse_build = reuse_build
         self.runner = None
         self.stop_requested = False
         self.pause_requested = False
@@ -203,8 +206,11 @@ class NativeRun(Run):
     def start(self, settings):
         from .compiled import build
         x = self.exp
+        start = perf_counter()
         program, self.remap = build(x._groups, x._policies, x._custom, x._controls,
-                                    x._names, x._priority, debug=self.debug)
+                                    x._names, x._priority, debug=self.debug,
+                                    extensions=self.extensions, reuse_build=self.reuse_build)
+        self.output.build_seconds = perf_counter() - start
         # Windows 会锁定正在执行的文件，保留 Cargo 工程供下一个实验复用。
         self.directory = TemporaryDirectory(prefix="esey-run-")
         binary = copy2(program, Path(self.directory.name) / program.name)
@@ -319,7 +325,7 @@ class Experiment:
         DecisionTable([], self._priority, None)
         self._registration = Registration(names.labels, self._priority)
 
-    @property
+    @readonly_property
     def market(self):
         return Market(self)
 
@@ -368,7 +374,8 @@ class Experiment:
         return fn
 
     def run(self, n, *, seed=_UNSET, runtime="hot", debug=False, mi_period=_UNSET,
-            mi_noise=_UNSET, gi_noise=_UNSET, reports=False, log=None):
+            mi_noise=_UNSET, gi_noise=_UNSET, reports=False, log=None,
+            extensions=None, reuse_build=False):
         external_only()
         if type(n) is not int or not 0 <= n < 2**32:
             raise ValueError("轮数须为非负 u32")
@@ -378,6 +385,12 @@ class Experiment:
             raise TypeError("debug 须为 bool")
         if debug and runtime != "compiled":
             raise ValueError("debug=True 仅适用于 compiled")
+        if type(reuse_build) is not bool:
+            raise TypeError("reuse_build 须为 bool")
+        if extensions is not None and not isinstance(extensions, Mapping):
+            raise TypeError("extensions 须为原生扩展映射")
+        if runtime != "compiled" and (extensions is not None or reuse_build):
+            raise ValueError("原生扩展和构建复用仅适用于 compiled")
         if self._mode not in self._policies:
             raise ValueError(f"缺少 {self._mode} 分配函数")
         settings = {}
@@ -391,7 +404,8 @@ class Experiment:
         with self._lock:
             self._ready()
             run_type = NativeRun if runtime == "compiled" else Run
-            current = run_type(self, n, Output(self._names, reports, log, self._inputs), debug=debug)
+            current = run_type(self, n, Output(self._names, reports, log, self._inputs),
+                               debug=debug, extensions=extensions, reuse_build=reuse_build)
             self._active, self._status = current, "running"
         return self._execute(current, settings)
 
@@ -519,7 +533,7 @@ class Experiment:
             target = self._switch_target(mode, pending)
             self._command(current.switch, target, pending)
 
-    @property
+    @readonly_property
     def world(self):
         from .paused import World
         with self._lock:

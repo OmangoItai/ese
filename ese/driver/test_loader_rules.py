@@ -66,7 +66,7 @@ def test_typed_rules_preserve_tree_order_and_sample_candidates():
     assert default.k == 2 and [c.good_id for c in default.candidates] == [3, 4]
     segment, = plan.fields.products.segments
     assert segment.rule.k == 1 and segment.rule.candidates == default.candidates
-    with pytest.raises(FrozenInstanceError):
+    with pytest.raises(FrozenInstanceError, match=r"SamplePlan\.k.*只读"):
         default.k = 1
 
 

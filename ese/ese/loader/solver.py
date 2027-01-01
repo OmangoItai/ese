@@ -6,6 +6,7 @@ from fractions import Fraction
 from types import MappingProxyType
 from typing import Literal
 
+from ..readonly import readonly_attributes
 from ..units import Units, _actual
 
 from .errors import fail
@@ -38,6 +39,7 @@ def _freeze(items=()):
     return MappingProxyType(dict(items))
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class IndustrySolution:
     status: Literal["missing", "infeasible", "solved", "resource_gap"]

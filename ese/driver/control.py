@@ -12,6 +12,7 @@ from types import MappingProxyType
 from weakref import ref
 
 import ese_kernel as native
+from ese.readonly import readonly_attributes, readonly_property
 
 if __package__:
     from .edits import ControlError, WorkingState
@@ -72,6 +73,7 @@ def _context():
     return None
 
 
+@readonly_attributes(name="kernel")
 class Kernel:
     __slots__ = ()
 
@@ -227,7 +229,7 @@ class Control:
             self._edited = WorkingState(self)
         return self._edited
 
-    @property
+    @readonly_property
     def state(self):
         with self._access():
             return self._work().view(self._lease)
@@ -264,7 +266,7 @@ class Control:
         self._sequence = self.macros
         self._cursor = 0
 
-    @property
+    @readonly_property
     def mode(self):
         return "allocate" if self.policy.allocate_mode else "market"
 

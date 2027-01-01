@@ -53,8 +53,10 @@ def test_remaining_mixed_calls_and_rejected_approval(first, path):
         assert (sell.remaining, a.remaining, b.remaining) == [
             (100, 60, 41), (40, 0, 41), (0, 0, 1)
         ][pos]
-        with pytest.raises(AttributeError):
+        with pytest.raises(AttributeError, match="remaining.*只读"):
             sell.remaining = 10
+        with pytest.raises(AttributeError, match="remaining.*只读"):
+            del sell.remaining
         old.append(lambda: sell.remaining)
         if pos == 2:
             return []

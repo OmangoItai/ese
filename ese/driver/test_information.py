@@ -51,6 +51,23 @@ def start(w, *, mode="allocate", good=2, period=None, **hooks):
     return TickRunner(w, policy, runtime="hot", mode=mode, reports=True, **options), seen
 
 
+def test_readonly_published_fields():
+    def guard():
+        for row, name in ((kernel.mi, "goods"), (kernel.mi.goods[71], "price_avg"),
+                          (kernel.mi.loans, "rate_avg"), (kernel.mi.labor, "wage_avg"),
+                          (kernel.gi, "tick"), (kernel.gi, "entities")):
+            original = getattr(row, name)
+            with pytest.raises(AttributeError, match=name + ".*只读"):
+                setattr(row, name, None)
+            with pytest.raises(AttributeError, match=name + ".*只读"):
+                delattr(row, name)
+            assert getattr(row, name) == original
+        return RegulateDecl()
+
+    runner, _ = start(definition(), good=71, regulate=guard)
+    runner.run(1)
+
+
 @pytest.mark.parametrize("mode", ["market", "allocate"])
 @pytest.mark.parametrize("from_file", [False, True])
 def test_startup_prices_nulls_empty_market_and_default_period(tmp_path, mode, from_file):

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from ese.readonly import readonly_attributes
 
 _COMMON = "volume trades demand supply unfilled_demand unfilled_supply "
 Goods = namedtuple("Goods", _COMMON + "price_avg price_high price_low turnover")
@@ -11,6 +12,7 @@ Loans = namedtuple("Loans", _COMMON + "rate_avg rate_high rate_low duration_avg 
 Labor = namedtuple("Labor", _COMMON + "wage_avg wage_high wage_low layoffs")
 
 
+@readonly_attributes(name="mi")
 @dataclass(frozen=True, slots=True, eq=False)
 class Market(Mapping):
     goods: Mapping
@@ -46,7 +48,11 @@ Debt = namedtuple("Debt", "creditor_id debtor_id outstanding due_tick")
 Task = namedtuple("Task", "recipe batches occupied due_tick")
 Transit = namedtuple("Transit", "seller_id buyer_id good_id qty due_tick")
 
+for _row in (Goods, Loans, Labor, Household, Enterprise, Entity, Recipe, Debt, Task, Transit):
+    readonly_attributes(_row)
 
+
+@readonly_attributes
 @dataclass(frozen=True, slots=True, eq=False)
 class _Rows(Mapping):
     _data: object
@@ -83,6 +89,7 @@ class _Rows(Mapping):
         return {"transit": Transit, "debts": Debt, "households": Household}[name](**row)
 
 
+@readonly_attributes(name="gi")
 @dataclass(frozen=True, slots=True)
 class Global:
     _data: object

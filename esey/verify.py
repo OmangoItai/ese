@@ -97,11 +97,11 @@ def main():
         if stage != b"0" or mode not in (b"100644", b"100755"):
             raise ValueError(f"未解决的索引项 {path!r}")
         paths.append(path)
-    required = {b"esey/pyproject.toml", b"esey/verify.py", b"esey/src/esey/__init__.py",
+    required = {b"ese/ese/readonly.py", b"esey/pyproject.toml", b"esey/verify.py", b"esey/src/esey/__init__.py",
                 b"esey/skills/esey/SKILL.md", b"esey/docs/quickstart.md", b"uv.lock"}
     required.update(f"esey/tests/test_{name}.py".encode() for name in (
         "bank", "branches", "compiled", "control_switch", "decisions",
-        "experiment", "market", "native_control", "outputs", "paused"))
+        "experiment", "extensions_native", "market", "native_control", "outputs", "paused"))
     if missing := required.difference(paths):
         raise ValueError(f"索引缺少交付文件 {sorted(missing)}")
     with TemporaryDirectory(prefix="esey-check-") as directory:

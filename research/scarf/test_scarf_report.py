@@ -10,7 +10,7 @@ from statistics import fmean
 import pytest
 
 
-ROOT = Path(__file__).resolve().parents[2] / "research/scarf"
+ROOT = Path(__file__).resolve().parent
 
 
 def table(name):
@@ -201,7 +201,8 @@ def test_delivery_includes_reproducible_material():
         for sub, pattern in (("data", "*.csv"), ("figures", "*.svg")):
             files = list((base / sub).glob(pattern))
             assert files and all(f"research/{study}/{sub}/{f.name}" in REQUIRED for f in files)
-    paths = {"ese/driver/test_scarf.py", "ese/driver/test_scarf_report.py", "research/scarf/data/manifest.json",
+    paths = {"research/scarf/test_scarf.py", "research/scarf/test_scarf_report.py", "research/scarf/data/manifest.json",
              "research/zi/data/benchmark.json", "research/EVALUATION.md"}
-    paths.update(f"research/scarf/{name}.py" for name in ("cases", "analysis", "audit", "pilot"))
+    paths.update(f"research/scarf/{name}.py" for name in ("cases", "analysis", "audit", "pilot", "recording", "scarf_native"))
+    paths.update(f"research/scarf/native/{name}" for name in ("Cargo.toml", "src/lib.rs", "src/model.rs"))
     assert paths <= REQUIRED

@@ -4,6 +4,7 @@ from pathlib import Path
 from threading import Thread
 
 import ese_kernel as native
+from ese.readonly import readonly_property
 
 if __package__:
     from .control import _active
@@ -67,7 +68,7 @@ class RunControl:
                         control_tick=self._completed + 1 if paused else None,
                         next_macro=self._runner._cursor if paused else None)
 
-    @property
+    @readonly_property
     def paused(self):
         return self.status()["status"] == "paused"
 
@@ -109,7 +110,7 @@ class RunControl:
     def resume(self):
         self._continue(False)
 
-    @property
+    @readonly_property
     def state(self):
         with self._gate:
             self._check("paused")

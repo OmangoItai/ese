@@ -12,6 +12,7 @@ from threading import Condition, RLock, Thread
 from weakref import finalize
 
 import ese_kernel as native
+from ese.readonly import readonly_property
 
 if __package__:
     from .control import _active
@@ -212,7 +213,7 @@ class _Channel:
             while block := stream.read(65536):
                 self._diagnostic.extend(block)
 
-    @property
+    @readonly_property
     def tick(self):
         return self._state["completed_tick"] + 1
 
@@ -500,7 +501,7 @@ class NativeControl(RunControl):
                 raise ControlError("INVALID_STATE", channel.tick, "仅在停稳后可执行该命令")
             yield
 
-    @property
+    @readonly_property
     def state(self):
         with self._access():
             return _RemoteState(self).view(self._channel.lease)

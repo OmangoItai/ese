@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="198" viewBox="0 0 1120 198" role="img" aria-labelledby="title description" font-family="Inter, Segoe UI, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" style="font-variant-numeric:tabular-nums">
+<title id="title">50 万主体 · 编译运行与直接运行前 5 轮对照</title>
+<desc id="description">编译运行采用手写 Rust 策略，直接运行通过 esey 调用 Python 策略。两场同版内核、相同负载，部分时段并行。图中分别取前 5 轮的耗时均值和轮末进程工作集均值。</desc>
+<rect width="1120" height="198" fill="#FFFFFF"/>
+<line x1="560" y1="23" x2="560" y2="177" stroke="#DCE5E8" stroke-width="1.5"/>
+<text x="30" y="46" text-anchor="start" fill="#132E38" font-size="25" font-weight="650">平均单轮耗时</text>
+<rect x="144" y="82" width="246" height="24" rx="4" fill="#EFF3F6"/>
+<rect x="144" y="82" width="5.54" height="24" rx="2" fill="#2655CE"/>
+<text x="30" y="102" text-anchor="start" fill="#132E38" font-size="22" font-weight="500">编译运行</text>
+<text x="528" y="102" text-anchor="end" fill="#2655CE" font-size="24" font-weight="700">8.10 秒</text>
+<rect x="144" y="136" width="246" height="24" rx="4" fill="#EFF3F6"/>
+<rect x="144" y="136" width="236.9" height="24" rx="2" fill="#057768"/>
+<text x="30" y="156" text-anchor="start" fill="#132E38" font-size="22" font-weight="500">直接运行</text>
+<text x="528" y="156" text-anchor="end" fill="#057768" font-size="24" font-weight="700">346.68 秒</text>
+<text x="592" y="46" text-anchor="start" fill="#132E38" font-size="25" font-weight="650">平均轮末内存</text>
+<rect x="706" y="82" width="246" height="24" rx="4" fill="#EFF3F6"/>
+<rect x="706" y="82" width="137.29" height="24" rx="2" fill="#2655CE"/>
+<text x="592" y="102" text-anchor="start" fill="#132E38" font-size="22" font-weight="500">编译运行</text>
+<text x="1090" y="102" text-anchor="end" fill="#2655CE" font-size="24" font-weight="700">1.40 GB</text>
+<rect x="706" y="136" width="246" height="24" rx="4" fill="#EFF3F6"/>
+<rect x="706" y="136" width="240.31" height="24" rx="2" fill="#057768"/>
+<text x="592" y="156" text-anchor="start" fill="#132E38" font-size="22" font-weight="500">直接运行</text>
+<text x="1090" y="156" text-anchor="end" fill="#057768" font-size="24" font-weight="700">2.44 GB</text>
+</svg>

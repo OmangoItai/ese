@@ -26,7 +26,7 @@ python tools/limited_run.py uv run --locked python tools/run_gates.py
 | 仅跑一篇 | `uv run --locked python tools/check_docs.py --examples ese/docs/quickstart.md`。可列多篇。省略文件名时运行全部示例 |
 | 查引用并跑示例 | `uv run --locked python tools/check_docs.py`。逐篇在独立临时目录顺序执行 Python 代码块，编译手册的 C 代码写为 `scale.c` 供同篇调用。命令行说明与文本输出不会当作 Python 执行 |
 | 核对四项经济学实验 | 按[研究首页](../research/README.md#在本地运行)选择命令。每次运行均在 `reports/` 下新建目录并与随附结果比较 |
-| 独立复算 Scarf | `python -S -m research.scarf.audit` 从初始账和种子复算 39 场。另可加上 ESE 运行目录检查逐轮报价和流水。预实验、重放和重绘见[复算方法](../research/scarf/SUMMARY.md#复算方法) |
+| 独立复算 Scarf | `python -S -m research.scarf.audit` 从初始账和种子复算 39 场。另可加上 esey 运行目录检查逐轮报价和流水。预实验、重放和重绘见[复算方法](../research/scarf/SUMMARY.md#复算方法) |
 | 只读复算社会模板 | `uv run --locked python research/loader/reproduce.py`。参数与产物见[研究目录](../research/README.md) |
 
 ## 从 Git 索引独立验收
@@ -65,7 +65,7 @@ python tools/limited_run.py uv run --locked python ese/driver/test_execution.py
 - [gen_world.py](gen_world.py) 生成调试世界。指定新路径，例如 `uv run --locked python tools/gen_world.py --out build/probe.bin`，避免覆盖已有世界。
 - [bench_loader.py](bench_loader.py) 在独立进程测量装载。小型案例可用 `uv run --locked python tools/bench_loader.py --case small`，不指定 `--out` 时使用临时文件。大规模案例另行评估资源。
 - [bench_units.py](bench_units.py) 复测 [U1g](../ese/docs/design/ACCEPTANCE.md#u1-实际值访问)。运行 `uv run --locked python tools/bench_units.py integer`，再依次换为 `debt`、`both`、`storage-quiet`、`storage-stream`、`actual-quiet`、`actual-stream`。前三项各查已解码的市场首轮档 10,000 次，计时不含解码。后四项各从初态运行 10 轮，计时含报告写出，不含建世界和末态核验。每项输出总纳秒数及进程峰值驻留字节数。每次使用独立进程，遵守上方进程树限额。
-- [bench_zi.py](bench_zi.py) 单独对照市场 D、ZI-C、种子 1。运行 `uv run --locked python tools/bench_zi.py reports/zi/bench-new`，目标目录须不存在。需要已缓存的 Cargo 依赖。脚本从[参考成交表](../research/zi/data/trades.csv)还原预期交收流水，分别测量原生构建、原生运行和 Python 运行耗时。两种运行方式各执行 224,429 轮。
+- [四项研究验收](verify_research.py)按[研究计划](../ese/docs/PLAN.md#r7-研究验收)核对结果表和插图，量测完整实验成本。
 - [check_c4_parallel.py](check_c4_parallel.py) 用 `uv run --locked python tools/check_c4_parallel.py` 检查原生回调并发与结果一致性。
 - [check_loader_math.py](check_loader_math.py) 用 `uv run --no-project --with gmpy2==2.3.2 python tools/check_loader_math.py` 对照 MPFR 夹具与扩展向量。加 `--write` 会更新夹具，仅复算时不要加。
 - [check_compiler_numeric.py](check_compiler_numeric.py) 在 Windows 用 `uv run --locked python -B tools/check_compiler_numeric.py --linux off` 逐位比较调试与发布构建，产物进入 `build/cross-check/`。可另选 Docker 或 WSL 核对 Linux 结果。
@@ -84,33 +84,45 @@ uv run --locked python tools/bench_compiler.py compare build/c6/pair build/c6/ol
 
 `<组号>-<程序序号>.json` 记录命令、载入纳秒数、从轮前到业务推进返回的各轮纳秒数、主体视图实际构造的顶层字段总数、定点写入编码总数（含载入时的预计算）及 Windows 子进程峰值工作集。载入从输出路径检查后计到首轮循环前，含载入世界、输出初始化和常量准备。峰值包含末态写出。计时含两版相同的观测开销，短样例不用于外推大型世界。
 
-## R6 压测和研究复验
+<a id="r6-压测和研究复验"></a>
 
-R6.1 的规模、入口、逐轮记录、停止条件和验收标准见 [ESE 压测计划](../ese/docs/PLAN.md#r61-压测方案与验收标准)。第 4 场为 500 万主体可选试跑，须先适配单场入口并验收监护功能，再等用户单独通知。下列正式命令仅启动第 5 场 50 万主体，等用户睡前通知再执行。旧双端命令只接受 `--smoke`。
+## R6 压测与 R7 研究验收
 
-[单场程序](r6_single.py)用[独立监护](r6_watch.py)启动 [esey 热替换进程](r6_esey.py)。[逐主体决策和自定义撮合](r6_esey_policy.py)通过实际值接口挂到同一次 `Experiment.run`，不重置初态。
+R6.1 的规模、入口、逐轮记录、停止条件和验收标准见 [ESE 压测计划](../ese/docs/PLAN.md#r61-压测方案与验收标准)。[三场程序](r6_batch.py)按 A、B、C 顺序串行执行，每场从新世界开始，由[独立监护程序](r6_watch.py)监护整场进程树。旧六场队列和原单场正式入口停用。
 
-**对照版本。** 本场沿用第 2 场的 Release 构建。保留 `reports/r6-1/rust/500000/`、`build/r6/venv/`、`build/r6/reference/ese/` 和 `ese/kernel/target/release/examples/r6.exe`。[原构建程序](r6_build.py)会按当前工作树重建，避免覆盖原件。启动前对照原场 `start.json` 核验扩展、ESE Python 文件与锁文件。优先核验并加载整份原版 Python 副本，仅在没有归档目录时核对工作树，在新场记录 `ese_source`。小世界另查 Rust 程序，正式场只读核对第 2 场逐轮记录。指纹不符时停止。新场另存 esey、测量脚本及解释器指纹。
+| 顺序 | 入口 | 目标 tick | 正式场目录 |
+|---|---|---:|---|
+| A | 500 万主体 Rust | 365 | `reports/r6-batch/rust/5000000/` |
+| B | 50 万主体 Rust | 3,650 | `reports/r6-batch/rust/500000/` |
+| C | 50 万主体 [esey 热替换](r6_esey.py) | 3,650 | `reports/r6-batch/esey/500000/` |
 
-**验收。** 在仓库根目录串行执行，输出目录需尚不存在。两档各跑原版 Rust 和 esey 各 3 轮。200 主体场将[资源预警](../ese/docs/design/loader/loader.md#32-资源模型与预警)门槛降至 1 B，检验载入和引擎启动两次确认。5,000 主体和正式场沿用默认门槛。构建、工具验证及研究复验均遵守[进程树限额](#进程树限额)。
+**对照版本。** 保留原第 2 场 `reports/r6-1/rust/500000/`、`build/r6/venv/`、`build/r6/reference/ese/` 和原版程序。[定轮构建](r6_build_bounded.py)从 `build/r6-p32/before.zip` 读取原场内核，逐文件对照原场 `start.json` 核验指纹，仅在 Rust 测试宿主增加 `--ticks`，在 `build/r6-bounded/` 独立构建 Release 程序。C 沿用原场同版 Release 扩展，启动前核验扩展、ESE Python 文件与锁文件。[逐主体决策和自定义撮合](r6_esey_policy.py)通过实际值接口挂到同一次 `Experiment.run`。保留本轮构建、脚本、解释器及 esey 指纹，指纹不符时停止。旧场轮数和性能数据仅供追溯。
+
+**验收。** 在仓库根目录串行执行，输出目录需尚不存在。两档各跑 Rust 和 esey 各 2 轮，核对定轮停止、共同满载轮及末账。200 主体 esey 场将[资源预警](../ese/docs/design/loader/loader.md#32-资源模型与预警)门槛降至 1 B，检验载入和引擎启动两次确认。5,000 主体和正式场沿用默认门槛。构建、工具验证及研究复验均遵守[进程树限额](#进程树限额)。
 
 ```powershell
-python -B tools/limited_run.py .venv/Scripts/python.exe -B -X utf8 -m unittest tools.test_r6_report tools.test_r6_watch tools.test_r6_compare tools.test_r6_esey_policy tools.test_r6_single -v
-python -B tools/limited_run.py .venv/Scripts/python.exe -B -X utf8 tools/r6_single.py --smoke 200 --confirm-large --output reports/r6-check/200
-python -B tools/limited_run.py .venv/Scripts/python.exe -B -X utf8 tools/r6_single.py --smoke 5000 --confirm-large --output reports/r6-check/5000
+python -B tools/limited_run.py .venv/Scripts/python.exe -B -X utf8 tools/r6_build_bounded.py
+python -B tools/limited_run.py .venv/Scripts/python.exe -B -X utf8 -m unittest discover -s tools -p "test_r6_*.py" -v
+python -B tools/limited_run.py .venv/Scripts/python.exe -B -X utf8 tools/r6_batch.py --smoke 200 --confirm-large --output reports/r6-batch-check/200
+python -B tools/limited_run.py .venv/Scripts/python.exe -B -X utf8 tools/r6_batch.py --smoke 5000 --confirm-large --output reports/r6-batch-check/5000
 ```
 
-**正式单场。** 仅在收到启动通知后执行一次 `.venv/Scripts/python.exe -B -X utf8 tools/r6_single.py --formal --confirm-large --output reports/r6-5`。只启动 50 万主体 esey，按 R6.1 正式场物理内存规则运行。监护程序从建世界前开始采样，系统可用内存 ≤ 500 MiB 时立即终止进程树。采样失败或间隔超过 0.2 s 也停止。第 2 场轮数不限制本场。
+**正式三场。** 收到本轮启动通知后只执行一次 `.venv/Scripts/python.exe -B -X utf8 tools/r6_batch.py --formal --confirm-large --output reports/r6-batch`。达到目标轮数后核账退出。监护程序从建世界前开始采样，系统可用物理内存 ≤ 500 MiB 时立即终止该场进程树，保存记录后继续下一场。采样失败或间隔超过 0.2 s 也停止该场。提前停止按实际完整轮数记录，不能标为通过。
 
-**查看和停止。** 运行中用 `python -B tools/r6_report.py reports/r6-5/esey/500000 --progress` 只读进度。人工叫停时用 `New-Item -ItemType File -Path reports/r6-5/esey/500000/STOP`，在下一轮开始前核账并退出。直接中断监护进程可能来不及核账。
+**本轮并行调整。** B 运行期间用户要求并行尝试 C，已用[并行入口](parallel_r6.py)接管 C。批次根目录的 `STOP` 用于取消原队列对 C 的重复调度，保留该文件。B 的保护线仍为 500 MiB，C 单独按 1 GiB 提前停止。并行安排见 `parallel.json`，原队列的 `result.json` 仅含 A、B，三场汇总见 `parallel-result.json`。并行数据不能反映独占运行的速度比。
 
-**留证。** 每场目录为 `<输出根目录>/<esey 或 rust>/<N>/`。初态、启动、阶段及逐轮证据分别在 `initial.bin`、`start.json`、`stages.jsonl` 和 `ticks.jsonl`。esey 的 `ready.json` 单列启动耗时。从进入 P0 计到 `State.advance` 返回，沿用原场[提交后核验](../ese/kernel/examples/r6/record.rs)。正常收尾写 `end.json`，监护程序独立写 `watch.json`。[汇总工具](r6_report.py)生成 `summary.json` 和 `curves.svg`。[同档对照](r6_compare.py)将双方共同的连续满载轮写入 esey 目录的 `compare.json`，保留两场各自的峰值和停止原因。原场未单测启动耗时，该项留空。原始数据保留在本机。
+**查看和停止。** `batch.json` 记录原监护进程号及三场目标。每场结束后在批次目录写 `scene-1.json`、`scene-2.json` 或 `scene-3.json`。以 B 为例，用 `python -B tools/r6_report.py reports/r6-batch/rust/500000 --progress` 只读进度。要单独叫停 B，用 `New-Item -ItemType File -Path reports/r6-batch/rust/500000/STOP`，在下一轮开始前核账并退出。查看或停止 C 时将路径中的 `rust` 换为 `esey`。两场分别控制，直接中断监护进程可能来不及核账。
 
-[研究复验工具](verify_research.py)默认只从索引副本核对随附表，不启动研究。R6.1、R6.2 完成后，使用最终版索引，给下列命令加 `--run` 才执行四项研究、独立复算、重绘比较及零智能单场复测，证据保存在新建的 `reports/r6-3-*` 目录。
+**留证。** 每场目录为 `<输出根目录>/<esey 或 rust>/<N>/`。初态、启动、阶段及逐轮证据分别在 `initial.bin`、`start.json`、`stages.jsonl` 和 `ticks.jsonl`。esey 的 `ready.json` 单列启动耗时。从进入 P0 计到 `State.advance` 返回，沿用原场[提交后核验](../ese/kernel/examples/r6/record.rs)。正常收尾写 `end.json`，监护程序独立写 `watch.json`。[汇总工具](r6_report.py)生成 `summary.json` 和 `curves.svg`。[同档对照](r6_compare.py)将本轮 B、C 共同的连续满载轮写入 esey 目录的 `compare.json`，保留两场各自的峰值和停止原因。未单测启动耗时的场次该项留空。原始数据保留在本机。
+
+[研究核验工具](verify_research.py)默认从索引副本检查随附指标。加 `--run` 后在副本中选装 esey，运行列昂惕夫静态求解和三项 Rust Release 实验，独立复算指标、比对图表，逐列核对 Git 提交 `91e8e78de4b6` 的历史表，再对照当前随附表。需要本机可读该提交。只将蛛网流水目录前缀从 `hot/` 对应到 `compiled/`。零智能拍卖默认使用两个工作进程，`--workers 1` 可串行。各实验单独计时，输出在 `reports/r7-*`。Windows 同时记录进程树提交峰值。
 
 ```powershell
 python tools/limited_run.py python -B tools/verify_research.py
+python tools/limited_run.py python -B tools/verify_research.py --run
 ```
+
+已有四项结果时，传 `--check-output <结果根目录>` 可跳过实验运行，只核对历史表、图和原始记录。目录下应有 `leontief/`、`cobweb/`、`zi/`、`scarf/`。用 `python -B -m unittest tools.test_verify_research` 检查错行、缺行、重复、篡改值和流水路径。研究专项在选装环境执行 `uv run --locked --extra esey python -B -m pytest -q research`。
 
 ## 工作目录
 

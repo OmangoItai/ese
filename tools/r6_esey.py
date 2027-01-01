@@ -1,7 +1,8 @@
-"""第 5 场工作进程，仅由 r6_single.py 在独立监护下启动。"""
+"""R6.1 esey 热替换工作进程，仅在独立监护下启动。"""
 import argparse
 from hashlib import file_digest
 import json
+import mmap
 import os
 from pathlib import Path
 import sys
@@ -12,6 +13,16 @@ import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_TICKS = 2**32 - 2
+
+
+def target_ticks(start):
+    if "target_ticks" not in start:
+        return 3 if start["smoke"] else MAX_TICKS
+    target = start["target_ticks"]
+    allowed = (1, 2, 3) if start["smoke"] else (3650,)
+    if type(target) is not int or target not in allowed:
+        raise ValueError(f"esey 场次目标轮数须为 {allowed}")
+    return target
 
 
 def execute(folder, start, confirmed):
@@ -30,7 +41,7 @@ def execute(folder, start, confirmed):
         if ese_kernel.DEBUG_BUILD or file_digest(stream, "sha256").hexdigest() != start["extension_sha256"]:
             raise RuntimeError("与第 2 场配套的 Release 扩展不符")
     n, smoke = start["N"], start["smoke"]
-    target = 3 if smoke else MAX_TICKS
+    target = target_ticks(start)
     strategy = Strategy(n)
     log = ese_kernel.R6Probe(folder, n, smoke, strategy)
     runner = reason = None
@@ -85,9 +96,15 @@ def execute(folder, start, confirmed):
         if reason is None:
             if result.status != "completed" or result.ticks != target:
                 raise ValueError(f"实验意外结束 {result.status}")
-            reason = log.stop()
-            if reason != ("smoke" if smoke else "number_overflow"):
-                raise ValueError("轮次终点与内核记录不符")
+            if "target_ticks" in start:
+                # 定轮由 Experiment.run 自然结束，原版探针仅在自身触发停止时发布核账阶段。
+                reason = "target"
+                with (folder / "phase.txt").open("r+b") as stream, mmap.mmap(stream.fileno(), 0) as phase:
+                    phase[:] = b"verify".ljust(len(phase))
+            else:
+                reason = log.stop()
+                if reason != ("smoke" if smoke else "number_overflow"):
+                    raise ValueError("轮次终点与内核记录不符")
         elif reason != "manual" or result.status != "terminated":
             raise ValueError("人工停止状态与内核记录不符")
         runner.engine.verify()
@@ -114,7 +131,7 @@ def main():
     start = json.loads((args.output / "start.json").read_bytes())
     if (start["runtime"] != "esey" or start["seed"] != 42 or
             start["N"] not in ((200, 5000) if start["smoke"] else (500_000,))):
-        parser.error("需要第 5 场或小世界的监护记录")
+        parser.error("需要 50 万主体 esey 或小世界的监护记录")
     execute(args.output, start, args.confirm_large)
 
 

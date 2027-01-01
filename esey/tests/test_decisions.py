@@ -151,6 +151,11 @@ def test_y05_production_edit_delete_and_stale_handles():
                 with pytest.raises(PermissionError):
                     expired()
             jobs = self.plan.at(8).production("炼钢")
+            job, = jobs
+            with pytest.raises(AttributeError, match="batches.*只读"):
+                job.batches = 30
+            with pytest.raises(AttributeError, match="batches.*只读"):
+                del job.batches
             assert jobs[0].batches == 10 and jobs.update(batches=20) == 1
             assert [job.batches for job in jobs] == [20]
         elif ctx.tick == 3:

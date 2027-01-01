@@ -5,6 +5,7 @@ from collections.abc import MutableMapping, MutableSequence
 from fractions import Fraction
 from weakref import ref
 
+from ese.readonly import readonly_property
 from ese_kernel import kernel
 
 from .policies import external_only
@@ -108,6 +109,8 @@ class _BusinessRow:
             raise AttributeError(field) from None
 
     def __setattr__(self, field, value):
+        if isinstance(getattr(type(self), field, None), property):
+            return object.__setattr__(self, field, value)
         key = self._aliases.get(field, field)
         if key not in self._row:
             raise AttributeError(field)
@@ -122,7 +125,7 @@ class _Debt(_BusinessRow):
                                "is_wage": "wage", "due_tick": "due"})
         object.__setattr__(self, "_id", int(key))
 
-    @property
+    @readonly_property
     def id(self):
         self._row._world._check()
         return self._id
@@ -139,9 +142,8 @@ class _Employment(_BusinessRow):
         rows = self._row._world.state["business"]["employment"]
         return rows.get(str(self.enterprise_id), {}).get(str(self.household_id), 0)
 
-    def __setattr__(self, field, value):
-        if field != "count":
-            return super().__setattr__(field, value)
+    @count.setter
+    def count(self, value):
         rows = self._row._world.state["business"]["employment"]
         firm, home = str(self.enterprise_id), str(self.household_id)
         if value:
@@ -184,16 +186,16 @@ class _Entity:
         self._world = world
         self._id = number
 
-    @property
+    @readonly_property
     def id(self):
         self._world._check()
         return self._id
 
-    @property
+    @readonly_property
     def labels(self):
         return tuple(self._world._definition()["labels"].get(str(self.id), ()))
 
-    @property
+    @readonly_property
     def stock(self):
         self._world._check()
         return _Stock(self)
@@ -251,7 +253,7 @@ class _Entity:
     def wage(self, value):
         self._world.state["business"]["definition"]["enterprises"][str(self.id)][1] = value
 
-    @property
+    @readonly_property
     def employed(self):
         counts = self._world._state()["business"]["employment"]
         key = str(self.id)
@@ -259,17 +261,17 @@ class _Entity:
             return sum(row.get(key, 0) for row in counts.values())
         return sum(counts.get(key, {}).values())
 
-    @property
+    @readonly_property
     def occupied(self):
         return sum(task.workers for task in self.production)
 
-    @property
+    @readonly_property
     def available(self):
         if self._world._kind(self.id) == "Household":
             return self.population - self.employed
         return self.employed - self.occupied
 
-    @property
+    @readonly_property
     def production(self):
         self._world._check()
         return _Tasks(self)
@@ -278,11 +280,11 @@ class _Entity:
         return tuple(_Employment(row) for row in self._world.state["business"]["payroll"]
                      if row[role] == self.id)
 
-    @property
+    @readonly_property
     def employees(self):
         return self._relations("enterprise")
 
-    @property
+    @readonly_property
     def employers(self):
         return self._relations("household")
 
@@ -290,15 +292,15 @@ class _Entity:
         return tuple(_Debt(key, row) for key, row in self._world.state["business"]["debts"].items()
                      if row[role] == self.id)
 
-    @property
+    @readonly_property
     def debts(self):
         return self._debts("debtor")
 
-    @property
+    @readonly_property
     def claims(self):
         return self._debts("creditor")
 
-    @property
+    @readonly_property
     def orders(self):
         aliases = (("principal", "rate"), ("headcount", "wage"), ("quantity", "price"))
         result = []
@@ -392,7 +394,7 @@ class World:
     def _kind(self, number):
         return self._definition()["entity_kinds"][number]
 
-    @property
+    @readonly_property
     def state(self):
         self._check()
         return _Map(self, ())
@@ -403,12 +405,12 @@ class World:
     def __getitem__(self, key):
         return _Group(self)[key]
 
-    @property
+    @readonly_property
     def households(self):
         self._check()
         return _Group(self, kind="Household")
 
-    @property
+    @readonly_property
     def enterprises(self):
         self._check()
         return _Group(self, kind="Enterprise")
@@ -417,10 +419,10 @@ class World:
         self._check()
         return _Group(self, label=self._names("label", key))
 
-    @property
+    @readonly_property
     def government(self):
         return self[self._definition()["government_id"]]
 
-    @property
+    @readonly_property
     def bank(self):
         return self[self._definition()["bank_id"]]

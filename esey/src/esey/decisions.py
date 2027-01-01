@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
 
+from ese.readonly import readonly_attributes
 
 _DIRECT = {"production", "layoffs", "goods", "loans", "employment"}
 _REQUESTS = {"goods_orders", "loan_orders", "labor_orders", "cancels"}
@@ -164,6 +165,7 @@ class _Action:
         self._fields = None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Record:
     _call: _Call
@@ -185,6 +187,7 @@ class _Order(_Record):
                               order_id=self.order_id)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Debt(_Record):
     _id: int
@@ -200,6 +203,7 @@ class _Debt(_Record):
     is_wage = property(lambda self: self.wage)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Employment(_Record):
     _count: int
@@ -218,6 +222,7 @@ class _Task(_Record):
     due_tick = property(lambda self: self.due)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Tasks:
     _call: _Call
@@ -243,6 +248,7 @@ class _Tasks:
         return _Task(self._call, self._rows[index])
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Stock:
     _call: _Call
@@ -256,7 +262,14 @@ class _Stock:
         row = self._ledger.get(key)
         return Fraction(0) if row is None else row["hold"]
 
+    def __setitem__(self, good, value):
+        raise TypeError("策略中的 self.stock 只读，不能直接修改库存")
 
+    def __delitem__(self, good):
+        raise TypeError("策略中的 self.stock 只读，不能直接删除库存")
+
+
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Selection:
     _call: _Call
@@ -337,6 +350,7 @@ class _Selection:
         return self._edit(None)
 
 
+@readonly_attributes(name="plan")
 @dataclass(frozen=True, slots=True)
 class _Scheduled:
     _call: _Call
@@ -350,6 +364,7 @@ class _Scheduled:
         return _Selection(self._call, self._tick, self._owner, name)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Plan:
     _call: _Call
@@ -362,6 +377,7 @@ class _Plan:
         return _Scheduled(self._call, self._owner, _tick(tick, self._call.ctx.tick))
 
 
+@readonly_attributes(name="producer")
 @dataclass(frozen=True, slots=True)
 class _Producer(_Plan):
     @property
@@ -385,6 +401,7 @@ def _receiver(call, receiver):
     return receiver.id
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _Pair:
     _call: _Call
@@ -430,6 +447,7 @@ class _GlobalPlan(_Plan):
                      if entity not in firms or not firms[entity].bankrupt)
 
 
+@readonly_attributes(name="self")
 @dataclass(frozen=True, slots=True)
 class _Subject(_Producer):
     _view: object

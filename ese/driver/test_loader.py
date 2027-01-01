@@ -1,11 +1,12 @@
 """Public manual loader, native plan boundary and independent resource checks."""
 import os
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 
 import ese_kernel as k
 import pytest
 
-from ese.loader import World, ValidationError, ExecutionPolicy, LoadLimits
+from ese.loader import (World, ValidationError, ExecutionPolicy, LoadLimits,
+                        industry_inputs, solve_industry)
 from tick_runner import TickRunner, build_world
 
 
@@ -27,6 +28,59 @@ def manual(*, threshold=10**9, chunks=10_000):
 
 def engine(initial, **kwargs):
     return TickRunner(initial, {"market": lambda *args: ([], [], [])}, mode="market", runtime="hot", **kwargs)
+
+
+def assert_readonly(obj, *fields):
+    for field in fields:
+        for operation, args in ((setattr, (None,)), (delattr, ())):
+            with pytest.raises(FrozenInstanceError) as error:
+                operation(obj, field, *args)
+            assert f"{type(obj).__name__}.{field}" in str(error.value)
+            assert "只读" in str(error.value)
+
+
+def test_readonly_loader_properties_identify_object_and_field(tmp_path):
+    w, group = manual()
+    result = w.build()
+    assert_readonly(result, "actual", "fingerprint")
+    assert_readonly(result.estimate, "items", "peak")
+    assert_readonly(result.batches[0], "ids")
+    assert_readonly(result.report, "warnings", "errors", "ok")
+    assert_readonly(group, "key")
+    assert_readonly(group[0], "world_uid")
+    assert w.build() is result and result.report.ok
+    assert result.batches[0].key == group.key and group[0].world_uid == id(w)
+
+    loaded = World.load(w.export(tmp_path / "labels.bin"))
+    label = loaded.get_good_label(0)
+    assert_readonly(label, "name")
+    label.rename("金属")
+    assert label.name == "金属"
+
+
+def test_readonly_loader_analysis_and_inherited_report_properties():
+    w = World.preset("small", version=1, seed=42, precision=2, rate_precision=6)
+    report = w.validate()
+    w.build()
+    opening = {2: 1200, 3: 0}
+    data = industry_inputs(w, period=(1, 31), opening=opening, closing_on_hand=opening)
+    solution = solve_industry(data, final_demand={2: 0, 3: 3600})
+    assert_readonly(report, "warnings", "errors", "ok")
+    assert_readonly(w.preview(), "industry_status")
+    assert_readonly(w.analyze(), "industry_status")
+    assert_readonly(w.last_industry, "actual")
+    assert_readonly(data, "actual")
+    assert_readonly(solution, "actual")
+    assert solution.actual.output == {2: 72, 3: 36} and report.ok
+
+
+def test_readonly_revision_preserves_declaration_edits():
+    w, group = manual()
+    revision = w.revision
+    assert_readonly(w, "revision")
+    assert w.revision == revision
+    group.set(money=7)
+    assert w.revision > revision and w.build().world.household(3) == (1, 700)
 
 
 def test_manual_direct_file_snapshot_equivalence(tmp_path):

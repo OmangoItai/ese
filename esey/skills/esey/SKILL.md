@@ -1,21 +1,60 @@
 ---
 name: esey
-description: 用 esey 和 ESE Loader 建立经济模拟实验、修改策略、运行对照，并从成交报告与资产流水核对结果。适用于蛛网、拍卖、预算、政策及分配实验。
+description: 用 esey 和 ESE Loader 把经济问题写成可运行、可核对的 Python 实验。适用于静态产业求解、修改主体或市场策略、比较政策与分配规则、从存档做对照，以及追查成交、生产、交货和违约。
 ---
 
-# esey 实验
+# 用 esey 做经济实验
 
-从[快速入门](../../docs/quickstart.md)确认支持范围。在仓库根目录执行 `uv sync --locked --extra esey`，已装好时直接用工作区 Python。用 uv 运行脚本须带 `uv run --locked --extra esey`。Windows 逐条用 `python tools/limited_run.py` 包装安装、运行和验证命令。
+## 从问题确定实验
 
-## 做可复算的对照
+1. 写清谁改变哪条规则、谁能看到什么、从哪一轮起比较哪个量。区分用户给定的条件和自己补的假设。若缺少会改变结论的条件，先说明影响或向用户确认。
+2. 先给出可检验的预期。例如只有一家卖方、资金充足且报价相符时，库存 8、需求从 3 增至 10，按 `min(库存, 需求)` 预期多卖 5 件。运输 1 轮，就要到下一轮查实收。用独立计算或守恒关系核对，保留与预期不符的结果。
+3. 只求一个期间的实物平衡，走静态求解。要解释哪轮缺料、谁成交或何时到货，按事件顺序选观测点。运行到约定的观察期末，单列仍在途的货物。让读者能在代码里直接找到要改的参数或策略。
+4. 做对照时固定其余条件，分别运行基准组和干预组。随机实验用相同的一组种子逐对比较，记录抽样顺序和停止条件。先看每对差值，再汇总并说明波动。
 
-- 用 `ese.loader.World` 声明共同初态。只卖库存的企业用 `products=[]` 和 `stock`。世界种子与运行种子分开指定。每组建独立的 `esey.Experiment`，按[挂载规则](../../docs/syntax.md#实验与策略挂载)复用策略，只改目标假设。
-- 主体用 `@x.decide`，共同决策按主体 ID 升序。区分[调用间隔](../../docs/syntax.md#调用间隔)、预约执行轮和[挂单有效期](../../docs/syntax.md#挂单过期与指定交易对手)。把经济规则放在策略里，用 `run` 完成调度。
-- 市场用 `@x.market` 和 `orders.goods.match()`。自定义撮合返回两张原单及成交条款，跨调用读取 `remaining`。自定义分配用 `mode="central"` 和 `@x.allocate`，由策略决定何时清空申报。
+## 准备运行
 
-## 核对实际结果
+按[快速入门](../../docs/quickstart.md#选装与运行)从仓库根目录运行。已选装时直接用工作区 Python。需要安装时用 `uv sync --locked --extra esey`，用 uv 运行时保留 `uv run --locked --extra esey python`。Windows 每条安装、运行和验证命令前加 `python tools/limited_run.py`。临时试验用独立临时目录，保留用户已有输入、存档和参考结果。
 
-- 用 `reports=True` 或报告路径记录每轮明细，交货另开 `log`。按 `report.tick` 查 `report.accepted` 的量价和 `due_at`。查单轮用 `result.deliveries(商品, tick=轮次)`，统计多轮时只遍历一次 `result.deliveries(商品)`，按 `tick` 汇总 `qty`，见[茶杯订单](../../examples/expiry.py)。
-- 按厂拆分时从 `moves(good=..., kind="t2_fill")` 的 `src[0]` 取卖方，从交货的 `dst[0]` 取收货方，见[两厂供货](../../examples/suppliers.py)。
-- [暂停检查](../../docs/quickstart.md#暂停时能看到哪些记录)用 `@x.ese` 在业务前请求，`x.resume()` 返回本场累计结果。保留旧结果再读，避免重复累计。文件报告与流水分开写，读取时保留原文件。
-- 给出输入、运行命令、唯一改动、两组结果和差值，注明实测的运行方式。失败时保留原始诊断，按[定位示例](../../docs/quickstart.md#定位失败与当前边界)检查。原生构建失败时向用户报告位置和原因，不自动改用热替换。
+## 按问题选入口和证据
+
+按需阅读下表中的手册或样例。下文用 `w` 表示 `esey.World`，`x` 表示 `esey.Experiment`。
+
+| 用户想知道 | 从哪里改 | 用什么核对 |
+|---|---|---|
+| 需要多少产出 | [两部门](../../examples/industry.py)用 [`esey.solve_industry`](../../docs/syntax.md#静态产业求解) 调整最终需求 | 仅在 `status == "solved"` 时读 `.actual.output` 与 `.actual.consumption`。缺项查 `missing`，无解查 `conflicts`。期间平衡不能证明每轮都备齐了原料 |
+| 谁拥有什么、谁做决定 | [声明世界](../../../ese/docs/loader.md#手工声明和文件往返)、[批量生成](../../../ese/docs/loader.md#批量生成与抽样)、[挂载策略](../../docs/syntax.md#指定主体与共同决策) | 按 `w.roster()` 核对名称、ID 和标签。只卖库存的企业用 `products=[]` 和 `stock`。核对每组实际选中的主体 |
+| 调价怎样影响生产 | [蛛网](../../examples/cobweb.py)的 `trial`、[生产计划](../../docs/syntax.md#生产计划的增删改查)和[撤单](../../docs/syntax.md#删除计划与撤单) | 依次看成交价、在制任务的批数和到期轮、`production` 流水中 `src` 为空的完工入库、实际交货。零投入开工没有耗料流水 |
+| 报价、预算或排序是否改变行为 | [拍卖](../../examples/auction.py)改报价约束，[共同预算](../../examples/budget.py)改可花现金，[两厂供货](../../examples/suppliers.py)改排序 | 弃单需记录候选报价。共同预算在撮合前合计各买单的 `quantity × max_price`。排序实验逐厂查销量，总到货相同也可能换了供货方 |
+| 怎样借贷、招聘或求职 | [动作速查](../../docs/syntax.md#动作速查)、[三类市场](../../docs/syntax.md#市场分配) | 分别核对本金、利率和期限，或人数与工资。家庭求职须报价，企业招聘沿用登记工资 |
+| 中央分配是否满足需求 | [读取申报](../../docs/syntax.md#读取和处理主体申报)、[制定计划](../../docs/syntax.md#指定交易双方与安排生产) | 分别记录原始申报、计划量、实际成交和实收，比较保留组和清空组下一轮的申报 |
+| 政策或银行规则影响了谁 | [政府](../../docs/syntax.md#政府策略)调税，[银行](../../docs/syntax.md#银行策略)决定审批、交付顺序、偿债和破产处置 | 调税对照生效前后的税率与商品成交税额。偿债查 `report.defaults` 各笔的 `debt_id` 和 `default_amount`，总额相同也要核对违约对象 |
+| 单据能留多久、何时收货 | [茶杯订单](../../examples/expiry.py)改有效期，[轮前暂停](../../docs/quickstart.md#暂停时能看到哪些记录)或[从存档分支](../../docs/syntax.md#运行档分支) | 分开核对成交轮、暂停时在手量和恢复后的交货轮，记下结果覆盖的起止轮次 |
+| 怎样运行或加速多场对照 | [运行配置](../../docs/syntax.md#启动与运行配置)、[编译诊断与工程复用](../../docs/syntax.md#编译与诊断) | 默认 `runtime="hot"`。用 `runtime="compiled"` 时策略放在可读的 Python 文件，默认 Release。测性能时分开报告构建耗时 `result.build_seconds` 和运行耗时 |
+
+## 写动态策略时检查权限和时点
+
+- 比较策略时，各组从同一版初态建 `x = esey.Experiment(w)`，[分别挂载](../../docs/syntax.md#实验与策略挂载)策略，用 `x.run(n, ...)` 交给引擎调度。新实验分开指定世界种子和运行种子。各组单独管理观测记录和策略自定义数据，框架不会自动隔离或恢复用户的全局变量。
+- [主体决策](../../docs/syntax.md#主体策略与动作)用 `@x.decide(entity=...)` 或 `@x.decide(label=...)`。专属挂载优先，竞争标签按显式优先级选择。`together=True` 的成员按 ID 升序。主体只能读本组状态和公开信息，如 `ctx.mi`，不能读 `ctx.gi` 或直接改库存。跨轮只保存所需数值，不保留回调对象。
+- 第 t 轮的 `ctx.mi` 和获准读取的 `ctx.gi` 来自[上轮末发布的信息](../../../ese/docs/design/kernel/kernel-information.md#滚动窗口与发布)，首轮用初始信息。当轮有效挂单从市场或分配回调的 `orders` 读取。
+- [`every`](../../docs/syntax.md#调用间隔) 控制调用间隔，`.at(t)` 指定执行轮，[`expires_at`](../../docs/syntax.md#挂单过期与指定交易对手) 指定开始失效的轮次。省略有效期只在登记轮有效。删除尚未执行的计划用查询结果的 `delete()`，已登记的挂单用 `cancel()`。
+- 启动前须挂载当前模式的分配函数。市场模式用 `@x.market`，按需分别调用 `orders.goods.match()`、`orders.loans.match()`、`orders.labor.match()`。自定义撮合返回原单和条款，读[本次调用开始时的余量](../../docs/syntax.md#提交拟成交) `remaining`，同次返回多笔时自行累计。拟成交还须通过审批和资源检查。
+- 中央分配用 `mode="central"` 和 `@x.allocate`。主体只能申报和撤单，生产、裁员与直接交易由分配策略制定。`plan[供方, 需方].goods(..., price=...)` 不扣申报量。只有分配策略能用 `orders.clear()` 清空三类有效申报和预约撤单，本次仍读原快照。下轮仍有效的申报不能当作剩余需求。
+- 在 `@x.regulate` 里用 `gov.tax = 0.10` 调税，下一轮生效。热替换策略用 `ctx.gov["tax_ratio"]` 读当前有效税率，生效后读到整数对 `(1, 10)`。只写补贴参数不会划款。核对谁读取该参数、采取什么动作，再查实际资金变化。
+
+## 区分重跑、暂停和分支
+
+- 每次 `run(n)` 都从指定初态独立启动。用 `@x.ese` 在业务前请求暂停、保存或终止。第 2 轮业务前暂停时，`result.tick == 2`，从第 1 轮起只完成了 1 轮。停稳后通过 [`x.world`](../../docs/syntax.md#暂停时访问主体) 查看状态。原地继续用 `x.resume()`，返回本场累计结果，勿与旧结果相加。恢复后旧编辑句柄失效。
+- 从运行档对照，先在控制函数中用 `ese.save(path)` 保存。分别用 `esey.Experiment.from_snapshot(path, roster=w.roster())` 创建分支，按原顺序重挂策略和控制函数。轮前档从保存位置的下一条控制函数继续。`run(n)` 再跑至多 n 轮，继承档内配置，连相同的 `seed`、`mi_period`、`mi_noise`、`gi_noise` 也不能重传。保护原档，按绝对轮次对齐分支。
+
+## 从实际记录核对结果
+
+运行前按需开启[报告与流水](../../docs/syntax.md#运行结果与流水)。`reports=True` 保留内存报告，长实验用 `reports=路径`。查交货或资金另开 `log=另一条路径`，两者默认关闭，事后不能补生成。并发或暂停的场次各用独立文件，顺序追加时通过各自的结果读取，读完前保留原件。结果接口返回[实际值](../../../ese/docs/design/units.md#1-单位与精度来源)，原始文件保留存储整数。
+
+- 遍历 `result.reports`，按 `report.tick` 查 `report.accepted`。每笔 `f` 先判 `"due_at" in f`。商品成交读 `f.quantity`、`f.price`、`f.tax` 和约定交货轮 `f.due_at`，记录不含商品和双方 ID。其余按 `f.good_id` 区分，0 为借贷，读 `f.quantity` 本金、`f.price` 每轮利率、`f.duration` 期限。1 为雇佣，数量和价格分别表示人数与工资。不同单位分开统计。
+- 按商品和卖方查 `result.moves(good=商品, kind="t2_fill")`，从 `m["src"][0]` 取卖方。实收查 `result.deliveries(商品, tick=轮次)`，从 `m["dst"][0]` 取收货方。多轮只遍历一次 `result.deliveries(商品)`，按 `m["tick"]` 汇总 `m["qty"]`。
+
+## 交付与排错
+
+- 先回答问题，给出比较的轮次、单位、各组结果和差值方向。标明每个关键数字来自哪条记录，解释规则如何影响它、结论受哪些假设限制。附可运行代码或路径、改动位置、输入、种子、实际运行方式和复跑命令。
+- [定位失败](../../docs/quickstart.md#定位失败与当前边界)时保留原始诊断。注明构建出错的文件、函数和行列，或运行失败的轮次与阶段。原生构建失败不自动改用热替换。未运行的结果标作预期。

@@ -5,6 +5,7 @@ from heapq import heappop, heappush
 import sys
 from types import MappingProxyType
 
+from ..readonly import readonly_attributes, readonly_property
 from .errors import Diagnostic, Report, SourceSpan, ValidationError, fail
 from . import rules
 from .rules import (Decimal, ZERO, I64, U32, U64, literal, _nonnegative, _text, _uint)
@@ -17,12 +18,14 @@ def _source():
     return SourceSpan(frame.f_code.co_filename, frame.f_lineno, 0)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class StaticHolding:
     good_id: int
     qty: Decimal
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class InstitutionPlan:
     kind: str
@@ -33,6 +36,7 @@ class InstitutionPlan:
     source: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class GoodPlan:
     key: str
@@ -42,6 +46,7 @@ class GoodPlan:
     source: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class RecipePlan:
     key: str
@@ -53,6 +58,7 @@ class RecipePlan:
     source: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class InitialPricePlan:
     good_id: int
@@ -60,6 +66,7 @@ class InitialPricePlan:
     source: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class OverrideSegment:
     start: int
@@ -68,17 +75,20 @@ class OverrideSegment:
     source: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class FieldPlan:
     base: object
     segments: tuple[OverrideSegment, ...]
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class NumericFieldPlan(FieldPlan):
     bounds: rules.Bounds | None = None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class StockField:
     good_id: int
@@ -86,6 +96,7 @@ class StockField:
     rule: NumericFieldPlan
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class HouseholdFields:
     people_per_household: NumericFieldPlan
@@ -93,6 +104,7 @@ class HouseholdFields:
     labels: FieldPlan
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class EnterpriseFields:
     products: FieldPlan
@@ -104,6 +116,7 @@ class EnterpriseFields:
     labels: FieldPlan
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class BatchPlan:
     key: str
@@ -115,6 +128,7 @@ class BatchPlan:
     source: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class ExpansionPlan:
     format_version: int
@@ -133,6 +147,7 @@ class ExpansionPlan:
     sources: tuple[SourceSpan, ...]
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class OverrideDecl:
     sequence: int
@@ -157,6 +172,7 @@ class _Decl:
     bounds: dict[str, rules.Bounds] = field(default_factory=dict)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class ObjectRef:
     _world: "Draft" = field(repr=False)
@@ -175,6 +191,7 @@ class ObjectRef:
         self._world._rename(self.declaration_ordinal, self.index, name)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Batch:
     _world: "Draft" = field(repr=False)
@@ -296,7 +313,7 @@ class Draft:
         self._names = {}
         self._cache = self._validated = None
 
-    @property
+    @readonly_property
     def revision(self):
         return self._revision
 

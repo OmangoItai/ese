@@ -1,4 +1,4 @@
-"""R6.1 第 5 场。只用 esey 的逐主体决策、市场和银行策略接口。"""
+"""R6.1 热替换场。只用 esey 的逐主体决策、市场和银行策略接口。"""
 from collections.abc import Sequence
 from threading import Lock
 

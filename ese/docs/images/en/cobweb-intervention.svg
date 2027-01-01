@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc" font-family="Segoe UI, Arial, sans-serif">
+  <title id="title">A two-unit increase in the first price changes the next harvest</title>
+  <desc id="desc">Each row compares the second period with and without the price change. At supply responses of 0.5, 1 and 1.5, the farm delivers 1, 2 and 3 extra units. The price per unit falls by 1, 2 and 3 respectively.</desc>
+  <!-- research/cobweb/data/trades.csv, period 2, premium 2 minus premium 0. -->
+  <rect width="1200" height="320" fill="#fff"/>
+  <g fill="#142f40" font-weight="700">
+    <text x="32" y="43" font-size="29">What changes in the second period?</text>
+    <text x="32" y="80" font-size="20" font-weight="400" fill="#4a6272">First sale held at 33,280 units of grain. Each row compares the higher first price with the original price.</text>
+    <path d="M32 103H1168" stroke="#dce5ea"/>
+    <g font-size="19">
+      <text x="32" y="138">Supply response</text>
+      <text x="622" y="138" text-anchor="end">Change in price per unit</text>
+      <text x="679" y="138">Change in units delivered</text>
+    </g>
+  </g>
+  <path d="M650 154V298" stroke="#4a6272" stroke-width="1.5"/>
+  <g font-size="21" font-weight="600">
+    <g fill="#00796e">
+      <text x="32" y="184">0.5</text>
+      <path d="M648 177H528M652 177H772" stroke="#00796e" stroke-width="17"/>
+      <text x="512" y="184" text-anchor="end">−1</text><text x="788" y="184">+1</text>
+    </g>
+    <g fill="#2859b2">
+      <text x="32" y="233">1</text>
+      <path d="M648 226H408M652 226H892" stroke="#2859b2" stroke-width="17"/>
+      <text x="392" y="233" text-anchor="end">−2</text><text x="908" y="233">+2</text>
+    </g>
+    <g fill="#bd4e20">
+      <text x="32" y="282">1.5</text>
+      <path d="M648 275H288M652 275H1012" stroke="#bd4e20" stroke-width="17"/>
+      <text x="272" y="282" text-anchor="end">−3</text><text x="1028" y="282">+3</text>
+    </g>
+  </g>
+</svg>

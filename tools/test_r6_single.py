@@ -1,4 +1,4 @@
-"""第 5 场启动与监护。用原版扩展跑 200 主体，正式分支只检查调度，不启动进程。"""
+"""R6.1 启动与监护。用原版扩展跑 200 主体，正式分支只检查调度，不启动进程。"""
 from contextlib import redirect_stderr
 from io import StringIO
 import json
@@ -10,8 +10,9 @@ import unittest
 from unittest.mock import patch
 
 if __package__:
-    from . import r6_single as single
+    from . import r6_batch as batch, r6_single as single
 else:
+    import r6_batch as batch
     import r6_single as single
 
 
@@ -26,7 +27,7 @@ class EntryTest(unittest.TestCase):
     def test_confirmation_and_size_required(self):
         with TemporaryDirectory() as tmp, patch.object(single, "inputs") as inputs:
             for args in ([], ["--formal"], ["--confirm-large"], ["--smoke", "500000", "--confirm-large"],
-                         ["--formal", "--smoke", "200", "--confirm-large"]):
+                         ["--formal", "--confirm-large"], ["--formal", "--smoke", "200", "--confirm-large"]):
                 with self.subTest(args=args), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                     single.main(["--output", tmp, *args])
             inputs.assert_not_called()
@@ -34,18 +35,35 @@ class EntryTest(unittest.TestCase):
                 single.command(Path(tmp), 500_000, "rust")
 
     @unittest.skipUnless(os.name == "nt", "Windows Job")
-    def test_only_esey_in_formal_mode(self):
+    def test_formal_queue_after_memory_stop(self):
+        def simulate(output, n, runtime, info, *, native):
+            self.assertEqual(native, batch.bounded.NATIVE if runtime == "rust" else None)
+            first = n == 5_000_000
+            count = 0 if first else 3650
+            return output / runtime / str(n), dict(
+                runtime=runtime, N=n, target_ticks=info["target_ticks"], smoke=False,
+                reason="memory" if first else "target", last_timed_tick=count, last_full_load_tick=count,
+                verified=not first, wall_ns=1000, mean_elapsed_ns=None, stage="P2.1" if first else "verify",
+                peak_private_bytes=100, peak_working_set_bytes=100, min_available_bytes=500_000_000,
+                max_sample_gap_ns=1, fingerprint=single.WORLDS[n], tick_error=None, peak_error=None,
+                error=None, startup_ns=1)
+
         with TemporaryDirectory() as tmp, patch.object(single, "scene") as scene, \
-                patch.object(single, "compare") as compare, patch.object(single, "inputs", return_value={}):
+                patch.object(single, "compare") as compare, \
+                patch.object(batch, "inputs", return_value={"rust": {}, "esey": {}}):
             output = Path(tmp).resolve() / "new"
-            scene.return_value = (output, dict(N=500_000, smoke=False, reason="memory", last_timed_tick=0))
-            compare.return_value = dict(reasons=["no common verified ticks"], common_ticks=0, comparable=False)
-            self.assertEqual(single.main(["--output", str(output), "--formal", "--confirm-large"]), 1)
-            scene.assert_called_once_with(output, 500_000, "esey", {})
-            compare.assert_called_once_with(single.ORIGINAL, output)
+            scene.side_effect = simulate
+            compare.return_value = dict(reasons=[], common_ticks=3650, comparable=True)
+            args = ["--output", str(output), "--formal", "--confirm-large"]
+            self.assertEqual(batch.main(args), 1)
+            self.assertEqual([(c.args[2], c.args[1], c.args[3]["target_ticks"]) for c in scene.call_args_list],
+                             [("rust", 5_000_000, 365), ("rust", 500_000, 3650), ("esey", 500_000, 3650)])
+            compare.assert_called_once_with(output / "rust/500000", output / "esey/500000")
+            result = json.loads((output / "result.json").read_bytes())
+            self.assertEqual([r["completed"] for r in result["scenes"]], [False, True, True])
             with self.assertRaises(FileExistsError):
-                single.main(["--output", str(output), "--formal", "--confirm-large"])
-            self.assertEqual(scene.call_count, 1)
+                batch.main(args)
+            self.assertEqual(scene.call_count, 3)
 
 
 @unittest.skipUnless(os.name == "nt" and single.PYTHON.exists(), "需第 2 场的 Windows Release 环境")

@@ -8,6 +8,7 @@ from inspect import signature
 from types import MappingProxyType
 
 import ese_kernel as k
+from ese.readonly import readonly_attributes, readonly_property
 from ese_kernel import kernel
 
 if __package__:
@@ -74,6 +75,7 @@ def _price(lo, hi, ratio):
     return round(lo + (hi - lo) * ratio)
 
 
+@readonly_attributes(name="self")
 @dataclass(frozen=True, slots=True, eq=False)
 class _Subject(Mapping):
     _id: int
@@ -97,6 +99,7 @@ _DueOrder = namedtuple("DueOrder", "order_id seller_id buyer_id good_id qty pric
 _DueDebt = namedtuple("DueDebt", "id debtor_id creditor_id due_tick is_wage outstanding cash")
 
 
+@readonly_attributes(name="银行回调记录")
 class _BankRow:
     __slots__ = ("_batch", "_index")
 
@@ -109,9 +112,6 @@ class _BankRow:
         if name not in row._fields:
             raise AttributeError(name)
         return getattr(row, name)
-
-    def __setattr__(self, name, value):
-        raise AttributeError("银行回调记录只读")
 
 
 class _BankBatch(Sequence):
@@ -191,7 +191,7 @@ class Policies:
     def decision_scopes(self, count, labels):
         return self.decisions.scopes(count, labels)
 
-    @property
+    @readonly_property
     def market(self):
         fn = self.functions.get("market")
         return self._matches if self._units is not None and callable(fn) else fn

@@ -13,6 +13,7 @@ from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from ..readonly import readonly_attributes
 from .errors import fail
 from .plan import Decimal, ExpansionPlan, U64, _uint
 from .rules import SamplePlan
@@ -35,6 +36,7 @@ class _Baseline(Protocol):
     stock: Mapping[int, Mapping[int, int]]
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Sample:
     """Aggregate estimate and interval from a bounded preview-only sampler."""
@@ -43,6 +45,7 @@ class Sample:
     interval: tuple[Number, Number]
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Metric:
     value: Number | None
@@ -54,6 +57,7 @@ class Metric:
     interval: tuple[Number, Number] | None = None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class PreviewReport:
     revision: int

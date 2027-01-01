@@ -1,4 +1,4 @@
-"""R6.1 独立监护。旧双端命令仅供小世界验证，第 5 场从 r6_single.py 启动。"""
+"""R6.1 独立监护。旧双端命令仅供小世界验证，正式批次从 r6_batch.py 启动。"""
 import argparse
 from contextlib import ExitStack, contextmanager
 import ctypes as ct

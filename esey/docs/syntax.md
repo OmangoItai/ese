@@ -4,6 +4,27 @@
 
 > 本文汇总已确认的接口规格。示例假设已准备好世界 `world` 和相应名称。安装和可运行示例见[快速入门](quickstart.md)，两端实测范围及限制见[验收记录](PLAN.md#p7-独立验收)。
 
+## 静态产业求解
+
+给定配方和最终需求，按[固定生产路径](../../ese/docs/design/loader/model.md#1-固定生产路径)求一个统计期的实物平衡。见[两部门样例](../examples/industry.py)和 [Y22](PLAN.md#p9-静态产业求解)。
+
+```text
+esey.solve_industry(world, *, period=None, opening=None, closing_on_hand=None,
+                    final_demand=None, paths=None, units="actual") -> IndustrySolution
+```
+
+| 输入 | 含义 |
+|---|---|
+| `world` | `esey.World` 即 [Loader 的 World](../../ese/docs/loader.md#手工声明和文件往返)。只读当前声明，沿用其精度和配方 |
+| `period` | 两个整数构成的元组，左闭右开 |
+| `opening`、`closing_on_hand`、`final_demand` | 期初库存、期末在手目标和期间最终需求。均以商品 ID 为键，每种商品显式给出非负数量，包括零 |
+| `paths` | 可选的商品 ID 到配方 ID 的映射。只有一条单产出路径时可省略 |
+| `units` | 库存和需求共用 `"actual"` 实际值或 `"storage"` 存储量。纯期间求解保留精确分数 |
+
+每次先用 [`industry_inputs`](../../ese/docs/loader.md#从需求求产出并配置企业) 提取期间、库存和配方，再把需求与路径交给 Loader 求解。这两步使用同一 `units`。原样返回只读的 `IndustrySolution`，按商品 ID 读 `output`、`consumption` 的存储量或 `.actual` 的实际量，按配方 ID 读无需缩放的 `multiples`。再次求解不改变之前的结果。全程不构建运行世界、不挂载策略、不启动交易。
+
+核对 `status`。成功为 `solved`，条件缺失为 `missing`，无非负解为 `infeasible`，分别查 [`missing`、`conflicts` 与带符号诊断](../../ese/docs/design/loader/model.md#无非负解时的带符号诊断)。无效的单位、商品、配方或数值保留 Loader 的[原始错误](../../ese/docs/design/loader/loader-schema.md#15-诊断与失败)，不改写或自动补值。
+
 ## 实验与策略挂载
 
 `world` 直接使用 [Loader](../../ese/docs/loader.md#手工声明和文件往返) 的 `ese.loader.World`。可以从已有的世界声明脚本导入这个对象，无须先保存文件。已有初始世界文件时，使用 `World.load("initial.bin", roster="roster.csv")` 取得同类对象。
@@ -73,6 +94,8 @@ reform.decide(label="钢厂")(enterprise)
 |---|---|
 | `self` | 本次决策的主体。用 `self.id`、`self.labels` 读身份和标签，用 `self.money`、`self.stock["铁矿石"]`、`self.orders` 读自己的现金、在手库存和有效挂单。通过 `self.plan` 管理尚未执行的安排 |
 | `ctx` | 只读，随挂载位置提供[本次调用获准访问的信息](../../ese/docs/design/kernel/kernel-policy.md#52-决策通道)。主体可读 `ctx.tick`、`ctx.mode`、`ctx.mi["铁矿石"].price_avg`、`ctx.gov` 和商品目录 `ctx.goods`。市场分配、自定义分配、政府和银行策略还可读 `ctx.gi`。主体决策不能读取全局计划、全市场挂单或 `gi` |
+
+**只读属性。** 热替换时，给只读属性赋值或删除它会抛出 `FrozenInstanceError`（可用 `AttributeError` 捕获），提示具体属性名。例如 `ctx.tick = 100` 会提示“ctx.tick 是只读属性”。轮次由引擎推进，想在第 100 轮执行操作可用 `if ctx.tick == 100:` 判断。策略内不能直接改库存，写入或删除 `self.stock[商品]` 会抛出 `TypeError`。可通过策略提交动作，或在[暂停](#实验控制)后用 `实验名.world[主体].stock[商品]` 编辑库存。政府策略仍可设置 `gov.tax`。
 
 **自定义数据与观测。** 用户自行决定记录哪些值、如何统计、保留多久。需要按主体和轮次区分时，可用 `self.id` 和 `ctx.tick` 标识记录。esey 不提供通用观测器或内置的 `self.data`，也不自动保存和恢复用户自管的数据。
 
@@ -577,11 +600,11 @@ def bankruptcy(enterprises, ctx):
 
 ```text
 run(n, *, seed=0, runtime="hot", debug=False, mi_period=1, mi_noise=0, gi_noise=0,
-    reports=False, log=None) -> 只读结果
+    reports=False, log=None, extensions=None, reuse_build=False) -> 只读结果
 resume() -> 只读结果
 ```
 
-每次 `reform.run(n)` 都从指定初态独立启动，至多执行 `n` 轮。若初态从第 1 轮开始，连续两次 `run(1000)` 都运行第 1–1000 轮。只有暂停中的实例可用 `resume()` 原地继续。新实验的运行种子与世界生成种子独立。分支启动只接受 `n`、`runtime`、`debug`、`reports`、`log`，见[运行档分支](#运行档分支)。
+每次 `reform.run(n)` 都从指定初态独立启动，至多执行 `n` 轮。若初态从第 1 轮开始，连续两次 `run(1000)` 都运行第 1–1000 轮。只有暂停中的实例可用 `resume()` 原地继续。新实验的运行种子与世界生成种子独立。分支启动只接受 `n`、`runtime`、`debug`、`reports`、`log`、`extensions` 和 `reuse_build`，见[运行档分支](#运行档分支)。
 
 ```text
 reform.run(
@@ -627,6 +650,10 @@ reform.run(
 **文件保护。** 报告、流水、运行档与分支名册按路径和文件身份检查冲突。`World.load` 交给实验的是已加载的世界，原生进程只收到导出副本。esey 还按 `ESEWRLD2` 文件头和 `kind,id,name` 名册表头保护原件。原生控制函数里的 `ese.save` 仅在路径为字面量或已解析的常量时能预查这些文件头。运行中计算的另存路径由 ESE 核对本次输入和日志，请与 Loader 原件分开。
 
 ### 编译与诊断
+
+**原生扩展。** `extensions` 接受 [ESE C2](../../ese/docs/compiler.md#c2-原生扩展) 的完整函数名到扩展规格的映射。策略直接调用从模块导入的顶层函数 `fn(...)`，键为 `f"{fn.__module__}.{fn.__name__}"`。esey 把调用交给已注册的原生符号，构建时不执行 Python 函数体。一次构建所用的扩展声明函数放在同一目录，依赖路径相对于该目录。声明目录冲突、签名或依赖错误时构建失败。扩展能执行本机代码，只使用已核对的依赖。
+
+**多场运行。** `reuse_build=True` 时，同一线程可复用上次成功生成的工程。策略源码、扩展配置及目录、构建模式均一致时仍由 Cargo 检查依赖变化。否则重新生成工程。每次 `run` 都启动新进程。热替换拒绝指定扩展或开启构建复用。`result.build_seconds` 是本次启动的策略适配与构建耗时（秒，含 Cargo 检查，不含运行），恢复时保持不变，热替换为零。
 
 `runtime="compiled"` 时，esey 把挂载、动作和控制函数适配为 [ESE 构建输入](../../ese/docs/design/compiler/compiler.md#构建接口)，保留适配位置到用户文件、函数、行列的对应关系。可编译性、类型判断和原因归 [ESE C5](../../ese/docs/PLAN.md#c5-编译范围与诊断)。esey 传回原始原因并定位用户表达式，不维护第二套语法清单、不改算法、不回退热替换。
 

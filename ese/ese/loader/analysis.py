@@ -12,12 +12,14 @@ from fractions import Fraction
 from types import MappingProxyType
 from typing import Literal
 
+from ..readonly import readonly_attributes
 from .industry import _inputs, _placed_plan, _suppliers
 from .industry_checks import IndustryReport, Start, recipe_sources
 from .plan import Decimal, StaticHolding
 from .preview import Metric, preview
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class InputOutput:
     """One physical good in its own units. Closing stock excludes goods in transit."""
@@ -32,6 +34,7 @@ class InputOutput:
     balance_error: Fraction | None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class ProductionPath:
     """Per-multiple recipe coefficients and eligible firms, never inferred trades."""
@@ -44,6 +47,7 @@ class ProductionPath:
     completions: int | None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class EconomicAnalysis:
     source: Literal["preview", "generated"]

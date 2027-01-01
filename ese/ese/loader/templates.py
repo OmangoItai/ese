@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
 
+from ..readonly import readonly_attributes
 from .errors import Diagnostic, Report, SourceSpan, ValidationError, fail
 
 _WORLD = ("pay_period", "tax_ratio", "initial_mi")
@@ -19,6 +20,7 @@ _FIELDS = {*_WORLD, *_INSTITUTIONS, *_GROUPS, "append", "industry_checks"}
 _OPTIONS = {"seed", "precision", "rate_precision", "version", "batch_size", "warning_bytes"}
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Parameter:
     name: str
@@ -29,6 +31,7 @@ class Parameter:
             fail("TEMPLATE", "模板参数与已有字段冲突", field_path=self.name)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class ResolvedTemplate:
     key: str
@@ -37,6 +40,7 @@ class ResolvedTemplate:
     data: dict
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class TemplateInfo:
     key: str
@@ -47,6 +51,7 @@ class TemplateInfo:
     seed: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class TemplateReport(Report):
     template: TemplateInfo | None = None

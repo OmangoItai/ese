@@ -66,7 +66,8 @@ class Tables:
 
 def validate_inputs(root, cases, batch):
     manifest = json.loads((root / "manifest.json").read_bytes())
-    for key, value in dict(batch=batch, spec="Scarf §2–7 v1", mode="market", runtime="hot",
+    for key, value in dict(batch=batch, spec="Scarf §2–7 v1", mode="market", runtime="compiled",
+                           profile="release",
                            rate_precision=6, mi_period=1, mi_noise=0, gi_noise=0, delivery=0,
                            pay_period=1, tax_ratio=[0, 1], price_grid="0.01", bounds=["0.01", "200"],
                            feedback="0.02", sampling=SAMPLING).items():
@@ -168,7 +169,9 @@ def settle(tables, case, period, tick, matches, balances, counts, number, offset
 
 
 def check_final(path, case, balances, counts, number, offset, orders, signals):
-    state = json.loads((path / "final.json").read_bytes())
+    saved = json.loads((path / "final.json").read_bytes())
+    equal((saved["completed_tick"], saved["control_tick"]), (case.ticks, case.ticks+1), "期末停稳")
+    state = saved["state"]
     equal((state["tick"], state["seed"], state["book"]["next_id"], state["pending"],
            state["clearing"]["entries"]), (case.ticks+1, case.seed, number, {}, []), str(path))
     equal(state["ledger"]["move_count"], offset, "账务条数")
@@ -319,11 +322,23 @@ def compare(left, right, *, logs=False):
         manifest = json.loads((folder / "manifest.json").read_bytes())
         # S5/S6 使用同一规格，清单中尚未单列全场共用常量。
         manifest.setdefault("parameters", PARAMETERS)
-        return {k: v for k, v in manifest.items() if k not in ("system", "python", "kernel")}
+        excluded = {"system", "python", "kernel", "esey"}
+        if not logs:
+            # 迁移前唯一标签显式指定优先级 1，esey 同样只有该标签，无竞争。
+            if manifest["runtime"] == "hot":
+                decisions = manifest["parameters"]["decisions"]
+                equal(decisions["priority"], 1, "历史标签优先级")
+                decisions["priority"] = None
+            excluded.update(("runtime", "profile"))
+        return {k: v for k, v in manifest.items() if k not in excluded}
 
     equal(business_inputs(left), business_inputs(right), "manifest")
     if logs:
-        names.extend(("reads.csv", "quotes.csv", "roster.csv"))
+        names.extend(("reads.csv", "quotes.csv"))
+        for sub in ("roster.csv", "opening.json"):
+            paths = {p.relative_to(left) for p in left.glob(f"*/{sub}")}
+            equal(paths, {p.relative_to(right) for p in right.glob(f"*/{sub}")}, sub)
+            names.extend(sorted(paths))
         for sub in ("ticks.jsonl", "moves.jsonl", "final.json"):
             paths = {p.relative_to(left) for p in left.glob(f"*/*/{sub}")}
             equal(paths, {p.relative_to(right) for p in right.glob(f"*/*/{sub}")}, sub)

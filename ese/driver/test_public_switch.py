@@ -31,8 +31,10 @@ def test_mode_is_explicit_even_with_both_entries(mode):
 
     def record():
         events.append((kernel.mode, kernel.tick))
-        with pytest.raises(AttributeError):
+        with pytest.raises(AttributeError, match=r"kernel\.mode.*只读"):
             kernel.mode = mode
+        with pytest.raises(AttributeError, match=r"kernel\.tick.*只读"):
+            del kernel.tick
 
     def market():
         record()
@@ -44,6 +46,9 @@ def test_mode_is_explicit_even_with_both_entries(mode):
 
     policy = dict(market=market, allocate=allocate)
     r = new(policy, mode=mode)
+    for field in ("mode", "tick", "state", "fingerprint"):
+        with pytest.raises(AttributeError, match=field + ".*只读"):
+            setattr(r, field, None)
     assert r.mode == state(r)["mode"] == mode
     r.step()
     assert events == [(mode, 1)]

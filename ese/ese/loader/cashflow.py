@@ -8,10 +8,12 @@ from fractions import Fraction
 from itertools import accumulate
 from typing import Literal
 
+from ..readonly import readonly_attributes
 from .errors import fail
 from .rules import I64, U32, U64, _uint
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Trade:
     tick: int
@@ -21,6 +23,7 @@ class Trade:
     price: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Payroll:
     """Assume payment for this many workers and elapsed wage ticks."""
@@ -29,6 +32,7 @@ class Payroll:
     ticks: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class CashEntry:
     event_index: int
@@ -38,6 +42,7 @@ class CashEntry:
     gap: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class CashReport:
     opening: int

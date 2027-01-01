@@ -161,7 +161,7 @@ def summarize(directory: Path, *, progress=False):
         reason = end.get("reason") or "missing_end_record"
     elif not reason:
         reason = "running" if progress and not end else "missing_watch_record"
-    result.update({key: start.get(key) for key in ("runtime", "smoke", "N", "H", "F", "seed",
+    result.update({key: start.get(key) for key in ("runtime", "smoke", "N", "H", "F", "seed", "target_ticks",
                                                    "start_utc", "total_physical_bytes")})
     result.update({key: watch.get(key) for key in ("stop_utc", "exit_code", "trigger_available_bytes",
                                                    "shortfall_gb", "max_sample_gap_ns", "peak_error",

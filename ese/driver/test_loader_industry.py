@@ -44,6 +44,9 @@ def test_industry_replacement_validates_candidates_and_replans_once():
     groups = {k: w.enterprises(n, wage=2, money=10, industry=k, key=k)
               for k, n in allocate_industries(total=7, weights={"mine": 2, "mill": 1}).items()}
     firms = groups["mine"]
+    with pytest.raises(AttributeError, match=r"IndustryBatch\.key.*只读"):
+        firms.key = "mill"
+    assert firms.key == "mine"
     old = w.build()
     revision = w.revision
     for operation in (lambda: w.industry("quarry", products=["rock"]),

@@ -6,6 +6,7 @@ expression. No user function is executed to discover branches or types.
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
@@ -17,7 +18,7 @@ import textwrap
 from threading import local
 from time import sleep
 
-from ese.compiler import CompileError
+from ese.compiler import CompileError, build_project
 from ese.compiler.adapter import build_native
 
 from .results import protect_loader_input
@@ -650,6 +651,8 @@ for _ey_key in kernel.gov:
     def visit_Subscript(self, node):
         if isinstance(node.value, ast.Attribute):
             if self.role in ("decide", "pricing", "lending") and node.value.attr == "stock":
+                if not isinstance(node.ctx, ast.Load):
+                    raise node.origin.error("策略中的 self.stock 只读，不能直接修改库存")
                 ledger = _attr(self.visit(node.value.value), "ledger")
                 return _call("_ey_hold", ledger, self.identifier("good", node.slice))
             if node.value.attr == "mi" and _named(node.value.value, self.context):
@@ -699,13 +702,20 @@ for _ey_key in kernel.gov:
         key, obj = node.attr, node.value
         if self.role == "control" and _named(obj, self.arg(0)):
             raise node.origin.error(f"控制函数没有公开属性 ese.{key}")
+        # 在把字段改写成读取表达式之前，拦截对回调只读入参的赋值和删除。
+        if not isinstance(node.ctx, ast.Load):
+            root = obj
+            while isinstance(root, (ast.Attribute, ast.Subscript)):
+                root = root.value
+            if (_named(root, self.context) or self.is_case(obj)
+                    or (self.role not in ("control", "regulate", "helper")
+                        and isinstance(root, ast.Name) and root.id in self.names[:2])):
+                raise node.origin.error(f"{ast.unparse(node)} 是只读属性")
         if self.role in ("decide", "allocate"):
             selection = self.selection(node)
             if selection is not None:
                 return self.query(selection)
         if _named(obj, self.context):
-            if not isinstance(node.ctx, ast.Load):
-                raise node.origin.error("实验上下文只读")
             if key == "mode":
                 return _expr("'central' if kernel.mode == 'allocate' else 'market'")
             if key not in ("tick", "mi", "gi", "gov", "goods"):
@@ -1164,9 +1174,12 @@ def _method(node, key):
 
 
 class _Program:
-    def __init__(self, custom, resolve):
+    def __init__(self, custom, resolve, extensions=None):
         self.custom = custom
         self.resolve = resolve
+        self.extensions = extensions or {}
+        self.imports = {}
+        self.dependency_root = None
         self.functions = []
         self.helpers = {}
         self.quotes = {}
@@ -1218,6 +1231,16 @@ class _Program:
         return name
 
     def helper(self, fn):
+        full_name = f"{fn.__module__}.{fn.__name__}"
+        if full_name in self.extensions:
+            if fn.__qualname__ != fn.__name__ or not all(
+                    part.isidentifier() for part in full_name.split(".")):
+                raise CompileError(f"原生扩展须绑定模块顶层函数 {full_name}")
+            folder = Path(inspect.getfile(fn)).resolve().parent
+            if self.dependency_root not in (None, folder):
+                raise CompileError("同一程序的原生扩展声明须位于同一目录")
+            self.dependency_root = folder
+            return self.imports.setdefault(full_name, f"_ey_ext_{len(self.imports)}")
         return self.custom_name("helper", fn)
 
     def custom_name(self, role, fn):
@@ -1280,6 +1303,9 @@ class _Program:
                 name += "_"
             reference.id = name
             constants.append(ast.Assign([ast.Name(name, ast.Store())], value))
+        for qualified, alias in self.imports.items():
+            module, _, name = qualified.rpartition(".")
+            header += f"from {module} import {name} as {alias}\n"
         tree = ast.Module(body=ast.parse(header).body + constants + support + self.functions,
                           type_ignores=[])
         source = ast.unparse(ast.fix_missing_locations(tree))
@@ -1303,7 +1329,7 @@ def _origin(index, line, column):
         (v for (row, _), v in index.items() if row == line), None)
 
 
-def remap_runtime(index, checks, error):
+def remap_runtime(index, checks, error, *, filename=_FILENAME):
     """Keep ESE's tick, execution stage and reason while restoring input positions."""
     def replace(match):
         line, column = map(int, match.groups())
@@ -1312,35 +1338,64 @@ def remap_runtime(index, checks, error):
             return f"{origin.filename}:{origin.line}:{origin.column} [{origin.function}]"
         return checks.get(line, match[0])
 
-    return ValueError(re.sub(re.escape(_FILENAME) + r":(\d+):(\d+)", replace, str(error)))
+    return ValueError(re.sub(re.escape(filename) + r":(\d+):(\d+)", replace, str(error)))
 
 
-def _build_native(source, directory, *, debug=False):
+def _retry_locked(build_fn, *args, **kwargs):
     # Cargo's previous output can remain briefly locked on Windows.
     # Retry only that sharing violation, never a source or linker diagnostic.
     for delay in (0.05, 0.25):
         try:
-            return build_native(source, directory, filename=_FILENAME, debug=debug)
+            return build_fn(*args, **kwargs)
         except CompileError as error:
             if error.filename is not None or not all(part in error.reason for part in (
                     "failed to remove file", "ese_strategy.exe", "(os error 32)")):
                 raise
             sleep(delay)
-    return build_native(source, directory, filename=_FILENAME, debug=debug)
+    return build_fn(*args, **kwargs)
 
 
-def build(groups, policies, custom, controls, resolve, priority, *, debug=False):
+def _build_native(source, directory, *, debug=False, filename=_FILENAME, extensions=None):
+    return _retry_locked(build_native, source, directory, filename=filename, debug=debug,
+                         extensions=extensions)
+
+
+def _signature(value):
+    """Snapshot mutable C2 declarations without losing argument order or key types."""
+    if isinstance(value, Mapping):
+        return (Mapping, tuple((_signature(k), _signature(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        return (type(value), tuple(map(_signature, value)))
+    return (type(value), value)
+
+
+def build(groups, policies, custom, controls, resolve, priority, *, debug=False,
+          extensions=None, reuse_build=False):
     """Build in a thread-local temporary project so Cargo can reuse dependencies."""
-    program = _Program(custom, resolve)
+    program = _Program(custom, resolve, extensions)
     source, positions = program.source(groups, policies, controls, priority)
     if not hasattr(_session, "directory"):
         _session.directory = TemporaryDirectory(prefix="esey-")
+    directory = Path(_session.directory.name)
+    filename = str(program.dependency_root / _FILENAME) if program.dependency_root else _FILENAME
+    # Preserve parameter order in C2 signatures. Cargo still checks local crate sources.
+    key = (source, filename, debug, _signature(extensions)) if reuse_build else None
+    previous = getattr(_session, "last_build", None)
+    _session.last_build = None
     try:
-        binary = _build_native(source, _session.directory.name, debug=debug)
+        if reuse_build and previous == key:
+            binary = _retry_locked(build_project, directory, debug=debug)
+        else:
+            options = dict(filename=filename, extensions=extensions) if extensions is not None else {}
+            binary = _build_native(source, directory, debug=debug, **options)
+        _session.last_build = key
     except CompileError as error:
         origin = _origin(positions, error.line, error.column)
         if origin is not None:
             raise origin.error(error.reason) from error
+        if filename in error.reason:
+            diagnostic = remap_runtime(positions, program.checks, error.reason, filename=filename)
+            raise CompileError(str(diagnostic)) from error
         raise
     # A paused invocation can outlive its build thread and other compilations.
-    return binary, partial(remap_runtime, positions, program.checks)
+    return binary, partial(remap_runtime, positions, program.checks, filename=filename)

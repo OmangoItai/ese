@@ -11,6 +11,7 @@ from driver.declarations import (
     AssignClaim, Auction, RegulateDecl, SettleInKind, TransferAsset, WriteOff,
 )
 from driver.tick_runner import decide as mount, kernel
+from ese.readonly import readonly_attributes
 
 from . import decisions
 from .results import Row
@@ -33,6 +34,7 @@ def context(resolve, *, global_info=True):
         _active.reset(token)
 
 
+@readonly_attributes(name="ctx.mi")
 @dataclass(frozen=True, slots=True)
 class MarketInfo:
     _mi: object
@@ -50,6 +52,7 @@ class MarketInfo:
         return self._mi.labor
 
 
+@readonly_attributes(name="ctx")
 @dataclass(frozen=True, slots=True)
 class Context:
     _resolve: object
@@ -139,12 +142,14 @@ class Government(Mapping):
         self._values[name] = value
 
 
+@readonly_attributes(name="claim")
 @dataclass(frozen=True, slots=True)
 class Claim(Row):
     _owner: object
     _role: str
 
 
+@readonly_attributes(name="case")
 @dataclass(frozen=True, slots=True)
 class Case:
     id: int

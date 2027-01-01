@@ -4,10 +4,13 @@ from __future__ import annotations
 from collections.abc import Mapping, MutableMapping, MutableSequence, Sequence
 from dataclasses import dataclass
 import json
+from operator import attrgetter
 from os import PathLike
 from pathlib import Path
 
 import ese_kernel as _kernel
+
+from .readonly import readonly_attributes
 
 __all__ = ["Units", "UnitError", "world", "snapshot"]
 
@@ -84,6 +87,7 @@ def _parts(field):
     raise UnitError(field, "需要记录名和字段名")
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True, init=False, repr=False)
 class Units:
     """Use from_world for attached data. Supply only known precision for detached logs."""
@@ -296,6 +300,7 @@ def snapshot(source):
     return Units().snapshot(source)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class _World:
     units: Units
@@ -327,6 +332,7 @@ class _World:
         return self._get("outputs", recipe_id, good_id)
 
 
+@readonly_attributes(name="actual")
 @dataclass(frozen=True, slots=True)
 class _Industry:
     units: Units
@@ -346,6 +352,7 @@ class _Industry:
         return value
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True, eq=False)
 class _Quantities(Mapping):
     units: Units
@@ -366,6 +373,7 @@ class _Quantities(Mapping):
         return len(self._source)
 
 
+@readonly_attributes(name=attrgetter("_path"))
 @dataclass(frozen=True, slots=True, eq=False, repr=False)
 class _Record:
     _units: Units

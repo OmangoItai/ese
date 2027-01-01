@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from ese.readonly import readonly_attributes
 from ese_kernel import kernel
 
 
@@ -67,6 +69,7 @@ class RegulateDecl(dict):
         super().__init__(tax_ratio=tax_ratio, gov_next=dict(gov_next or {}))
 
 
+@readonly_attributes(name="ctx")
 @dataclass(frozen=True, slots=True)
 class DecisionCtx:
     """旧策略的公开字段转发到当前入口，不携带另一份行情或政策。"""

@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 
+from ese.readonly import readonly_attributes
+
 
 def _report_fields(row):
     # ESE 的文件报告和原生结果还含 moves。只取同一组逐轮字段，
@@ -31,6 +33,7 @@ def protect_loader_input(path):
         raise ValueError("输出不能覆盖名册文件")
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Segment:
     path: Path
@@ -49,6 +52,7 @@ class Segment:
                 yield json.loads(line)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True, eq=False)
 class Row(Mapping):
     _fields: Mapping
@@ -69,6 +73,7 @@ class Row(Mapping):
             raise AttributeError(key) from None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True, eq=False)
 class Rows(Sequence):
     _data: Sequence
@@ -94,6 +99,7 @@ class Report(Row):
         return Rows(self._fields.get("defaults", ()))
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Reports:
     _scales: list
@@ -116,6 +122,7 @@ class Reports:
                 yield Report(self._units(row["tick"]).report(row))
 
 
+@readonly_attributes(name="result")
 @dataclass(frozen=True, slots=True)
 class Result:
     status: str
@@ -125,6 +132,7 @@ class Result:
     reports: Reports
     _moves: Segment | None
     _goods: object
+    build_seconds: float = 0.0
 
     def moves(self, *, good=None, tick=None, kind=None):
         return self._select(good, tick, kind, delivery=False)
@@ -147,6 +155,7 @@ class Result:
 class Output:
     def __init__(self, names, reports, log, inputs):
         self.names = names
+        self.build_seconds = 0.0
         self.scales = [(0, names.units)]
         self.rows = []
         self._journal = None
@@ -224,7 +233,8 @@ class Output:
         rows = Segment(self.file, start, end) if self.file else self.rows
         moves = Segment(self.log, move_start, move_end) if self.log else None
         return Result(status, ticks, tick, "central" if mode == "allocate" else mode,
-                      Reports(self.scales, rows, len(self.rows)), moves, self.names.goods)
+                      Reports(self.scales, rows, len(self.rows)), moves, self.names.goods,
+                      self.build_seconds)
 
 
 def _path(value):

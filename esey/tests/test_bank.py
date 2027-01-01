@@ -6,6 +6,15 @@ from ese.loader import World
 from esey import Experiment
 
 
+def _assert_readonly(row, field):
+    before = getattr(row, field)
+    with pytest.raises(AttributeError, match=rf"{field}.*只读"):
+        setattr(row, field, 0)
+    with pytest.raises(AttributeError, match=rf"{field}.*只读"):
+        delattr(row, field)
+    assert getattr(row, field) == before
+
+
 def firms(cash, goods=(0,), inventory=None):
     w = World(seed=42, precision=2, rate_precision=6, pay_period=1, tax_ratio=(0, 1),
               initial_mi={f"G{i}": 1 for i in range(len(goods))})
@@ -75,6 +84,7 @@ def test_d1_cash_order_and_defaults():
                 if not debts:
                     return []
                 a, b = debts
+                _assert_readonly(a, "outstanding")
                 assert [(d.id, d.debtor_id, d.creditor_id, d.cash, d.outstanding)
                         for d in debts] == [(17, 3, 5, 100, 80), (42, 3, 6, 100, 70)]
                 return [(b.id, 70), (a.id, 30)]
@@ -105,6 +115,7 @@ def test_d2_separate_old_and_new_batches(tmp_path):
     @x.order_deliveries
     def priority(orders, ctx):
         if orders:
+            _assert_readonly(orders[0], "qty")
             seen.append([o.order_id for o in orders])
             assert all(o.qty == 2 and o.price_min == Fraction(25, 2) for o in orders)
         return orders[::-1]
@@ -135,6 +146,8 @@ def test_partial_payment_and_liquidation():
             e = firms[4]
             stale.append(e)
             debt, = e.debts
+            _assert_readonly(e, "cash")
+            _assert_readonly(debt, "outstanding")
             assert e.cash == 60 and debt.id == 0 and debt.outstanding == 60
             assert firms[3].claims[0].creditor_id == 3
             e.declare_bankruptcy()

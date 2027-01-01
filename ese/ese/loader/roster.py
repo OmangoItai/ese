@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from types import MappingProxyType
 
+from ..readonly import readonly_attributes
 from .errors import Diagnostic, Report, SourceSpan, ValidationError, fail
 from .plan import Draft, _text, _uint
 
@@ -36,6 +37,7 @@ def _read(reader):
         yield kind, int(digits), name
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True, init=False)
 class Roster:
     _names: Mapping[tuple[str, int], str]
@@ -193,6 +195,7 @@ def _sync_directory(directory):
     return True
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class RosterReceipt:
     path: Path

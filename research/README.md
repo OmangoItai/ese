@@ -1,64 +1,45 @@
-# 用 ESE 做经济学实验
+# 用 esey 做经济学实验
 
-[项目首页](../README.zh-CN.md) · [安装环境](../ese/docs/quickstart.md#准备环境) · [编写策略](../ese/docs/examples.md) · [接口速查](../ese/docs/api.md) · [运行耗时与建模经验](EVALUATION.md)
+[项目首页](../README.zh-CN.md) · [选装 esey](../esey/docs/quickstart.md#选装与运行) · [编写策略](../esey/docs/syntax.md) · [ESE 接口速查](../ese/docs/api.md) · [运行耗时与建模经验](EVALUATION.md)
 
-第一次使用 ESE，可以从列昂惕夫的两部门投入产出实验开始。给出两条生产配方和一份家庭需求，就能算出小麦和布的总产量。想看企业怎样根据成交价安排生产，可以接着做蛛网实验。两项拍卖研究分别考察报价约束如何改变配置效率，以及初始禀赋如何影响价格走向。
+先看随附结果就能核对结论。要试改一条规则，可以[改农场的生产计划](../README.zh-CN.md#自己改一次农场的反应)，也可以[让书店留两本书](#书店预留两本读者会少收到几本)。要复现四项正式实验，先看[运行成本](EVALUATION.md#完整实验的运行成本)，再选[运行命令](#在本地运行)。
 
 ## 选一个问题
 
-| 经济学问题 | 实验结果 | 可以学到什么 |
-|---|---|---|
-| [家庭只买 55 蒲式耳小麦，为什么要生产 100 蒲式耳？](leontief/SUMMARY.md) | 两个部门还需要 45 蒲式耳小麦。全年生产小麦和布共排放 60 克污染物。 | [用 Loader 求解产业平衡](leontief/leontief.py)，再用联立方程核对产量。 |
-| [一次丰收之后，价格波动会消退吗？](cobweb/SUMMARY.md) | 第一期三组价格都比均衡价低 512。到第十期，三组价格分别比均衡价高 1、512 和 19,683。 | [用上期成交价安排下期生产](cobweb/cobweb.py)，核对开工、完工、交货和付款。 |
-| [禁止亏本报价会提高配置效率吗？](zi/SUMMARY.md) | 在这四个市场里，允许亏本组的平均配置效率为 76.39%，禁止亏本组为 99.46%。 | [编写双向拍卖策略](zi/zi.py)，让两组交易者使用相同的随机输入，逐笔计算交易剩余。 |
-| [均衡价相同，为什么价格路径不同？](scarf/SUMMARY.md) | 轮换初始禀赋，9 场试探价全部符合预测。拍卖的两个循环组有 19/20 场绕满一圈，收敛组仅 1/10 场末段更靠近均衡。 | [让家庭各自报价](scarf/scarf.py)，用上轮行情调整预期，按同一笔现金预算交易两种商品。 |
-| [期末不缺钢，为什么开工时还会缺料？](loader/README.md) | 把工业社会首批钢材的到货时间从第 6 轮推迟到第 7 轮，第 6 轮就缺 750 份，期末库存却不变。 | [按到货和领料时间检查生产计划](loader/reproduce.py)，找出投入产出表里看不到的缺口。 |
+| 问题与结果图 | 关键发现 | 从哪里改规则或输入 | 如何核对 |
+|---|---|---|---|
+| [粮价涨了，农场下期多交多少粮？](cobweb/SUMMARY.md) | 首价提高 2，三个反应系数下分别多交 1、2、3 件。 | [生产决策与定价](cobweb/cobweb.py) | [开工与交付](cobweb/SUMMARY.md#生产者真的看了成交价吗) · [复算](cobweb/SUMMARY.md#复算方法) |
+| [家庭只买 55 蒲式耳小麦，为什么要生产 100 蒲式耳？](leontief/SUMMARY.md) | 农业和制造业合计还要用掉 45 蒲式耳。计入中间生产后，全年两部门排放合计 60 克。 | [生产配方与最终需求](leontief/leontief.py) | [15 项对照](leontief/data/summary.csv) · [复算](leontief/SUMMARY.md#复算方法) |
+| [禁止亏本报价能提高效率吗？](zi/SUMMARY.md) | 成交量从 720 件降至 541 件，四个市场的平均配置效率从 76.39% 升至 99.46%。 | [报价限制与成交规则](zi/auction.py) | [48 场效率](zi/data/efficiency.csv) · [复算](zi/SUMMARY.md#复算方法) |
+| [均衡价相同，价格为什么会绕圈？](scarf/SUMMARY.md) | 循环组 20 场拍卖的旋转方向都符合预测。理论收敛组仅 1/10 场末段更接近均衡。 | [两品预算与报价](scarf/scarf.py) | [逐笔查账](scarf/SUMMARY.md#怎样核对一条记录) · [复算](scarf/SUMMARY.md#复算方法) |
+
+只想核对排产计划，可以直接用基础 ESE 看[四套社会模板](loader/README.md)。工业社会首批钢材晚到一轮，第 6 轮缺 750 份，期末库存却没变。[按到货与领料时点复算](loader/README.md#6-数据来源与复算)
 
 <a id="三篇论文复现到了哪一步"></a>
 
 ## 四项经典实验复现到了哪一步
 
-### 列昂惕夫的两部门算例
+[历史结果对照](../ese/docs/PLAN.md#r71-与-r72-验收记录)涵盖 10 张表的业务字段和 14 张图。与历史程序一致，能说明改用 esey 后结果保持稳定。与论文的比较还取决于每个实验保留了哪些条件。
 
-[Leontief（1970）](leontief/SUMMARY.md#数据来源)给出了实物投入系数、家庭需求和单位排放量。假设两部门年初、年末都没有库存，家庭购买 55 蒲式耳小麦、30 码布。Loader 从生产配方求全年总产出，另用精确分数解两条平衡方程。
-
-**用论文表格核算，再用独立解核对，15 项物量和排放指标的差额均为零。** 全年生产 100 蒲式耳小麦、50 码布，共排放 60 克污染物。其中 45 蒲式耳小麦和 20 码布用于中间生产。只按家庭购买量估算排放会少算 26.5 克。若直接使用重印本保留三位小数的逆矩阵，两种产量会变成 99.995 和 50.02，差异来自舍入。[本例](leontief/SUMMARY.md#从家庭需求反推生产规模)只核算年度平衡和未治理排放，不检验开工时的物料供应。
-
-### 蛛网定理的三种价格路径
-
-[Ezekiel（1938）](cobweb/SUMMARY.md#为什么一次丰收会影响以后的价格)给出了价格波动的条件。本例自设线性供需、一期生产时滞和首期多出的 512 件商品。生产者按上期成交价安排产量，市场按逆需求函数出清。供给系数 `r` 分别取 1/2、1、3/2，第 `t` 期上市量与均衡量之差应为 `512 × (−r)^(t−1)`。
-
-**三组十期共 30 笔成交，量价的最大绝对误差都为零。** 另做三场[首价干预](cobweb/SUMMARY.md#生产者真的看了成交价吗)，把首笔单价提高 2，次期交付分别增加 1、2、3 件，符合 `2 × r`。两种运行方式的结果只统计一次。模型没有产能上限，发散组只检验十期，未用实际农产品价格校准。
-
-### 零智能交易者的双向拍卖
-
-[Gode 与 Sunder（1993）](zi/SUMMARY.md#为什么成交少了效率却提高了)研究报价约束如何影响配置效率。原文报告五个市场，机器交易共六期，每期 30 秒。逐人参数与时序无法完整还原。本例采用两位作者 1994 年文章中四个市场的估值与成本，每个种子运行一期，每轮全员重新抽价，直到没有可行交易。
-
-**按原文表 2 的精度，允许亏本组在前四个市场的均值逐一吻合，禁止亏本组的最大绝对差为 1.36 个百分点。** 每场用实际总剩余除以理论最大剩余，先对六个种子取均值，再对四个市场等权平均，得到 76.39% 和 99.46%。禁止亏本组少成交 179 件，总剩余却多出 3,823。这组对照支持报价约束提高效率的结论，范围限于上述市场和停止条件。
-
-### Scarf 交换经济
-
-[Scarf（1960）](scarf/SUMMARY.md#与文献的关系和限制)说明，价格可以一直绕着均衡运动。沿用后来真人实验的三组禀赋和固定比例偏好，先让三户申报意向而不成交，再让十五户用两本订单簿交易。两种机制分别以相同初价或种子比较三组。
-
-**三套初价下，试探价都按预测逆时针、顺时针或趋向均衡。** 与连续参考解的最大单价误差约 0.000907。30 场模拟拍卖共 38,580 笔成交，450 期都有两品成交。循环组 20 场净旋转方向相符，19 场绕满一圈。CONV 组只有 1/10 场末五期的平均偏差低于首五期，末七期 70 个点只有 2 个落在指定区间。家庭按自设规则报价，价格有上下限。该组没有重现真人实验中普遍靠近均衡的现象。
+| 实验 | 对照依据 | 适用边界 |
+|---|---|---|
+| [蛛网](cobweb/SPEC.md) | Ezekiel 的三种价格路径。自设线性供需和一期时滞，主实验 30 笔量价与理论值一致。 | 无产能上限，只跟踪十期。首价干预另计。 |
+| [列昂惕夫](leontief/SPEC.md) | 用论文的原始投入系数解年度平衡，15 项与原表和独立解一致。 | 年度平衡无法判断开工当天能否备齐原料。 |
+| [零智能拍卖](zi/SPEC.md) | 采用 Gode 与 Sunder 1994 年的四套参数，与 1993 年表 2 比较。禁止亏本组的最大差为 1.36 个百分点。 | 原论文每期 30 秒，本例逐轮重报到无可行交易为止。 |
+| [Scarf](scarf/SPEC.md) | 三户只报意向，9 条试探路径符合预测。十五户实际交易后，循环组 19/20 场绕满一圈。 | 家庭按自设规则报价，收敛组没有重现真人实验中普遍靠近均衡的现象。 |
 
 ## 在本地运行
 
-在仓库根目录执行一次 `uv sync --locked`，然后任选一条命令。前四个实验每次都会在 `reports/` 下新建目录，打印目录位置和核对结果。最后一条命令只核对社会模板报告。所有命令都保留随附的参考表和插图。Windows 下按[进程树限额](../tools/README.md#进程树限额)监测可用物理内存。
+从仓库根目录[选装 esey](../esey/docs/quickstart.md#选装与运行)，按需选一条。Windows 下逐条加 [`python tools/limited_run.py` 前缀](../tools/README.md#进程树限额)。列昂惕夫静态求解，另三项编译并运行 Rust Release 策略，构建失败即停止。每次运行在 `reports/` 新建目录并打印路径。要自行指定位置，可追加 `--out` 和一个不存在的目录。
 
 ```bash
-uv run --locked python -m research.leontief.leontief
-uv run --locked python -m research.cobweb.cobweb
-uv run --locked python -m research.zi.zi
-uv run --locked python -m research.scarf.scarf
-uv run --locked python research/loader/reproduce.py
+uv run --locked --extra esey python -m research.cobweb.cobweb
+uv run --locked --extra esey python -m research.leontief.leontief
+uv run --locked --extra esey python -m research.zi.zi --workers 2
+uv run --locked --extra esey python -m research.scarf.scarf
 ```
 
-- **两部门投入产出**只求年度物量平衡。打开 [15 项对照表](leontief/data/summary.csv)，可以逐项比较论文数值、独立解和 ESE 结果。
-- **蛛网实验**先后用 Python 和编译后的 Rust 策略运行。每种方式都跑三组十期实验和三组首价干预，得到相同的 [36 笔成交](cobweb/data/trades.csv)。只想先看 Python 结果，可在命令末尾加 `--runtime hot`。
-- **零智能交易者实验**用 Python 运行四个市场、两种报价规则和六个种子，每场一期。每轮为 12 人抽价，仍有交易份额的人按组内规则重新报价，至多成交一件。每场持续到没有可行交易，禁止亏本组有时要等很多轮才成交。可先看 [48 场结果](zi/data/efficiency.csv)，再按市场、组别和种子查 [1,261 笔成交](zi/data/trades.csv)。
-- **Scarf 交换经济**用 Python 热替换策略串行跑 [39 场](scarf/data/summary.csv)。先查三户试探价，再按种子查看[两品期均价](scarf/data/periods.csv)和[各户期末效用](scarf/data/holdings.csv)。[预实验与重复运行](scarf/SUMMARY.md#复算方法)另计。
-- **四套社会模板**检查给定计划的物料、产能和资金，未运行交易策略。命令直接核对报告中的十张表和五张图，详见[数据来源与复算](loader/README.md#6-数据来源与复算)。
+四套社会模板单独用 `uv run --locked python research/loader/reproduce.py` 复算，无需 esey。只想检查随附数据可直接[用标准库独立复算](#用标准库独立复算)。
 
 ## 图表、参数和复算材料
 
@@ -73,7 +54,7 @@ uv run --locked python research/loader/reproduce.py
 
 ### 用标准库独立复算
 
-在仓库根目录用 Python 3.12 运行。四条命令都无需启动 ESE。
+在仓库根目录用 Python 3.12 运行。四条命令都无需启动 ESE。Windows 下同样加监护前缀。
 
 ```bash
 python -S -m research.leontief.theory
@@ -96,3 +77,77 @@ python -S -m research.scarf.audit
 3. 从实际交货和付款核对数量、单价及差额，再用[绘图程序](cobweb/figures.py)展示结果。把假设、做法、结果和适用范围写进 [实验报告](cobweb/SUMMARY.md)。
 
 换一组参数做新实验时，把新结果另存，并相应调整理论预期。这里的参考表只适用于各篇报告写明的条件。
+
+### 书店预留两本，读者会少收到几本？
+
+把这个问题交给 AI 时，可以附上 [esey 使用者 Skill](../esey/skills/esey/SKILL.md) 和[示例](../esey/docs/quickstart.md)，明确要求两场实验只改变一项条件。
+
+> 书店有 6 本书，读者要买 5 本，单价 3，运输一轮。比较全卖和预留 2 本。第 1 轮双方各挂一单，第 2 轮业务前暂停。分别报告成交量、暂停时读者已有的书、恢复后实收数量，指出每个数字来自哪里。
+
+| 第 1 轮卖单 | 成交报告 | 第 2 轮开始前读者持有 | 第 2 轮交货流水 |
+|---|---:|---:|---:|
+| 挂出 6 本 | 5 本 | 0 本 | 5 本 |
+| 挂出 4 本 | 4 本 | 0 本 | 4 本 |
+
+卖单减少两本，读者只少收到一本，因为书店原本就多出一本。审阅代码时先看卖方能读到什么，再看统计时点。书店用自己的库存决定卖多少。宏只在第 2 轮业务前叫停，此时第 1 轮已经成交，书还在路上。等实验停稳后，才能在策略外用 `x.world` 查看读者的库存。
+
+<details>
+<summary>展开可运行的书店对照实验</summary>
+
+把下方代码保存为仓库根目录的 `books.py`。选装 esey 后运行 `uv run --locked --extra esey python books.py`，Windows 下加 `python tools/limited_run.py` 前缀。本例用 Python 策略，世界和运行种子均为 42，税率为零。输出每行依次为成交、暂停时持有、最终实收。
+
+```python esey
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from esey import Experiment, World
+
+w = World(seed=42, precision=2, rate_precision=6, pay_period=1,
+          tax_ratio=(0, 1), initial_mi={"书": 3})
+w.bank(money=0, stock={})
+w.government(money=0, stock={})
+w.good("书", delivery=1)
+w.household(people_per_household=1, money=30)
+w.enterprise("书店", products=[], stock={"书": 6}, money=0, wage=0)
+reader = 3  # 唯一的家庭
+
+def trial(reserve, log):
+    x = Experiment(w)
+
+    @x.decide(entity="书店")
+    def sell(self, ctx):
+        if ctx.tick == 1:
+            self.sell("书", self.stock["书"] - reserve, price=3)
+
+    @x.decide(entity=reader)
+    def buy(self, ctx):
+        if ctx.tick == 1:
+            self.buy("书", 5, price=3)
+
+    @x.market
+    def clear(orders, ctx):
+        orders.goods.match()
+
+    @x.ese
+    def inspect(ese, ctx):
+        if ctx.tick == 2:
+            ese.pause()
+
+    before = x.run(2, runtime="hot", seed=42, reports=True, log=log)
+    assert (before.status, before.ticks, before.tick) == ("paused", 1, 2)
+    held = x.world[reader].stock["书"]
+    after = x.resume()
+    first, second = after.reports
+    fill, = first.accepted
+    assert (fill.price, fill.due_at) == (3, 2) and not second.accepted
+    assert not list(after.deliveries("书", tick=1))
+    got = sum(m["qty"] for m in after.deliveries("书", tick=2)
+              if m["dst"][0] == reader)
+    assert held == 0 and got == fill.quantity == min(5, 6 - reserve)
+    return fill.quantity, held, got
+
+with TemporaryDirectory() as folder:
+    for reserve in (0, 2):
+        print(*trial(reserve, Path(folder) / f"moves-{reserve}.jsonl"))
+```
+
+</details>

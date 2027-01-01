@@ -161,6 +161,12 @@ def test_pause_reads_live_orders_work_debt_and_employment():
 
     assert exp.run(3, seed=42).status == "paused"
     home, mill = exp.world[3], exp.world[4]
+    for row in (mill, mill.debts[0]):
+        with pytest.raises(AttributeError, match="id.*只读"):
+            row.id = 42
+        with pytest.raises(AttributeError, match="id.*只读"):
+            del row.id
+    assert mill.id == 4
     order, = mill.orders
     assert (order.quantity, order.min_price, order.max_price) == (2, 9, 11)
     order.quantity = 1

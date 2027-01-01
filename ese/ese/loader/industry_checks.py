@@ -11,10 +11,12 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import reduce
 
+from ..readonly import readonly_attributes
 from .errors import fail
 from .plan import I64, U64, _uint
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Recipe:
     inputs: Mapping[int, int]
@@ -23,6 +25,7 @@ class Recipe:
     duration: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Start:
     tick: int
@@ -31,6 +34,7 @@ class Start:
     arrivals: Mapping[int, int] | None = None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class FinalUse:
     tick: int | None
@@ -38,6 +42,7 @@ class FinalUse:
     qty: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Capacity:
     """Firms assigned to this path and feasible starts per firm for the period."""
@@ -45,6 +50,7 @@ class Capacity:
     per_firm: int
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class IndustryInputs:
     goods: tuple[int, ...]
@@ -66,6 +72,7 @@ class IndustryInputs:
         return Units().industry(self)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Flow:
     good_id: int
@@ -79,6 +86,7 @@ class Flow:
     balance_error: int | None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Output:
     good_id: int
@@ -87,6 +95,7 @@ class Output:
     gap: int | None
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class IndustryReport:
     missing: tuple[str, ...]
@@ -110,6 +119,7 @@ class IndustryReport:
         return Units().industry(self)
 
 
+@readonly_attributes
 @dataclass(frozen=True, slots=True)
 class Scale:
     seed: int

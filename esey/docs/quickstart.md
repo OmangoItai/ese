@@ -120,7 +120,7 @@ with TemporaryDirectory() as folder:
 | 卖单多留一轮 | [茶杯订单](../examples/expiry.py) 的 `expires_at` 从 2 改为 3 | 第 2 轮多成交 4 只，第 3 轮多收 4 只。第 3 轮前暂停时，店内都只有 2 只 |
 | 是否允许亏本报价 | [零智能拍卖](../examples/auction.py) 的 `quotes` | 先到买方出价 12，禁止亏本后无成交 |
 | 两种商品共用现金 | [共同预算](../examples/budget.py) 的 `quantities` | 预算 50 降到 25，每种挂单从 1 降到 1/2 |
-| 产业投入与最终需求 | [两部门](../examples/industry.py) 直接用 Loader | 需求 55、30 对应产量 100、50 |
+| 产业投入与最终需求 | [两部门](../examples/industry.py) 调用 [`esey.solve_industry`](syntax.md#静态产业求解) | 需求 55、30 对应产量 100、50。需求翻倍后产量为 200、100 |
 
 先用茶杯样例核对卖单过期和延迟收货，再用蛛网脚本对比热替换与原生两端。
 

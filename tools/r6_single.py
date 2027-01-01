@@ -1,4 +1,4 @@
-"""R6.1 第 5 场。正式入口只启动一次 esey hot，验证入口另跑同档三轮 Rust 对照。"""
+"""R6.1 独立单场监护。此命令只做三轮小世界验证，定轮批次由 r6_batch.py 调度。"""
 import argparse
 from hashlib import file_digest, sha256
 import json
@@ -10,11 +10,11 @@ import tomllib
 
 if __package__:
     from . import r6_watch as guard
-    from .r6_compare import compare, check_reference, BOUNDARY
+    from .r6_compare import compare, BOUNDARY
     from .r6_report import summarize
 else:
     import r6_watch as guard
-    from r6_compare import compare, check_reference, BOUNDARY
+    from r6_compare import compare, BOUNDARY
     from r6_report import summarize
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +24,7 @@ EXTENSION = "build/r6/venv/Lib/site-packages/ese_kernel/ese_kernel.pyd"
 NATIVE = ROOT / "ese/kernel/target/release/examples/r6.exe"
 SCRIPT = ROOT / "tools/r6_esey.py"
 WORLDS = {200: "fnv1a64:1885f20787067869", 5000: "fnv1a64:95d8a093694461e0",
-          500_000: "fnv1a64:96ca6ddb6b3c5630"}
+          500_000: "fnv1a64:96ca6ddb6b3c5630", 5_000_000: "fnv1a64:57b77d0b5671807c"}
 
 
 def digest(path):
@@ -57,8 +57,6 @@ def inputs(smoke):
     for name in ("ese", "esey"):
         with (ROOT / name / "pyproject.toml").open("rb") as project:
             versions[name] = tomllib.load(project)["project"]["version"]
-    if not smoke:
-        check_reference(ORIGINAL)
     return dict(build=build, versions=versions, runtime_sources=hashes,
                 ese_source=(source_root / "ese").relative_to(ROOT).as_posix(),
                 extension_sha256=sources[EXTENSION])
@@ -68,17 +66,26 @@ def command(directory, n, runtime):
     if runtime == "rust" and n in (200, 5000):
         return [str(NATIVE), "--output", str(directory), "--subjects", str(n),
                 "--confirm-large", "--smoke", "3"]
-    if runtime != "esey" or n not in WORLDS:
-        raise ValueError("仅支持第 5 场及指定的小世界")
+    if runtime != "esey" or n not in (200, 5000, 500_000):
+        raise ValueError("仅支持 50 万主体 esey 及指定的小世界")
     return [str(PYTHON), "-I", "-B", "-X", "utf8", str(SCRIPT),
             "--output", str(directory), "--confirm-large"]
 
 
-def scene(output, n, runtime, info):
+def scene(output, n, runtime, info, *, native=None):
     directory = output / runtime / str(n)
-    cmd = command(directory, n, runtime)
+    smoke = n in (200, 5000)
+    if native is not None:
+        if runtime != "rust" or n not in WORLDS:
+            raise ValueError("定轮原生程序仅用于 Rust 场")
+        cmd = [str(native), "--output", str(directory), "--subjects", str(n), "--confirm-large"]
+        if smoke:
+            cmd += ["--smoke", "3"]
+        cmd += ["--ticks", str(info["target_ticks"])]
+    else:
+        cmd = command(directory, n, runtime)
     directory.mkdir(parents=True)
-    start = dict(runtime=runtime, smoke=n != 500_000, N=n, H=n-n//6, F=n//6, seed=42,
+    start = dict(runtime=runtime, smoke=smoke, N=n, H=n-n//6, F=n//6, seed=42,
                  command=cmd, supervisor=[sys.executable, *sys.argv],
                  timing_boundary=BOUNDARY, expected_fingerprint=WORLDS[n],
                  mode="market", strategy_runtime="hot" if runtime == "esey" else "native",
@@ -96,7 +103,10 @@ def scene(output, n, runtime, info):
 def complete(summary):
     n = summary["N"]
     ticks = summary["last_timed_tick"]
-    if summary["smoke"]:
+    if summary.get("target_ticks") is not None:
+        if ticks != summary["target_ticks"] or summary["reason"] != "target":
+            return False
+    elif summary["smoke"]:
         if ticks != 3 or summary["reason"] != "smoke":
             return False
     elif summary["reason"] != "manual":
@@ -111,27 +121,23 @@ def complete(summary):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    runs = parser.add_mutually_exclusive_group(required=True)
-    runs.add_argument("--smoke", type=int, choices=(200, 5000))
-    runs.add_argument("--formal", action="store_true", help="仅正式第 5 场，须另获启动通知")
+    parser.add_argument("--smoke", type=int, choices=(200, 5000), required=True)
     parser.add_argument("--confirm-large", required=True, action="store_true")
     args = parser.parse_args(argv)
     if os.name != "nt":
         parser.error("R6.1 监护需要 Windows")
     output = args.output.resolve()
-    n = args.smoke or 500_000
-    info = inputs(not args.formal)
+    n = args.smoke
+    info = inputs(True)
     output.mkdir(parents=True, exist_ok=False)
-    reference = ORIGINAL
-    if args.smoke:
-        reference, summary = scene(output, n, "rust", info)
-        if not complete(summary):
-            return 1
+    reference, summary = scene(output, n, "rust", info)
+    if not complete(summary):
+        return 1
     directory, summary = scene(output, n, "esey", info)
     comparison = compare(reference, directory)
     print("common_ticks", comparison["common_ticks"], comparison["reasons"], flush=True)
     return int(not (complete(summary) and comparison["comparable"]
-                    and (not args.smoke or comparison["common_ticks"] == 3)))
+                    and comparison["common_ticks"] == 3))
 
 
 if __name__ == "__main__":
